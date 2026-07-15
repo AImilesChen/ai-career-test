@@ -1,17 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ApiConfigurationError,
+  ApiError,
   buildGoogleAuthUrl,
   createApiClient,
 } from './api';
 
 describe('API contract', () => {
-  it('rejects use when the public API base URL is missing', async () => {
-    const api = createApiClient('', async () => new Response());
-    await expect(api.getSession()).rejects.toBeInstanceOf(ApiConfigurationError);
+  it('rejects use when the public API base URL is missing and origin unavailable', async () => {
+    const originalWindow = global.window;
+    // @ts-expect-error simulate non-browser environment
+    global.window = undefined;
+    const api = createApiClient('', async () => new Response(JSON.stringify({ user: null }), { headers: { 'Content-Type': 'application/json' } }));
+    await expect(api.getSession()).rejects.toBeInstanceOf(ApiError);
+    global.window = originalWindow;
   });
 
-  it('builds a same-site return URL for direct Google OAuth', () => {
+  it('still works when NEXT_PUBLIC_API_BASE_URL is unset but window.location is available', async () => {
+    global.window = { location: { origin: 'https://aicareertest.work' } } as unknown as Window & typeof globalThis;
+    const calls: string[] = [];
+    const api = createApiClient('', async (input) => {
+      calls.push(typeof input === 'string' ? input : input.toString());
+      return Response.json({ user: null });
+    });
+    await api.getSession();
+    expect(calls[0]).toBe('https://aicareertest.work/v1/auth/session');
+    // @ts-expect-error cleanup injected global
+    delete global.window;
+  });
+
+  it('prefers an explicit public API base URL over the current origin', () => {
     expect(
       buildGoogleAuthUrl('https://api.example.com/', 'https://aicareertest.work/results/abc'),
     ).toBe(

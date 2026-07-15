@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { trackCareerEvent } from '@/lib/analytics';
-import { api, type Order } from '@/lib/api';
+import { api, ApiError, type Order } from '@/lib/api';
 
 const plans = {
   report: { name: 'Full Career Report', price: '$4.99' },
@@ -11,10 +11,12 @@ const plans = {
 
 export function CheckoutPreview({
   initial,
+  assessmentId,
   checkoutSessionId,
   returnStatus,
 }: {
   initial: string;
+  assessmentId: string;
   checkoutSessionId?: string;
   returnStatus?: string;
 }) {
@@ -54,12 +56,14 @@ export function CheckoutPreview({
     setMessage('');
     trackCareerEvent('checkout_start', { plan });
     try {
-      const checkout = await api.createCheckout(plan);
+      const checkout = await api.createCheckout(plan, assessmentId);
       window.location.assign(checkout.url);
     } catch (error) {
       setState('failed');
-      if (error instanceof Error && 'status' in error && error.status === 401) {
+      if (error instanceof ApiError && error.status === 401) {
         setMessage('Sign in with Google before starting secure checkout.');
+      } else if (error instanceof ApiError && error.status === 403) {
+        setMessage('This assessment does not belong to your session. Start a new test before checkout.');
       } else {
         setMessage(error instanceof Error ? error.message : 'Secure checkout is unavailable.');
       }

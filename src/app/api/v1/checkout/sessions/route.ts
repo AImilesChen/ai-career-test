@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { createCheckoutSession, findOrCreateOrderByCheckoutSessionId } from '@/lib/server/orders';
+import { assessmentBelongsToUser, assessmentBelongsToSession } from '@/lib/server/assessments';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
@@ -12,7 +13,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const limit = await checkRateLimit(rateLimitKey('checkout_create', request as unknown as Request), 10);
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 
-  let body: { plan?: 'report' | 'resume' };
+  let body: { plan?: 'report' | 'resume'; assessmentId?: string };
   try {
     body = await request.json();
   } catch {
@@ -21,9 +22,17 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!body.plan || !['report', 'resume'].includes(body.plan)) {
     return errorResponse('Invalid plan.', 400, 'invalid_plan');
   }
+  if (!body.assessmentId || typeof body.assessmentId !== 'string') {
+    return errorResponse('Assessment ID is required.', 400, 'assessment_id_required');
+  }
+  const belongs = session.userId
+    ? await assessmentBelongsToUser(body.assessmentId, session.userId)
+    : await assessmentBelongsToSession(body.assessmentId, session.id);
+  if (!belongs) return errorResponse('Assessment does not belong to this session.', 403, 'forbidden');
+
   try {
-    const checkout = await createCheckoutSession(body.plan);
-    await findOrCreateOrderByCheckoutSessionId(checkout.sessionId, body.plan, session.id, session.userId);
+    const checkout = await createCheckoutSession(body.plan, body.assessmentId);
+    await findOrCreateOrderByCheckoutSessionId(checkout.sessionId, body.plan, session.id, session.userId, body.assessmentId);
     return jsonResponse({ url: checkout.url }, { headers: corsHeaders() });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'checkout_failed';

@@ -107,7 +107,7 @@ export async function revokeOrderEntitlement(orderId: string): Promise<void> {
     .run();
 }
 
-export async function createCheckoutSession(plan: Plan): Promise<{ url: string; sessionId: string }> {
+export async function createCheckoutSession(plan: Plan, assessmentId: string): Promise<{ url: string; sessionId: string }> {
   const e = env();
   if (!e.STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
   const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : e.STRIPE_TEST_PRICE_RESUME;
@@ -129,6 +129,7 @@ export async function createCheckoutSession(plan: Plan): Promise<{ url: string; 
       success_url: successUrl,
       cancel_url: cancelUrl,
       'metadata[plan]': plan,
+      'metadata[assessment_id]': assessmentId,
       // no subscription, no automatic renewal
     }).toString(),
   });
@@ -138,6 +139,18 @@ export async function createCheckoutSession(plan: Plan): Promise<{ url: string; 
   }
   const data = (await response.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
+}
+
+export async function findOrCreateOrderByCheckoutSessionId(
+  checkoutSessionId: string,
+  plan: Plan,
+  sessionId: string,
+  userId: string | null,
+  assessmentId: string,
+): Promise<Order> {
+  const existing = await getOrderByCheckoutSessionId(checkoutSessionId);
+  if (existing) return existing;
+  return createOrder({ checkoutSessionId, plan, sessionId, userId, assessmentId });
 }
 
 function mapOrder(row: unknown): Order {
@@ -156,12 +169,6 @@ function mapOrder(row: unknown): Order {
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
-}
-
-export async function findOrCreateOrderByCheckoutSessionId(checkoutSessionId: string, plan: Plan, sessionId: string, userId: string | null): Promise<Order> {
-  const existing = await getOrderByCheckoutSessionId(checkoutSessionId);
-  if (existing) return existing;
-  return createOrder({ checkoutSessionId, plan, sessionId, userId });
 }
 
 export async function fulfillOrder(orderId: string): Promise<void> {

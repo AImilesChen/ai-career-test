@@ -1,0 +1,56 @@
+# Frontend integration contract
+
+The browser uses only `NEXT_PUBLIC_API_BASE_URL` for business calls. Missing configuration is a visible failure state; it never falls back to simulated authentication, persistence, results, reports, entitlements, or payments. The machine-readable source is `docs/frontend-api-contract.yaml`.
+
+## Google OAuth direct connection
+
+1. Browser navigates to `GET /v1/auth/google/start?return_to=<absolute same-site URL>`.
+2. Backend creates and persists state, nonce, PKCE and CSRF protections in secure HTTP-only cookies, then redirects to Google.
+3. Google returns to `/v1/auth/google/callback` on the API origin.
+4. Backend validates all protections, exchanges the code, creates the server session, and redirects only to an allowlisted frontend URL.
+5. `GET /v1/auth/session` returns an anonymous or authenticated session; `DELETE /v1/auth/session` revokes it.
+6. The browser handles anonymous, authenticated, 401 expired, 403 forbidden, callback failure, and logout states.
+
+OAuth credentials and refresh tokens belong only in the backend secret store. This frontend neither declares nor reads them.
+
+## Assessment persistence
+
+- `POST /v1/assessment-drafts` creates server-persisted progress.
+- `PATCH /v1/assessment-drafts/:id` updates progress after answers change.
+- `POST /v1/assessments` requires an `Idempotency-Key` and persists final answers plus scored result.
+- `GET /v1/assessments/:id` loads the authoritative result.
+- The frontend uses a 12-second timeout, distinguishes offline/timeout/API failures, keeps an idempotency key across retries, and stores no answers or result in browser storage.
+
+## AI report and PDF
+
+- `POST /v1/assessments/:id/report-jobs` starts an entitled backend generation job.
+- `GET /v1/report-jobs/:id` exposes queued, generating, ready, or failed state.
+- `POST /v1/report-jobs/:id/retry` retries a failed job.
+- `GET /v1/assessments/:id/report` returns `{ url, expiresAt }` only after backend authorization. The URL must be an R2 signed URL expiring within seven days.
+- `POST /v1/assessments/:id/report/resend` authorizes and requests a fresh link through the backend mail service.
+- 403 unauthorized and 410 expired states are visible. The frontend never fabricates generation success or a PDF.
+
+## Stripe Test checkout, webhook, entitlement, refund
+
+`POST /v1/checkout/sessions` accepts only the frozen plan identifier and returns a Stripe Test hosted HTTPS URL. `GET /v1/orders/by-checkout-session/:id` resolves the return identifier to backend/webhook-backed order and entitlement state. Query parameters identify a lookup only; they cannot mark an order paid or grant access. Pending, paid, fulfilled, failed, refunded, active, pending, and revoked states are rendered from the response.
+
+No Stripe Live payment or production-domain binding is authorized in Stage 07.
+
+## Consent analytics and webmaster
+
+Before explicit consent, no optional analytics script is rendered and tracking calls are dropped. After consent, Plausible loads; GA4 and Clarity load only when their public IDs exist. The consent choice key is `ai-career-test-consent-v1`. Events implemented in code are `page_view`, `test_start`, `test_complete`, `pricing_view`, `checkout_start`, `report_ready`, and `report_download`.
+
+GSC/Bing metadata renders only when verification values are provided. Robots, sitemap and canonical URLs are code-ready for `https://aicareertest.work`, but platform verification/submission and the formal-domain switch remain external actions.
+
+## Safe preflight
+
+Run `npm run preflight`. Its JSON prints only `present`, `missing`, `unverified`, `endpoint_unavailable`, or `endpoint_unreachable`; it never prints configuration values. The backend readiness endpoint must expose statuses only and never credentials.
+
+## Production switch checklist (not authorized in this task)
+
+1. Confirm the formal-domain binding separately.
+2. Set frontend API origin and backend CORS/credential allowlist.
+3. Register exact Google callback and approved frontend origin.
+4. Verify canonical, robots, sitemap, Open Graph and OAuth return URLs online.
+5. Verify GA4/Clarity/GSC/Bing with platform evidence.
+6. Keep Stripe in Test until a separately approved Live cutover.

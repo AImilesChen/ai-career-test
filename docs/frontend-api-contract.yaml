@@ -1,0 +1,283 @@
+openapi: 3.1.0
+info:
+  title: AI Career Test Frontend Integration Contract
+  version: 1.0.0
+  description: Required backend contract. Endpoints are not claimed live until preflight verifies them.
+servers:
+  - url: "{apiBase}"
+    variables:
+      apiBase:
+        default: https://api.aicareertest.work
+x-frontend-public-config:
+  NEXT_PUBLIC_API_BASE_URL: required
+  NEXT_PUBLIC_GA_MEASUREMENT_ID: optional
+  NEXT_PUBLIC_CLARITY_PROJECT_ID: optional
+  NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: external-required
+  NEXT_PUBLIC_BING_SITE_VERIFICATION: external-required
+x-security-boundary:
+  browser-auth: http-only-secure-samesite-cookie
+  oauth: backend-generates-and-validates-state-nonce-pkce-csrf
+  credentials-in-frontend: forbidden
+  payment-mode: stripe-test-only
+  entitlement-source: backend-webhook-only
+  report-download: backend-authorized-r2-signed-url-seven-days
+x-consumers:
+  auth: src/components/AuthControls.tsx
+  assessment-progress: src/components/TestFlow.tsx
+  assessment-result: src/components/ResultView.tsx
+  checkout-and-order: src/components/CheckoutPreview.tsx
+  report-generation-download: src/components/PaidReportPanel.tsx
+paths:
+  /v1/health/integrations:
+    get:
+      summary: Return presence/readiness only; never return credentials
+      responses:
+        "200":
+          description: Integration readiness map
+  /v1/auth/google/start:
+    get:
+      summary: Create state, nonce and PKCE server-side, then redirect to Google
+      parameters:
+        - in: query
+          name: return_to
+          required: true
+          schema: { type: string, format: uri }
+      responses:
+        "302": { description: Google authorization redirect }
+  /v1/auth/google/callback:
+    get:
+      summary: Validate OAuth protections, create HTTP-only session, redirect to allowlisted frontend
+      responses:
+        "302": { description: Success or sanitized auth_error redirect }
+  /v1/auth/session:
+    get:
+      summary: Current server session
+      responses:
+        "200":
+          description: Authenticated or anonymous session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: Revoke session and clear cookie
+      responses:
+        "204": { description: Signed out }
+  /v1/assessment-drafts:
+    post:
+      summary: Persist assessment progress server-side
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Answers" }
+      responses:
+        "200":
+          description: Persisted draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssessmentDraft" }
+  /v1/assessment-drafts/{id}:
+    patch:
+      summary: Update persisted progress
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Answers" }
+      responses:
+        "200":
+          description: Updated draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssessmentDraft" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/assessments:
+    post:
+      summary: Idempotently submit answers and persist scored result
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Answers"
+                - type: object
+                  properties: { draftId: { type: string } }
+      responses:
+        "200":
+          description: Persisted assessment reference
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties: { id: { type: string } }
+        "409": { description: Idempotency conflict }
+  /v1/assessments/{id}:
+    get:
+      summary: Load persisted result
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Persisted result }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "410": { description: Assessment expired }
+  /v1/checkout/sessions:
+    post:
+      summary: Create Stripe Test hosted checkout server-side
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: { type: string, enum: [report, resume] }
+      responses:
+        "200":
+          description: Hosted test checkout URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties: { url: { type: string, format: uri } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/orders/by-checkout-session/{id}:
+    get:
+      summary: Resolve query identifier to server/webhook-backed order and entitlement state
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Verified order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "404": { description: Unknown checkout session }
+  /v1/assessments/{id}/report-jobs:
+    post:
+      summary: Start entitled backend AI generation only
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Queued/generating/ready job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJob" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/report-jobs/{id}:
+    get:
+      summary: Poll report job status
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Current job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJob" }
+  /v1/report-jobs/{id}/retry:
+    post:
+      summary: Retry failed entitled job
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Retried job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportJob" }
+  /v1/assessments/{id}/report:
+    get:
+      summary: Return authorized R2 signed URL with seven-day expiry
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Signed download
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresAt]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { description: Signed URL expired }
+  /v1/assessments/{id}/report/resend:
+    post:
+      summary: Authorize and issue a fresh seven-day report link via Resend
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: Resend accepted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+  responses:
+    Unauthorized:
+      description: Missing or expired session
+    Forbidden:
+      description: Authenticated but not entitled/authorized
+  schemas:
+    Session:
+      type: object
+      required: [user]
+      properties:
+        user:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, email]
+              properties:
+                id: { type: string }
+                email: { type: string, format: email }
+                name: { type: string }
+    Answers:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: object
+          additionalProperties: { type: integer, minimum: 1, maximum: 5 }
+    AssessmentDraft:
+      type: object
+      required: [id, answers, updatedAt]
+      properties:
+        id: { type: string }
+        answers: { type: object }
+        updatedAt: { type: string, format: date-time }
+    Order:
+      type: object
+      required: [id, status, entitlement, plan]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [checkout_pending, processing, paid, fulfilled, failed, refunded] }
+        entitlement: { type: string, enum: [pending, active, revoked] }
+        plan: { type: string, enum: [report, resume] }
+    ReportJob:
+      type: object
+      required: [id, assessmentId, status]
+      properties:
+        id: { type: string }
+        assessmentId: { type: string }
+        status: { type: string, enum: [queued, generating, ready, failed] }
+        message: { type: string }

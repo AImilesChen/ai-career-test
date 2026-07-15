@@ -1,3 +1,128 @@
 'use client';
-import {useEffect,useState} from 'react';import {useRouter} from 'next/navigation';import {choices,questions,score} from '@/lib/questions';
-export function TestFlow(){const router=useRouter();const [index,setIndex]=useState(0);const [answers,setAnswers]=useState<Record<number,number>>({});const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);useEffect(()=>{try{const saved=localStorage.getItem('career-test-answers');if(saved)setAnswers(JSON.parse(saved))}catch{}},[]);const q=questions[index];function choose(v:number){const next={...answers,[q.id]:v};setAnswers(next);setMessage('');localStorage.setItem('career-test-answers',JSON.stringify(next))}function next(){if(!answers[q.id]){setMessage('Choose the response that fits you best before continuing.');return}if(index<questions.length-1){setIndex(index+1);setMessage('');window.scrollTo({top:0,behavior:'smooth'});return}setBusy(true);const result=score(answers);const id=`local-${Date.now().toString(36)}`;localStorage.setItem(`career-result:${id}`,JSON.stringify({...result,createdAt:new Date().toISOString()}));localStorage.removeItem('career-test-answers');setTimeout(()=>router.push(`/results/${id}`),650)}return <main id="main" className="test-main"><div className="shell test-shell"><div className="progress-copy"><span>Question {index+1} of {questions.length}</span><span>{Math.round(((index+1)/questions.length)*100)}%</span></div><div className="progress" aria-label={`Test progress: question ${index+1} of ${questions.length}`}><span style={{width:`${((index+1)/questions.length)*100}%`}}/></div><section className="panel question-panel" aria-labelledby="question"><p className="eyebrow">{q.dimension}</p><h1 id="question">{q.text}</h1><fieldset><legend className="sr-only">Choose one response</legend><div className="choice-list">{choices.map(c=><label className={`choice ${answers[q.id]===c.value?'selected':''}`} key={c.value}><input type="radio" name={`q-${q.id}`} checked={answers[q.id]===c.value} onChange={()=>choose(c.value)}/><span>{c.label}</span><small>{c.value}</small></label>)}</div></fieldset>{message&&<p role="alert" className="error">{message}</p>}</section><div className="test-actions"><button className="btn btn-secondary" disabled={index===0||busy} onClick={()=>{setIndex(index-1);setMessage('')}}>Previous</button><button className="btn btn-primary" disabled={busy} onClick={next}>{busy?'Preparing your results…':index===questions.length-1?'See my results':'Continue'}</button></div><p className="muted center">Your answers stay in this browser. For self-exploration only.</p></div></main>}
+
+import { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { trackCareerEvent } from '@/lib/analytics';
+import { api, ApiError, type AssessmentDraft } from '@/lib/api';
+import { choices, questions } from '@/lib/questions';
+
+function failureCopy(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Your session expired. Sign in with Google, then submit again.';
+    if (error.code === 'rate_limited') return 'Too many attempts. Wait a moment, then try again.';
+    if (error.code === 'timeout') return 'The secure service timed out. Your answers remain on this page; try again.';
+    return error.message;
+  }
+  return error instanceof Error ? error.message : 'Your answers could not be submitted. Please try again.';
+}
+
+export function TestFlow() {
+  const router = useRouter();
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [message, setMessage] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [busy, setBusy] = useState(false);
+  const draftId = useRef<string | null>(null);
+  const draftCreation = useRef<Promise<AssessmentDraft> | null>(null);
+  const idempotencyKey = useRef('');
+  const started = useRef(false);
+  const question = questions[index];
+
+  async function persistDraft(next: Record<number, number>) {
+    setSaveState('saving');
+    try {
+      if (draftId.current) {
+        await api.updateAssessmentDraft(draftId.current, next);
+      } else if (draftCreation.current) {
+        const draft = await draftCreation.current;
+        draftId.current = draft.id;
+        await api.updateAssessmentDraft(draft.id, next);
+      } else {
+        draftCreation.current = api.createAssessmentDraft(next);
+        const draft = await draftCreation.current;
+        draftId.current = draft.id;
+      }
+      setSaveState('saved');
+    } catch (error) {
+      draftCreation.current = null;
+      setSaveState('failed');
+      setMessage(`Progress was not saved: ${failureCopy(error)}`);
+    }
+  }
+
+  function choose(value: number) {
+    const next = { ...answers, [question.id]: value };
+    setAnswers(next);
+    setMessage('');
+    if (!started.current) {
+      started.current = true;
+      trackCareerEvent('test_start');
+    }
+    void persistDraft(next);
+  }
+
+  async function next() {
+    if (!answers[question.id]) {
+      setMessage('Choose the response that fits you best before continuing.');
+      return;
+    }
+    if (index < questions.length - 1) {
+      setIndex((current) => current + 1);
+      setMessage('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      if (draftCreation.current) {
+        const draft = await draftCreation.current;
+        draftId.current = draft.id;
+      }
+      if (!idempotencyKey.current) idempotencyKey.current = window.crypto.randomUUID();
+      const result = await api.submitAssessment(answers, {
+        draftId: draftId.current || undefined,
+        idempotencyKey: idempotencyKey.current,
+      });
+      trackCareerEvent('test_complete', { assessment_id: result.id });
+      router.push(`/results/${encodeURIComponent(result.id)}`);
+    } catch (error) {
+      setMessage(failureCopy(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main id="main" className="test-main">
+      <div className="shell test-shell">
+        <div className="progress-copy"><span>Question {index + 1} of {questions.length}</span><span>{Math.round(((index + 1) / questions.length) * 100)}%</span></div>
+        <div className="progress" aria-label={`Test progress: question ${index + 1} of ${questions.length}`}><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
+        <section className="panel question-panel" aria-labelledby="question">
+          <p className="eyebrow">{question.dimension}</p>
+          <h1 id="question">{question.text}</h1>
+          <fieldset>
+            <legend className="sr-only">Choose one response</legend>
+            <div className="choice-list">
+              {choices.map((choice) => (
+                <label className={`choice ${answers[question.id] === choice.value ? 'selected' : ''}`} key={choice.value}>
+                  <input type="radio" name={`q-${question.id}`} checked={answers[question.id] === choice.value} onChange={() => choose(choice.value)} />
+                  <span>{choice.label}</span><small>{choice.value}</small>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {message && <p role="alert" className="error">{message}</p>}
+          <p className="privacy-note" aria-live="polite">
+            {saveState === 'saving' ? 'Saving progress securely…' : saveState === 'saved' ? 'Progress saved to the secure service.' : saveState === 'failed' ? 'Progress is not saved. Retry by selecting your answer again.' : 'Progress is saved only through the secure service.'}
+          </p>
+          <div className="test-actions">
+            <button className="btn btn-secondary" disabled={index === 0 || busy} onClick={() => setIndex((current) => current - 1)}>Back</button>
+            <button className="btn btn-primary" disabled={busy} onClick={next}>{busy ? 'Submitting securely…' : index === questions.length - 1 ? 'See my results' : 'Next question'}</button>
+          </div>
+        </section>
+        <p className="privacy-note">Answers and results are not stored in browser storage. Final submission uses the secure API only.</p>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,79 @@
+{
+  "desktop_default": {
+    "answerStorageKeys": [],
+    "clientWidth": 1440,
+    "dataLayer": [],
+    "externalScripts": [],
+    "height": 900,
+    "overflow": false,
+    "scrollWidth": 1440,
+    "width": 1440
+  },
+  "mobile_default": {
+    "answerStorageKeys": [],
+    "clientWidth": 390,
+    "dataLayer": [],
+    "externalScripts": [],
+    "height": 844,
+    "overflow": false,
+    "scrollWidth": 390,
+    "width": 390
+  },
+  "mobile_consented_home": {
+    "answerStorageKeys": [],
+    "clientWidth": 390,
+    "dataLayer": [
+      {
+        "event": "page_view",
+        "page_path": "/"
+      }
+    ],
+    "externalScripts": [
+      "https://plausible.io/js/script.js"
+    ],
+    "height": 844,
+    "overflow": false,
+    "scrollWidth": 390,
+    "width": 390
+  },
+  "mobile_test": {
+    "answerStorageKeys": [],
+    "clientWidth": 390,
+    "dataLayer": [
+      {
+        "event": "page_view",
+        "page_path": "/test"
+      },
+      {
+        "event": "test_start"
+      }
+    ],
+    "externalScripts": [
+      "https://plausible.io/js/script.js"
+    ],
+    "height": 844,
+    "overflow": false,
+    "scrollWidth": 390,
+    "width": 390,
+    "safeFailureVisible": true
+  },
+  "mobile_checkout": {
+    "answerStorageKeys": [],
+    "clientWidth": 390,
+    "dataLayer": [
+      {
+        "event": "page_view",
+        "page_path": "/checkout"
+      }
+    ],
+    "externalScripts": [
+      "https://plausible.io/js/script.js"
+    ],
+    "height": 844,
+    "overflow": false,
+    "scrollWidth": 390,
+    "width": 390,
+    "queryNotTrusted": true
+  },
+  "browser_console_severe": []
+}

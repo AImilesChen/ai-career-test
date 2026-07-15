@@ -1,1 +1,64 @@
-'use client';import {useEffect,useState} from 'react';import Link from 'next/link';import type {Dimension} from '@/lib/questions';type Result={totals:Record<Dimension,number>;strongest:Dimension;matches:string[]};const label:Record<Dimension,string>={interests:'Exploratory interests',personality:'Adaptive work style',values:'Purpose-led values',skills:'AI-ready skills'};export function ResultView({id}:{id:string}){const [data,setData]=useState<Result|null|undefined>();useEffect(()=>{try{const raw=localStorage.getItem(`career-result:${id}`);setData(raw?JSON.parse(raw):null)}catch{setData(null)}},[id]);if(data===undefined)return <main id="main" className="section"><div className="shell prose"><h1>Reading your signals…</h1></div></main>;if(!data)return <main id="main" className="section"><div className="shell prose panel" style={{padding:36}}><h1>Your result is not available here</h1><p className="muted">Results are stored only in the browser where you completed the test. They may be gone if browser storage was cleared.</p><Link className="btn btn-primary" href="/test">Take the test</Link></div></main>;return <main id="main"><section className="section"><div className="shell"><p className="eyebrow">Your Signal Navigator summary</p><h1>{label[data.strongest]}</h1><p className="muted" style={{fontSize:18}}>Your strongest signal is {data.strongest}. Treat this as a direction to explore, not a fixed label.</p><div className="score-grid">{Object.entries(data.totals).map(([k,v])=><div className="panel score" key={k}><strong>{k}</strong><span>{Math.round((v/50)*100)}%</span></div>)}</div></div></section><section className="section"><div className="shell"><h2>Career directions to explore</h2><div className="grid3">{data.matches.map((m,i)=><article className="panel" style={{padding:28}} key={m}><span className="eyebrow">Match {i+1}</span><h3>{m}</h3><p className="muted">Review real job descriptions, speak with someone in the field, and try a small project before making a major decision.</p></article>)}</div></div></section><section className="section"><div className="shell panel" style={{padding:32}}><h2>Go deeper with a complete report</h2><p className="muted">See fuller fit explanations, watch-outs, and a 30-day exploration plan from $4.99, tax included.</p><Link className="btn btn-primary" href="/pricing">View report options</Link></div></section><section className="section"><div className="shell prose"><h2>Important note</h2><p>This result is for self-exploration only. It is not a professional assessment, psychological diagnosis, or career advice, and it cannot promise a particular employment outcome.</p></div></section></main>}
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { api, ApiError, type AssessmentResult } from '@/lib/api';
+import { PaidReportPanel } from '@/components/PaidReportPanel';
+import type { Dimension } from '@/lib/questions';
+
+const label: Record<Dimension, string> = {
+  interests: 'Exploratory interests',
+  personality: 'Adaptive work style',
+  values: 'Purpose-led values',
+  skills: 'AI-ready skills',
+};
+
+export function ResultView({ id }: { id: string }) {
+  const [data, setData] = useState<AssessmentResult | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'expired'>('loading');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setState('loading');
+    api
+      .getAssessment(id)
+      .then((result) => {
+        if (active) {
+          setData(result);
+          setState('ready');
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const expired = error instanceof ApiError && (error.status === 410 || error.code === 'assessment_expired');
+        setState(expired ? 'expired' : 'failed');
+        setMessage(error instanceof Error ? error.message : 'The result could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  if (state === 'loading') return <main id="main" className="section"><div className="shell prose"><h1>Loading your secure result…</h1><p className="muted">This can take a moment.</p></div></main>;
+  if (!data || state !== 'ready') {
+    return (
+      <main id="main" className="section">
+        <div className="shell prose panel result-state">
+          <h1>{state === 'expired' ? 'This result link has expired' : 'Your result is unavailable'}</h1>
+          <p className="muted">{message || 'Check your connection and try again.'}</p>
+          <div className="test-actions"><button className="btn btn-secondary" onClick={() => window.location.reload()}>Try again</button><Link className="btn btn-primary" href="/test">Take the test</Link></div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main id="main">
+      <section className="section"><div className="shell"><p className="eyebrow">Your Signal Navigator summary</p><h1>{label[data.strongest]}</h1><p className="muted result-intro">Your strongest signal is {data.strongest}. Treat this as a direction to explore, not a fixed label.</p><div className="score-grid">{Object.entries(data.totals).map(([key, value]) => <div className="panel score" key={key}><strong>{key}</strong><span>{Math.round((value / 50) * 100)}%</span></div>)}</div></div></section>
+      <section className="section"><div className="shell"><h2>Career directions to explore</h2><div className="grid3">{data.matches.map((match, index) => <article className="panel result-card" key={match}><span className="eyebrow">Match {index + 1}</span><h3>{match}</h3><p className="muted">Review real job descriptions, speak with someone in the field, and try a small project before making a major decision.</p></article>)}</div></div></section>
+      <section className="section"><div className="shell prose panel result-state"><h2>Next step</h2><p className="muted">Explore one match this week and note what feels energizing, realistic, and worth learning.</p><Link className="btn btn-primary" href="/pricing">View report options</Link></div></section>
+      <PaidReportPanel assessmentId={data.id} />
+    </main>
+  );
+}

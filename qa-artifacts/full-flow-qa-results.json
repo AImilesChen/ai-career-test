@@ -1,0 +1,19 @@
+{
+  "answerStorageKeys": [],
+  "dataLayer": [
+    {
+      "event": "page_view",
+      "page_path": "/test"
+    },
+    {
+      "event": "test_start"
+    }
+  ],
+  "height": 844,
+  "overflow": false,
+  "path": "/test",
+  "width": 390,
+  "question40Reached": true,
+  "finalSafeFailureVisible": true,
+  "fakeResultNavigation": false
+}

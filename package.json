@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "preflight": "node scripts/preflight.mjs",
     "cf:build": "opennextjs-cloudflare build"
   },
   "dependencies": {

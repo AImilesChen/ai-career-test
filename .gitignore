@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.open-next/
+out/
+coverage/
+.env
+.env.*
+!.env.example
+.wrangler/
+.DS_Store
+*.log

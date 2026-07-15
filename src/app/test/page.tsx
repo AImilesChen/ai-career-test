@@ -1,0 +1,1 @@
+import type {Metadata} from 'next';import {TestFlow} from '@/components/TestFlow';export const metadata:Metadata={title:'Career Test Questions',description:'Complete the 40-question AI Career Test.',robots:{index:false,follow:false},alternates:{canonical:'/test'}};export default function TestPage(){return <TestFlow/>}

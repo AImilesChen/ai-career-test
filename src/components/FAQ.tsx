@@ -1,0 +1,3 @@
+import {faq} from '@/lib/content';
+export function FAQ(){return <section id="faq" className="section"><div className="shell prose"><p className="eyebrow">Questions</p><h2>What to know before you start</h2>{faq.map(x=><details className="panel" style={{padding:20,marginTop:12}} key={x.q}><summary style={{cursor:'pointer',fontWeight:700,minHeight:44,display:'flex',alignItems:'center'}}>{x.q}</summary><p className="muted" style={{lineHeight:1.7}}>{x.a}</p></details>)}</div></section>}
+export function FAQSchema(){const data={'@context':'https://schema.org','@type':'FAQPage',mainEntity:faq.map(x=>({'@type':'Question',name:x.q,acceptedAnswer:{'@type':'Answer',text:x.a}}))};return <script type="application/ld+json">{JSON.stringify(data)}</script>}

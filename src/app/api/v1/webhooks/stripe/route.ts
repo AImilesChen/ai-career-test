@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import { handleStripeWebhook } from '@/lib/server/stripe';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function POST(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

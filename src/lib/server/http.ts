@@ -47,7 +47,7 @@ export function allowedRedirectUri(input: string): string | null {
   try {
     const url = new URL(input);
     const allowed = (env().FRONTEND_ORIGIN || '').split(',').map((o) => o.trim()).filter(Boolean);
-    if (allowed.length === 0) return '/'; // fallback for dev; production should set FRONTEND_ORIGIN
+    if (allowed.length === 0) return null; // production must set FRONTEND_ORIGIN; reject unknowns
     if (!allowed.includes(`${url.protocol}//${url.host}`)) return null;
     return input;
   } catch {

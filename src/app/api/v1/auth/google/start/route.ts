@@ -1,9 +1,7 @@
 import { NextRequest } from 'next/server';
 import { buildGoogleAuthUrl } from '@/lib/server/oauth';
-import { redirectResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
-import { signSession } from '@/lib/server/session';
+import { redirectResponse, errorResponse, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

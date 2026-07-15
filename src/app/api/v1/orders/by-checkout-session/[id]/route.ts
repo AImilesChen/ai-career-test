@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import { getOrderByCheckoutSessionId } from '@/lib/server/orders';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

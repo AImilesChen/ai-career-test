@@ -81,4 +81,3 @@ export async function triggerFulfillment(orderId: string, checkoutSessionId: str
   }
 }
 
-import { env as envFn } from './env';

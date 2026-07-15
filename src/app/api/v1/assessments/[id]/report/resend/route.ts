@@ -2,9 +2,8 @@ import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
 import { getReportJobByAssessmentId, resendReportLink } from '@/lib/server/reports';
-import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
+import { errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

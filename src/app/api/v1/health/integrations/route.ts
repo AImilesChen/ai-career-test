@@ -1,8 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { env } from '@/lib/server/env';
 import { jsonResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

@@ -1,4 +1,4 @@
-import { env, type CloudflareEnv } from './env';
+import { env } from './env';
 import { constantTimeEqual, generateToken } from './crypto';
 
 export interface Session {

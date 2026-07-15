@@ -3,7 +3,6 @@ import { getSession } from '@/lib/server/session';
 import { getAssessment, assessmentBelongsToSession } from '@/lib/server/assessments';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

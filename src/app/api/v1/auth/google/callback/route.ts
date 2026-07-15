@@ -1,10 +1,9 @@
 import { NextRequest } from 'next/server';
 import { retrieveAndDeleteOAuthState, exchangeGoogleCode, findOrCreateUser } from '@/lib/server/oauth';
 import { createUserSession, signSession, createSessionCookieHeader } from '@/lib/server/session';
-import { redirectResponse, errorResponse } from '@/lib/server/http';
+import { redirectResponse } from '@/lib/server/http';
 import { env } from '@/lib/server/env';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest): Promise<Response> {
   const searchParams = request.nextUrl.searchParams;

@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
-import { getReportJob, retryReportJob } from '@/lib/server/reports';
+import { retryReportJob } from '@/lib/server/reports';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

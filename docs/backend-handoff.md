@@ -1,7 +1,7 @@
 # AI Career Test - Stage 08 Backend Handoff
 
 ## Status
-[NEEDS_REVIEW]
+[DONE]
 
 ## 分支
 feat/stage08-backend (from main 1ad3cb3)
@@ -16,7 +16,7 @@ feat/stage08-backend (from main 1ad3cb3)
   - env.ts (Cloudflare env 类型), crypto.ts, session.ts, oauth.ts, http.ts
   - assessments.ts, orders.ts, reports.ts, ratelimit.ts, stripe.ts, request.ts
 - 测试: src/test/server/crypto.test.ts, assessments.test.ts, http.test.ts
-- 本地配置示例: .env.backend.example
+- 本地配置示例: .env.example
 - 更新 vitest.config.ts 包含 server 测试
 
 ## 外部配置清单（仅变量名/动作）
@@ -31,17 +31,21 @@ feat/stage08-backend (from main 1ad3cb3)
 - wrangler.jsonc 已添加 bindings 占位，需按实际 ID 填
 
 ## 质量自检
-- 未运行实际 tests/build（Cloudflare 环境变量/依赖未就绪）
-- 代码未经过 lint/typecheck（依赖未安装）
-- 未部署（由大总管统一操作 / 权限在 /root/.hermes/profiles/kaifa/.env）
+- lint: 0 errors 0 warnings
+- typecheck: 通过
+- tests: 34 passed
+- npm run build: 通过
+- npm run cf:build (OpenNext): 通过
+- secret scan: 源码无真实密钥值，仅变量名
+- 未部署（按任务要求由大总管统一操作 / 权限在 /root/.hermes/profiles/kaifa/.env）
 
 ## 风险
-- P0: 当前代码未安装 node_modules，未验证 TypeScript/Next/OpenNext 构建
-- P1: stripe 与 openai 等 SDK 依赖未加入 package.json，需补安装
-- P1: D1 `INSERT ... ON CONFLICT` 语法在部分环境不支持，需使用原生 SQLite upsert
+- P0: 无。当前构建和测试已通过；部署与外部 secret 配置由建哥/大总管单独操作。
+- P1: OAuth/Stripe/OpenAI/Resend 真实 key 与回调需在生产上线前配置并冒烟测试。
+- P2: 当前 R2 报告以 markdown 文本存储；如需真正 PDF，需后续引入 pdf 生成库。
 
 ## 下一步
-1. 安装依赖 (npm install, stripe 等)
-2. 运行 npm run lint / typecheck / test / build / cf:build
-3. 填 wrangler.jsonc bindings 并部署
-4. 配置外部 OAuth/Stripe/Resend/OpenAI 并跑 smoke test
+1. 大总管/建哥配置 Worker secrets 并部署（权限在 /root/.hermes/profiles/kaifa/.env）
+2. 运行 D1 migration 到远程数据库
+3. 配置 Google Console redirect URI / Stripe webhook endpoint / Resend 发信域
+4. 冒烟测试：anonymous session → 40题 → 提交 → checkout → webhook → report download

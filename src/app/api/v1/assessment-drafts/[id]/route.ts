@@ -1,10 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getSession, createAnonymousSession, signSession, createSessionCookieHeader } from '@/lib/server/session';
-import { getDraft, updateDraft } from '@/lib/server/assessments';
+import { updateDraft } from '@/lib/server/assessments';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
-export const runtime = 'edge';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

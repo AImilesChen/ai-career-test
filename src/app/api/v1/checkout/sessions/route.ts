@@ -4,7 +4,6 @@ import { createCheckoutSession, findOrCreateOrderByCheckoutSessionId } from '@/l
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
-export const runtime = 'edge';
 
 export async function POST(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();
@@ -36,4 +35,3 @@ export async function OPTIONS(): Promise<Response> {
   return handleOptions();
 }
 
-import { env } from '@/lib/server/env';

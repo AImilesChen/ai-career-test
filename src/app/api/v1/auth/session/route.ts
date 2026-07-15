@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession, createAnonymousSession, signSession, createSessionCookieHeader, createClearSessionCookieHeader, revokeSession } from '@/lib/server/session';
-import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
+import { jsonResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

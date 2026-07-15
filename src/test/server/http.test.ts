@@ -12,7 +12,6 @@ describe('allowedRedirectUri', () => {
   });
 });
 
-import { checkRateLimit } from '@/lib/server/ratelimit';
 
 describe('rate limit', () => {
   it('uses D1 mock in test', async () => {

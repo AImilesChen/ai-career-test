@@ -9,5 +9,18 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "routes": [
     { "pattern": "aicareertest.work", "custom_domain": true }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ai_career_test",
+      "database_id": "d7632a55-cf58-479e-9f26-6700c01e2f02"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "REPORTS_BUCKET",
+      "bucket_name": "ai-career-test-reports"
+    }
   ]
 }

@@ -1,1 +1,83 @@
-'use client';import {useState} from 'react';import {useRouter} from 'next/navigation';const plans=[{id:'report',name:'Full Career Report',price:'$4.99',desc:'Full fit explanations, watch-outs, and a 30-day exploration roadmap.',features:['Your full signal profile','Expanded career matches','30-day exploration roadmap']},{id:'resume',name:'Resume Direction Pack',price:'$9.99',desc:'Everything in the full report, plus resume themes and role direction.',features:['Everything in Full Career Report','Resume positioning themes','Role-specific direction prompts']}];export function PricingCards(){const [selected,setSelected]=useState('report');const router=useRouter();return <div><div className="pricing-grid" role="radiogroup" aria-label="Report options">{plans.map(p=><label className={`price-card panel ${selected===p.id?'selected-card':''}`} key={p.id}><input type="radio" name="plan" value={p.id} checked={selected===p.id} onChange={()=>setSelected(p.id)}/><span className="choice-dot"/><span><strong className="price-title">{p.name}</strong><strong className="price">{p.price}</strong><span className="muted">Tax included · one-time purchase</span><span>{p.desc}</span><ul>{p.features.map(f=><li key={f}>{f}</li>)}</ul></span></label>)}</div><button className="btn btn-primary price-cta" onClick={()=>router.push(`/checkout?plan=${selected}`)}>Continue with selected option</button><p className="muted center">No subscription. No automatic renewal.</p></div>}
+'use client';
+
+import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+const plans = [
+  {
+    id: 'free',
+    name: 'Free',
+    price: '$0',
+    promise: 'No payment required',
+    desc: 'Complete the 40-question test and see your top career signals and matches.',
+    features: ['40-question career test', 'Top signal summary', 'Starter career matches'],
+  },
+  {
+    id: 'report',
+    name: 'Full Career Report',
+    price: '$4.99',
+    promise: 'Tax included · one-time purchase',
+    desc: 'Full fit explanations, watch-outs, and a 30-day exploration roadmap.',
+    features: ['Your full signal profile', 'Expanded career matches', '30-day exploration roadmap'],
+  },
+  {
+    id: 'resume',
+    name: 'Resume Direction Pack',
+    price: '$9.99',
+    promise: 'Tax included · one-time purchase',
+    desc: 'Everything in the full report, plus resume themes and role direction.',
+    features: [
+      'Everything in Full Career Report',
+      'Resume positioning themes',
+      'Role-specific direction prompts',
+    ],
+  },
+] as const;
+
+type PlanId = (typeof plans)[number]['id'];
+
+export function PricingCards() {
+  const [selected, setSelected] = useState<PlanId>('report');
+  const router = useRouter();
+
+  const continueWithSelection = () => {
+    router.push(selected === 'free' ? '/test' : `/checkout?plan=${selected}`);
+  };
+
+  return (
+    <div>
+      <div className="pricing-grid" role="radiogroup" aria-label="Report options">
+        {plans.map((plan) => (
+          <label
+            className={`price-card panel ${selected === plan.id ? 'selected-card' : ''}`}
+            key={plan.id}
+          >
+            <input
+              type="radio"
+              name="plan"
+              value={plan.id}
+              checked={selected === plan.id}
+              onChange={() => setSelected(plan.id)}
+            />
+            <span className="choice-dot" />
+            <span>
+              <strong className="price-title">{plan.name}</strong>
+              <strong className="price">{plan.price}</strong>
+              <span className="muted">{plan.promise}</span>
+              <span>{plan.desc}</span>
+              <ul>
+                {plan.features.map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
+            </span>
+          </label>
+        ))}
+      </div>
+      <button className="btn btn-primary price-cta" onClick={continueWithSelection}>
+        {selected === 'free' ? 'Start free career test' : 'Continue with selected option'}
+      </button>
+      <p className="muted center">No subscription. No automatic renewal.</p>
+    </div>
+  );
+}

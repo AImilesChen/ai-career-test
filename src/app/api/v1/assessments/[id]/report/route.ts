@@ -5,7 +5,6 @@ import { getReportJobByAssessmentId, generateSignedReportDownload, verifyDownloa
 import { env } from '@/lib/server/env';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
-export const runtime = 'edge';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

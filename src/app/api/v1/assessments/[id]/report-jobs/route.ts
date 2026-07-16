@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
-import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
-import { createReportJob, getReportJobByAssessmentId, processReportJob } from '@/lib/server/reports';
+import { getActiveOrderForAssessment } from '@/lib/server/orders';
+import { createReportJob, getReportJobByOrderId, processReportJob } from '@/lib/server/reports';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
@@ -14,14 +14,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const limit = await checkRateLimit(rateLimitKey('report_create', request as unknown as Request), 10);
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 
-  const entitled = session.userId
-    ? await hasEntitlementForAssessmentByUser(id, session.userId)
-    : await hasEntitlementForAssessment(id, session.id);
-  if (!entitled) return errorResponse('Purchase required.', 403, 'not_entitled');
+  if (!session.userId || !session.email) return errorResponse('Google sign-in required.', 401, 'google_sign_in_required');
+  const checkoutSessionId = request.nextUrl.searchParams.get('checkout_session_id');
+  const order = await getActiveOrderForAssessment(id, { userId: session.userId, sessionId: session.id }, checkoutSessionId);
+  if (!order) return errorResponse('Purchase required.', 403, 'not_entitled');
 
   try {
-    const existing = await getReportJobByAssessmentId(id);
-    const job = existing || await createReportJob(id);
+    const existing = await getReportJobByOrderId(order.id);
+    const job = existing || await createReportJob(id, order.id, order.plan);
     if (job.status === 'ready' || job.status === 'generating') {
       return jsonResponse(job, { headers: corsHeaders() });
     }

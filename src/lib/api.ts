@@ -17,7 +17,12 @@ export type AssessmentDraft = { id: string; answers: Record<number, number>; upd
 export type ReportJob = {
   id: string;
   assessmentId: string;
+  orderId: string | null;
+  plan: 'report' | 'resume' | null;
+  reportVersion: string;
   status: 'queued' | 'generating' | 'ready' | 'failed';
+  deliveryStatus: 'pending' | 'sent' | 'failed';
+  deliveryError?: string | null;
   message?: string;
 };
 export type ReportDownload = { url: string; expiresAt: string };
@@ -30,7 +35,7 @@ export type Order = {
 };
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type ErrorPayload = { code?: string; message?: string };
+type ErrorPayload = { code?: string; message?: string; error?: { code?: string; message?: string } };
 
 export class ApiConfigurationError extends Error {
   code = 'api_not_configured';
@@ -68,10 +73,11 @@ async function parseError(response: Response): Promise<ApiError> {
   } catch {
     // The HTTP status still provides a stable failure state.
   }
+  const error = body.error || body;
   return new ApiError(
-    body.message || 'The secure service could not complete this request.',
+    error.message || 'The secure service could not complete this request.',
     response.status,
-    body.code || 'request_failed',
+    error.code || 'request_failed',
   );
 }
 
@@ -214,8 +220,9 @@ export function createApiClient(
       assertString(value.id, 'order id');
       return value as Order;
     },
-    async createReportJob(assessmentId: string): Promise<ReportJob> {
-      const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/report-jobs`, { method: 'POST' });
+    async createReportJob(assessmentId: string, checkoutSessionId?: string): Promise<ReportJob> {
+      const suffix = checkoutSessionId ? `?checkout_session_id=${encodeURIComponent(checkoutSessionId)}` : '';
+      const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/report-jobs${suffix}`, { method: 'POST' });
       assertObject(value);
       assertString(value.id, 'report job id');
       return value as ReportJob;
@@ -232,8 +239,9 @@ export function createApiClient(
       assertString(value.id, 'report job id');
       return value as ReportJob;
     },
-    async getReportDownload(id: string): Promise<ReportDownload> {
-      const value = await request(`/v1/assessments/${encodeURIComponent(id)}/report`);
+    async getReportDownload(id: string, checkoutSessionId?: string): Promise<ReportDownload> {
+      const suffix = checkoutSessionId ? `?checkout_session_id=${encodeURIComponent(checkoutSessionId)}` : '';
+      const value = await request(`/v1/assessments/${encodeURIComponent(id)}/report${suffix}`);
       assertObject(value);
       if (typeof value.url !== 'string' || !value.url.startsWith('https://')) {
         throw new ApiError('The report link is invalid or expired.', 502, 'invalid_response');
@@ -241,8 +249,9 @@ export function createApiClient(
       assertString(value.expiresAt, 'report expiry');
       return value as ReportDownload;
     },
-    async resendReport(id: string): Promise<void> {
-      await request(`/v1/assessments/${encodeURIComponent(id)}/report/resend`, { method: 'POST' });
+    async resendReport(id: string, checkoutSessionId?: string): Promise<void> {
+      const suffix = checkoutSessionId ? `?checkout_session_id=${encodeURIComponent(checkoutSessionId)}` : '';
+      await request(`/v1/assessments/${encodeURIComponent(id)}/report/resend${suffix}`, { method: 'POST' });
     },
   };
 }

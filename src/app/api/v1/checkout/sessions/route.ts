@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
-import { createCheckoutSession, findOrCreateOrderByCheckoutSessionId } from '@/lib/server/orders';
-import { assessmentBelongsToUser, assessmentBelongsToSession } from '@/lib/server/assessments';
+import { checkoutIdentityReady, createCheckoutSession, findOrCreateOrderByCheckoutSessionId } from '@/lib/server/orders';
+import { assessmentBelongsToUser } from '@/lib/server/assessments';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
@@ -10,6 +10,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();
   const session = await getSession(request as unknown as Request);
   if (!session) return errorResponse('Session expired.', 401, 'session_expired');
+  if (!checkoutIdentityReady(session)) return errorResponse('Google sign-in with a valid email is required before payment.', 401, 'google_sign_in_required');
   const limit = await checkRateLimit(rateLimitKey('checkout_create', request as unknown as Request), 10);
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 
@@ -25,9 +26,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!body.assessmentId || typeof body.assessmentId !== 'string') {
     return errorResponse('Assessment ID is required.', 400, 'assessment_id_required');
   }
-  const belongs = session.userId
-    ? await assessmentBelongsToUser(body.assessmentId, session.userId)
-    : await assessmentBelongsToSession(body.assessmentId, session.id);
+  const belongs = await assessmentBelongsToUser(body.assessmentId, session.userId!);
   if (!belongs) return errorResponse('Assessment does not belong to this session.', 403, 'forbidden');
 
   try {

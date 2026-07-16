@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { retrieveAndDeleteOAuthState, exchangeGoogleCode, findOrCreateUser } from '@/lib/server/oauth';
-import { createUserSession, signSession, createSessionCookieHeader } from '@/lib/server/session';
+import { createUserSession, getSession, signSession, createSessionCookieHeader } from '@/lib/server/session';
+import { claimAnonymousAssessments } from '@/lib/server/assessments';
 import { redirectResponse } from '@/lib/server/http';
 import { env } from '@/lib/server/env';
 
@@ -30,9 +31,13 @@ export async function GET(request: NextRequest): Promise<Response> {
   }
 
   try {
+    const previousSession = await getSession(request as unknown as Request);
     const payload = await exchangeGoogleCode(code, stored);
     const userId = await findOrCreateUser(payload.sub, payload.email, payload.name, payload.picture || null);
     const session = await createUserSession(userId, payload.email, payload.name || null, payload.picture || null);
+    if (previousSession && !previousSession.userId) {
+      await claimAnonymousAssessments(previousSession.id, session.id, userId);
+    }
     const signed = await signSession(session.id, env().SESSION_SECRET);
     const cookie = createSessionCookieHeader(signed);
     return redirectResponse(stored.returnTo, 302, [cookie]);

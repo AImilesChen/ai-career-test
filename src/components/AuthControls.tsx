@@ -67,7 +67,7 @@ export function AuthControls() {
   return (
     <div className="auth-controls">
       <button className="btn btn-secondary" onClick={signIn}>Continue with Google</button>
-      {state === 'failed' && <span className="auth-note">Secure sign-in is not connected.</span>}
+      {state === 'failed' && <span className="auth-note">Account status could not be checked.</span>}
       {message && <span role="alert" className="error">{message}</span>}
     </div>
   );

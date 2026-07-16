@@ -23,6 +23,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       status: order.status,
       entitlement: order.entitlement,
       plan: order.plan,
+      assessmentId: order.assessmentId,
       amount: order.amount,
       currency: order.currency,
       createdAt: order.createdAt,

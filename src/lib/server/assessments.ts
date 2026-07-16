@@ -157,6 +157,22 @@ export async function assessmentBelongsToSession(id: string, sessionId: string):
   return !!row;
 }
 
+type AssessmentClaimDb = {
+  prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } };
+};
+
+export async function claimAnonymousAssessments(
+  anonymousSessionId: string,
+  userSessionId: string,
+  userId: string,
+  database: AssessmentClaimDb = env().DB,
+): Promise<void> {
+  await database.prepare(
+    `UPDATE assessments SET session_id = ?, user_id = ?, updated_at = ?
+     WHERE session_id = ? AND user_id IS NULL`,
+  ).bind(userSessionId, userId, new Date().toISOString(), anonymousSessionId).run();
+}
+
 export async function hasEntitlementForAssessment(assessmentId: string, sessionId: string): Promise<boolean> {
   const row = await env().DB.prepare(
     `SELECT 1 FROM orders WHERE assessment_id = ? AND session_id = ? AND entitlement = 'active' AND status IN ('paid', 'fulfilled') LIMIT 1`,

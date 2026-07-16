@@ -1,12 +1,16 @@
 import { env } from './env';
 import { constantTimeEqual, generateId } from './crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { orderHasActiveEntitlement, type Plan } from './orders';
 
 export type ReportJobStatus = 'queued' | 'generating' | 'ready' | 'failed';
 
 export interface ReportJob {
   id: string;
   assessmentId: string;
+  orderId: string | null;
+  plan: Plan | null;
+  reportVersion: string;
   status: ReportJobStatus;
   message: string | null;
   r2Key: string | null;
@@ -17,26 +21,17 @@ export interface ReportJob {
   updatedAt: string;
 }
 
-export async function createReportJob(assessmentId: string): Promise<ReportJob> {
+export async function createReportJob(assessmentId: string, orderId: string, plan: Plan): Promise<ReportJob> {
   const id = generateId('job');
   const now = new Date().toISOString();
   await env().DB.prepare(
-    "INSERT INTO report_jobs (id, assessment_id, status, message, r2_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO report_jobs (id, assessment_id, order_id, plan, report_version, status, message, r2_key, created_at, updated_at) VALUES (?, ?, ?, ?, 'v1', 'queued', ?, ?, ?, ?)",
   )
-    .bind(id, assessmentId, null, null, now, now)
+    .bind(id, assessmentId, orderId, plan, null, null, now, now)
     .run();
-  return {
-    id,
-    assessmentId,
-    status: 'queued',
-    message: null,
-    r2Key: null,
-    deliveryStatus: 'pending',
-    deliveryError: null,
-    deliveredAt: null,
-    createdAt: now,
-    updatedAt: now,
-  };
+  const stored = await getReportJobByOrderId(orderId);
+  if (!stored) throw new Error('report_job_create_failed');
+  return stored;
 }
 
 export async function getReportJob(id: string): Promise<ReportJob | null> {
@@ -51,6 +46,11 @@ export async function getReportJobByAssessmentId(assessmentId: string): Promise<
     .first();
   if (!row) return null;
   return mapReportJob(row);
+}
+
+export async function getReportJobByOrderId(orderId: string): Promise<ReportJob | null> {
+  const row = await env().DB.prepare('SELECT * FROM report_jobs WHERE order_id = ? LIMIT 1').bind(orderId).first();
+  return row ? mapReportJob(row) : null;
 }
 
 export async function updateReportJobStatus(
@@ -99,21 +99,22 @@ type ReportAccessDb = {
 type ReportAccessBucket = { delete(key: string): Promise<unknown> };
 
 export async function revokeReportAccess(
-  assessmentId: string,
+  orderId: string,
   database: ReportAccessDb = env().DB,
   bucket: ReportAccessBucket = env().REPORTS_BUCKET,
 ): Promise<void> {
   const row = await database.prepare(
-    'SELECT r2_key FROM report_jobs WHERE assessment_id = ? ORDER BY created_at DESC LIMIT 1',
-  ).bind(assessmentId).first();
+    'SELECT r2_key FROM report_jobs WHERE order_id = ? LIMIT 1',
+  ).bind(orderId).first();
   const r2Key = typeof row?.r2_key === 'string' ? row.r2_key : null;
   await database.prepare(
-    "UPDATE report_jobs SET r2_key = NULL, status = 'failed', message = 'Access revoked', updated_at = ? WHERE assessment_id = ?",
-  ).bind(new Date().toISOString(), assessmentId).run();
+    "UPDATE report_jobs SET r2_key = NULL, status = 'failed', message = 'Access revoked', updated_at = ? WHERE order_id = ?",
+  ).bind(new Date().toISOString(), orderId).run();
   if (r2Key) await bucket.delete(r2Key);
 }
 
 export async function processReportJob(job: ReportJob): Promise<ReportJob> {
+  if (!job.orderId || !(await orderHasActiveEntitlement(job.orderId))) throw new Error('report_entitlement_inactive');
   const claim = await env().DB.prepare(
     `UPDATE report_jobs SET status = 'generating', message = ?, updated_at = ?
      WHERE id = ? AND status IN ('queued', 'failed')`,
@@ -126,7 +127,8 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
       'SELECT totals, strongest, matches, result_json, algorithm_version, data_version FROM assessments WHERE id = ?',
     ).bind(job.assessmentId).first();
     if (!assessmentRow) throw new Error('assessment_not_found');
-    const { r2Key } = await generateReportContent(job.assessmentId, anonymousAssessmentData(assessmentRow));
+    if (!job.plan || !job.orderId) throw new Error('report_contract_missing');
+    const { r2Key } = await generateReportContent(job, anonymousAssessmentData(assessmentRow));
     await updateReportJobStatus(job.id, 'ready', 'Report ready', r2Key);
 
     const environment = env();
@@ -143,7 +145,7 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
         await updateReportDeliveryStatus(job.id, 'failed', 'recipient_email_missing');
       } else {
         try {
-          await resendReportLink(job.assessmentId, r2Key, email);
+          await resendReportLink(reportJobWithAsset(job, r2Key), email);
           await updateReportDeliveryStatus(job.id, 'sent');
         } catch (error) {
           const message = error instanceof Error ? error.message.slice(0, 500) : 'delivery_failed';
@@ -160,9 +162,17 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
 }
 
 
+export function reportJobWithAsset(job: ReportJob, r2Key: string): ReportJob {
+  return { ...job, status: 'ready', message: 'Report ready', r2Key };
+}
+
+export function isReportFullyDelivered(job: Pick<ReportJob, 'status' | 'deliveryStatus'>): boolean {
+  return job.status === 'ready' && job.deliveryStatus === 'sent';
+}
+
 export async function retryReportJob(id: string): Promise<ReportJob | null> {
   const job = await getReportJob(id);
-  if (!job) return null;
+  if (!job || !job.orderId || !(await orderHasActiveEntitlement(job.orderId))) return null;
   if (job.status !== 'failed') return job;
   await updateReportJobStatus(id, 'queued', 'Retrying generation');
   return getReportJob(id);
@@ -214,11 +224,12 @@ export async function createReportPdf(content: string): Promise<Uint8Array> {
   return document.save();
 }
 
-export async function generateReportContent(assessmentId: string, assessmentData: unknown): Promise<{ r2Key: string; content: string }> {
+export async function generateReportContent(job: ReportJob, assessmentData: unknown): Promise<{ r2Key: string; content: string }> {
   const e = env();
   if (!e.OPENAI_API_KEY) throw new Error('openai_not_configured');
   const model = e.OPENAI_MODEL || 'gpt-4o-mini';
-  const prompt = buildReportPrompt(assessmentData);
+  if (!job.plan || !job.orderId) throw new Error('report_contract_missing');
+  const prompt = buildReportPrompt(assessmentData, job.plan);
   const apiBase = (e.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const response = await fetch(`${apiBase}/chat/completions`, {
     method: 'POST',
@@ -237,11 +248,11 @@ export async function generateReportContent(assessmentId: string, assessmentData
   const data = (await response.json()) as { choices: { message: { content: string } }[] };
   const content = data.choices?.[0]?.message?.content;
   if (!content) throw new Error('OpenAI returned empty content');
-  const r2Key = `reports/${assessmentId}_${Date.now()}.pdf`;
+  const r2Key = `reports/${job.orderId}_${job.plan}_${job.reportVersion}_${Date.now()}.pdf`;
   const pdf = await createReportPdf(content);
   await env().REPORTS_BUCKET.put(r2Key, pdf, {
     httpMetadata: { contentType: 'application/pdf' },
-    customMetadata: { assessmentId },
+    customMetadata: { assessmentId: job.assessmentId, orderId: job.orderId, plan: job.plan, reportVersion: job.reportVersion },
   });
   return { r2Key, content };
 }
@@ -263,30 +274,27 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
   };
 }
 
-export function buildReportPrompt(assessmentData: unknown): string {
-  return `Write a personalized AI career report based on the following assessment data. Include:
-- Top 5 career matches with one-sentence fit explanations
-- Personality, interests, values, and skills fit summary
-- AI risk / AI leverage observations
-- 30/60/90-day action roadmap
-- Resume positioning and interview preparation themes
-Keep it concise, supportive, and non-deterministic. Avoid claiming this is professional career advice.
-Assessment data: ${JSON.stringify(assessmentData)}`;
+export function buildReportPrompt(assessmentData: unknown, plan: Plan = 'report'): string {
+  const productRequirements = plan === 'resume'
+    ? 'Create an ATS-ready resume direction pack. Include a target-role headline, professional summary, core skills, evidence-backed achievement bullet templates, keyword clusters, interview themes, and a 30-day application plan.'
+    : 'Write a personalized AI career report. Include Top 5 career matches with fit explanations; personality, interests, values, and skills fit; AI risk and leverage observations; and a 30/60/90-day action roadmap.';
+  return `${productRequirements}\nKeep it concise, supportive, and non-deterministic. Do not claim this is professional career advice. Label the product as ${plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}.\nAssessment data: ${JSON.stringify(assessmentData)}`;
 }
 
-export async function generateSignedReportDownload(assessmentId: string, r2Key: string): Promise<{ url: string; expiresAt: string }> {
+export async function generateSignedReportDownload(job: Pick<ReportJob, 'id' | 'assessmentId' | 'r2Key'>): Promise<{ url: string; expiresAt: string }> {
   const e = env();
-  const object = await e.REPORTS_BUCKET.get(r2Key);
+  if (!job.r2Key) throw new Error('report_not_ready');
+  const object = await e.REPORTS_BUCKET.get(job.r2Key);
   if (!object) throw new Error('report_not_found');
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const token = await signDownloadToken(assessmentId, r2Key, e.SESSION_SECRET, Math.floor(expiresAt.getTime() / 1000));
-  const url = `${e.BASE_URL || ''}/v1/assessments/${assessmentId}/report?token=${encodeURIComponent(token)}`;
+  const token = await signDownloadToken(job.assessmentId, job.id, job.r2Key, e.SESSION_SECRET, Math.floor(expiresAt.getTime() / 1000));
+  const url = `${e.BASE_URL || ''}/v1/assessments/${job.assessmentId}/report?token=${encodeURIComponent(token)}`;
   return { url, expiresAt: expiresAt.toISOString() };
 }
 
-export async function signDownloadToken(assessmentId: string, r2Key: string, secret: string, expiresAtOverride?: number): Promise<string> {
+export async function signDownloadToken(assessmentId: string, jobId: string, r2Key: string, secret: string, expiresAtOverride?: number): Promise<string> {
   const expiresAt = expiresAtOverride ?? Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
-  const payload = `${assessmentId}:${r2Key}:${expiresAt}`;
+  const payload = `${assessmentId}:${jobId}:${r2Key}:${expiresAt}`;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
@@ -296,11 +304,11 @@ export async function signDownloadToken(assessmentId: string, r2Key: string, sec
   return `${payload}:${hex}`;
 }
 
-export async function verifyDownloadToken(token: string, secret: string): Promise<{ assessmentId: string; r2Key: string } | null> {
-  const [assessmentId, r2Key, expiresAtStr, hex] = token.split(':');
-  if (!assessmentId || !r2Key || !expiresAtStr || !hex) return null;
+export async function verifyDownloadToken(token: string, secret: string): Promise<{ assessmentId: string; jobId: string; r2Key: string } | null> {
+  const [assessmentId, jobId, r2Key, expiresAtStr, hex] = token.split(':');
+  if (!assessmentId || !jobId || !r2Key || !expiresAtStr || !hex) return null;
   if (Number(expiresAtStr) < Math.floor(Date.now() / 1000)) return null;
-  const payload = `${assessmentId}:${r2Key}:${expiresAtStr}`;
+  const payload = `${assessmentId}:${jobId}:${r2Key}:${expiresAtStr}`;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
@@ -308,7 +316,7 @@ export async function verifyDownloadToken(token: string, secret: string): Promis
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   if (!constantTimeEqual(hex, expectedHex)) return null;
-  return { assessmentId, r2Key };
+  return { assessmentId, jobId, r2Key };
 }
 
 export function createReportDownloadResponse(
@@ -332,6 +340,9 @@ function mapReportJob(row: unknown): ReportJob {
   return {
     id: r.id as string,
     assessmentId: r.assessment_id as string,
+    orderId: (r.order_id as string | null) ?? null,
+    plan: (r.plan as Plan | null) ?? null,
+    reportVersion: (r.report_version as string) || 'legacy-v0',
     status: r.status as ReportJobStatus,
     message: (r.message as string | null) ?? null,
     r2Key: (r.r2_key as string | null) ?? null,
@@ -343,18 +354,18 @@ function mapReportJob(row: unknown): ReportJob {
   };
 }
 
-export async function resendReportLink(assessmentId: string, r2Key: string, toEmail: string): Promise<void> {
+export async function resendReportLink(job: ReportJob, toEmail: string): Promise<void> {
   const e = env();
   if (!e.RESEND_API_KEY) throw new Error('resend_not_configured');
   if (!e.RESEND_FROM) throw new Error('resend_from_not_configured');
-  const { url, expiresAt } = await generateSignedReportDownload(assessmentId, r2Key);
+  const { url, expiresAt } = await generateSignedReportDownload(job);
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${e.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: e.RESEND_FROM,
       to: toEmail,
-      subject: 'Your AI Career Test report link',
+      subject: `Your AI Career Test ${job.plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}`,
       text: `Here is your secure report link. It expires at ${expiresAt}.\n\n${url}\n\nIf you did not request this report, you can safely ignore this email.`,
     }),
   });

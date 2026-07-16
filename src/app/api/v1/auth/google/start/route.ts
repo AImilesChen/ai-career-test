@@ -8,15 +8,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const returnTo = request.nextUrl.searchParams.get('return_to') || '/';
   try {
     const { url, cookies } = await buildGoogleAuthUrl(returnTo);
-    const sessionCookie = request.cookies.get('__aict_session')?.value;
-    const cookieList = [...cookies];
-    if (sessionCookie) {
-      cookieList.push(sessionCookie);
-    } else {
-      // create an anonymous session bound cookie placeholder; actual session stored via create route not needed
-      cookieList.push(''); // placeholder ignored by browser
-    }
-    return redirectResponse(url, 302, cookieList.filter(Boolean));
+    return redirectResponse(url, 302, cookies);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'oauth_start_failed';
     return errorResponse(message, 500, 'oauth_start_failed', { cookies: [] });

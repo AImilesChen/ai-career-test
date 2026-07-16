@@ -12,8 +12,10 @@ function stateFromJob(job: ReportJob): ViewState {
 }
 
 export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
+  const [checkoutSessionId] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('checkout_session_id') || '');
   const [state, setState] = useState<ViewState>('idle');
   const [jobId, setJobId] = useState('');
+  const [job, setJob] = useState<ReportJob | null>(null);
   const [message, setMessage] = useState('');
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -43,6 +45,7 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
     try {
       const job = await api.getReportJob(id);
       const next = stateFromJob(job);
+      setJob(job);
       setState(next);
       setMessage(job.message || '');
       if (next === 'ready') {
@@ -59,8 +62,9 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
     setMessage('');
     setState('queued');
     try {
-      const job = await api.createReportJob(assessmentId);
+      const job = await api.createReportJob(assessmentId, checkoutSessionId || undefined);
       setJobId(job.id);
+      setJob(job);
       const next = stateFromJob(job);
       setState(next);
       if (next === 'ready') trackCareerEvent('report_ready', { assessment_id: assessmentId });
@@ -76,8 +80,20 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
     setMessage('');
     try {
       const job = await api.retryReportJob(jobId);
+      setJob(job);
       setState(stateFromJob(job));
       polling.current = setTimeout(() => void poll(job.id), 1000);
+    } catch (error) {
+      handleFailure(error);
+    }
+  }
+
+  async function resendEmail() {
+    setMessage('Sending a fresh secure link…');
+    try {
+      await api.resendReport(assessmentId, checkoutSessionId || undefined);
+      setJob((current) => current ? { ...current, deliveryStatus: 'sent', deliveryError: null } : current);
+      setMessage('A fresh secure report link was sent to your Google account email.');
     } catch (error) {
       handleFailure(error);
     }
@@ -86,7 +102,7 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
   async function download() {
     setMessage('Preparing a signed download…');
     try {
-      const report = await api.getReportDownload(assessmentId);
+      const report = await api.getReportDownload(assessmentId, checkoutSessionId || undefined);
       trackCareerEvent('report_download', { assessment_id: assessmentId });
       window.location.assign(report.url);
     } catch (error) {
@@ -97,17 +113,19 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
   return (
     <section className="section">
       <div className="shell prose panel result-state">
-        <h2>Paid AI report</h2>
+        <h2>{job?.plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}</h2>
         <p className="muted">Generation starts only after the backend confirms your paid entitlement. The browser never invents an order, entitlement, AI result, or download URL.</p>
         {(state === 'queued' || state === 'generating') && <p role="status">{state === 'queued' ? 'Your report is queued…' : 'Your report is being generated…'}</p>}
         {message && <p role="alert" className={state === 'failed' || state === 'expired' || state === 'unauthorized' ? 'error' : 'muted'}>{message}</p>}
         <div className="test-actions">
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'ready' && <button className="btn btn-primary" onClick={download}>Download secure PDF</button>}
+          {state === 'ready' && job?.deliveryStatus !== 'sent' && <button className="btn btn-secondary" onClick={resendEmail}>Send report by email</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}
           {state === 'expired' && <button className="btn btn-primary" onClick={download}>Try secure PDF download again</button>}
           {state === 'unauthorized' && <Link className="btn btn-primary" href="/pricing">View report options</Link>}
         </div>
+        {state === 'ready' && job && <p className="privacy-note">Email delivery: <strong>{job.deliveryStatus}</strong>{job.deliveryStatus === 'failed' ? '. Your PDF remains available; use the button above to retry email.' : ''}</p>}
         <p className="privacy-note">Signed PDF links expire after seven days. Unauthorized, expired, refunded, and revoked access are enforced by the backend.</p>
       </div>
     </section>

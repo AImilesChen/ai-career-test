@@ -44,6 +44,7 @@ export function handleOptions(): Response {
 
 export function allowedRedirectUri(input: string): string | null {
   if (!input) return null;
+  if (input.startsWith('/') && !input.startsWith('//') && !input.includes('\\')) return input;
   try {
     const url = new URL(input);
     const allowed = (env().FRONTEND_ORIGIN || '').split(',').map((o) => o.trim()).filter(Boolean);

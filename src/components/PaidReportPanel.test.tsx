@@ -33,18 +33,26 @@ describe('PaidReportPanel', () => {
     expect(screen.queryByRole('button', { name: 'Download secure PDF' })).not.toBeInTheDocument();
   });
 
-  it('offers only in-site secure PDF download and never an email resend action', async () => {
+  it('keeps the PDF available and offers email retry when delivery failed', async () => {
     createReportJob.mockResolvedValue({
       id: 'job-2',
       assessmentId: 'result-1',
+      orderId: 'order-1',
+      plan: 'report',
+      reportVersion: 'v1',
       status: 'ready',
+      deliveryStatus: 'failed',
+      deliveryError: 'provider_unavailable',
       message: 'Report ready',
     });
+    resendReport.mockResolvedValue({ ok: true });
     render(<PaidReportPanel assessmentId="result-1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Generate my entitled report' }));
     expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
-    expect(screen.queryByText(/email|resend/i)).not.toBeInTheDocument();
-    expect(resendReport).not.toHaveBeenCalled();
+    const emailButton = screen.getByRole('button', { name: 'Send report by email' });
+    fireEvent.click(emailButton);
+    expect(await screen.findByText(/fresh secure report link was sent/i)).toBeInTheDocument();
+    expect(resendReport).toHaveBeenCalledWith('result-1', undefined);
   });
 
   it('retries the in-site PDF download instead of calling email resend when a link expires', async () => {

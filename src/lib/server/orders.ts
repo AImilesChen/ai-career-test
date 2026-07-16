@@ -20,6 +20,44 @@ export interface Order {
   updatedAt: string;
 }
 
+export function checkoutIdentityReady(identity: { userId: string | null; email: string | null }): boolean {
+  return Boolean(identity.userId && identity.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity.email));
+}
+
+type OrderQueryDb = { prepare(sql: string): { bind(...values: unknown[]): { first(): Promise<Record<string, unknown> | null> } } };
+
+export async function getActiveOrderForAssessment(
+  assessmentId: string,
+  identity: { userId: string; sessionId: string },
+  checkoutSessionId?: string | null,
+  database: OrderQueryDb = env().DB,
+): Promise<Order | null> {
+  const query = checkoutSessionId
+    ? `SELECT * FROM orders
+       WHERE checkout_session_id = ? AND assessment_id = ? AND user_id = ?
+         AND entitlement = 'active' AND status IN ('paid', 'fulfilled')
+       LIMIT 1`
+    : `SELECT * FROM orders
+       WHERE assessment_id = ? AND user_id = ?
+         AND entitlement = 'active' AND status IN ('paid', 'fulfilled')
+       ORDER BY created_at DESC LIMIT 1`;
+  const values = checkoutSessionId
+    ? [checkoutSessionId, assessmentId, identity.userId]
+    : [assessmentId, identity.userId];
+  const row = await database.prepare(query).bind(...values).first();
+  return row ? mapOrder(row) : null;
+}
+
+export async function orderHasActiveEntitlement(orderId: string, userId?: string, database: OrderQueryDb = env().DB): Promise<boolean> {
+  const sql = userId
+    ? "SELECT id FROM orders WHERE id = ? AND user_id = ? AND entitlement = 'active' AND status IN ('paid', 'fulfilled') LIMIT 1"
+    : "SELECT id FROM orders WHERE id = ? AND entitlement = 'active' AND status IN ('paid', 'fulfilled') LIMIT 1";
+  const row = userId
+    ? await database.prepare(sql).bind(orderId, userId).first()
+    : await database.prepare(sql).bind(orderId).first();
+  return Boolean(row);
+}
+
 export async function createOrder(input: {
   checkoutSessionId: string;
   plan: Plan;

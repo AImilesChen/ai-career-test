@@ -66,7 +66,8 @@ export function CheckoutPreview({
     } catch (error) {
       setState('failed');
       if (error instanceof ApiError && error.status === 401) {
-        setMessage('Sign in with Google before starting secure checkout.');
+        setMessage('Google sign-in is required before payment. Redirecting…');
+        window.location.assign(api.googleAuthUrl(window.location.href));
       } else if (error instanceof ApiError && error.status === 403) {
         setMessage('This assessment does not belong to your session. Start a new test before checkout.');
       } else {
@@ -83,7 +84,7 @@ export function CheckoutPreview({
         : order.status === 'failed'
           ? 'Payment failed. No active entitlement was granted.'
           : order.status === 'paid'
-            ? 'Payment is confirmed. Report fulfillment is still processing.'
+            ? 'Payment is confirmed. Your PDF is being prepared; open the result page to see generation and email delivery status.'
             : 'The webhook-backed order is still processing. Refresh before expecting access.'
     : '';
 
@@ -98,8 +99,8 @@ export function CheckoutPreview({
             <p>Entitlement: {order.entitlement}</p>
           </div>
         )}
-        {order?.assessmentId && order.status === 'fulfilled' && (
-          <p><a className="btn btn-primary" href={`/results/${encodeURIComponent(order.assessmentId)}`}>Open your report</a></p>
+        {order?.assessmentId && order.entitlement === 'active' && ['paid', 'fulfilled'].includes(order.status) && (
+          <p><a className="btn btn-primary" href={`/results/${encodeURIComponent(order.assessmentId)}?checkout_session_id=${encodeURIComponent(checkoutSessionId || '')}`}>Open your report and delivery status</a></p>
         )}
         <div className="choice-list" role="radiogroup" aria-label="Report option">
           {Object.entries(plans).map(([id, selectedPlan]) => (

@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
-import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
-import { getReportJobByAssessmentId, resendReportLink, updateReportDeliveryStatus } from '@/lib/server/reports';
+import { getActiveOrderForAssessment } from '@/lib/server/orders';
+import { getReportJobByOrderId, resendReportLink, updateReportDeliveryStatus } from '@/lib/server/reports';
+import { fulfillOrder } from '@/lib/server/orders';
 import { errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
 
@@ -12,17 +13,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!session.email) return errorResponse('Email required to resend.', 403, 'email_required');
   const { id } = await params;
 
-  const entitled = session.userId
-    ? await hasEntitlementForAssessmentByUser(id, session.userId)
-    : await hasEntitlementForAssessment(id, session.id);
-  if (!entitled) return errorResponse('Purchase required.', 403, 'not_entitled');
+  if (!session.userId || !session.email) return errorResponse('Google sign-in required.', 401, 'google_sign_in_required');
+  const checkoutSessionId = request.nextUrl.searchParams.get('checkout_session_id');
+  const order = await getActiveOrderForAssessment(id, { userId: session.userId, sessionId: session.id }, checkoutSessionId);
+  if (!order) return errorResponse('Purchase required.', 403, 'not_entitled');
 
-  const job = await getReportJobByAssessmentId(id);
+  const job = await getReportJobByOrderId(order.id);
   if (!job || !job.r2Key) return errorResponse('Report not ready.', 404, 'report_not_ready');
 
   try {
-    await resendReportLink(id, job.r2Key, session.email);
+    await resendReportLink(job, session.email);
     await updateReportDeliveryStatus(job.id, 'sent');
+    if (job.orderId) await fulfillOrder(job.orderId);
     return new Response(null, { status: 204, headers: corsHeaders() });
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : 'resend_failed';

@@ -9,7 +9,7 @@ import {
 } from './orders';
 import {
   createReportJob,
-  getReportJobByAssessmentId,
+  getReportJobByOrderId,
   processReportJob,
   revokeReportAccess,
 } from './reports';
@@ -82,7 +82,7 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     const order = await getOrderByCheckoutSessionId(sessionId);
     if (order) {
       await revokeOrderEntitlement(order.id);
-      if (order.assessmentId) await revokeReportAccess(order.assessmentId);
+      await revokeReportAccess(order.id);
       await auditOrderUpdate(order.id, 'webhook_refunded', 'stripe', safeAudit);
     }
     return { status: 'refunded', orderId: order?.id || null };
@@ -98,11 +98,11 @@ export async function triggerFulfillment(orderId: string, checkoutSessionId: str
     return;
   }
 
-  let job = await getReportJobByAssessmentId(order.assessmentId);
-  if (!job) job = await createReportJob(order.assessmentId);
+  let job = await getReportJobByOrderId(order.id);
+  if (!job) job = await createReportJob(order.assessmentId, order.id, order.plan);
   try {
     const completed = await processReportJob(job);
-    if (completed.status === 'ready') await fulfillOrder(order.id);
+    if (completed.status === 'ready' && completed.deliveryStatus === 'sent') await fulfillOrder(order.id);
   } catch {
     // The report job stores the bounded failure reason and remains retryable.
   }

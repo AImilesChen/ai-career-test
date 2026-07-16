@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getReportJob, processReportJob, retryReportJob } from '@/lib/server/reports';
 import { getSession } from '@/lib/server/session';
-import { assessmentBelongsToSession, assessmentBelongsToUser } from '@/lib/server/assessments';
+import { orderHasActiveEntitlement } from '@/lib/server/orders';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -11,9 +11,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const existing = await getReportJob(id);
   if (!existing) return errorResponse('Report job not found.', 404, 'not_found');
-  const owned = session.userId
-    ? await assessmentBelongsToUser(existing.assessmentId, session.userId)
-    : await assessmentBelongsToSession(existing.assessmentId, session.id);
+  const owned = Boolean(session.userId && existing.orderId && await orderHasActiveEntitlement(existing.orderId, session.userId));
   if (!owned) return errorResponse('Report job not found.', 404, 'not_found');
   const reset = await retryReportJob(id);
   if (!reset) return errorResponse('Report job not found.', 404, 'not_found');

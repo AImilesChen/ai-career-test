@@ -1,13 +1,11 @@
 import { NextRequest } from 'next/server';
 import { getReportJob, processReportJob, retryReportJob, type ReportJob } from '@/lib/server/reports';
 import { getSession, type Session } from '@/lib/server/session';
-import { assessmentBelongsToSession, assessmentBelongsToUser } from '@/lib/server/assessments';
+import { orderHasActiveEntitlement } from '@/lib/server/orders';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
 async function canAccess(job: ReportJob, session: Session): Promise<boolean> {
-  return session.userId
-    ? assessmentBelongsToUser(job.assessmentId, session.userId)
-    : assessmentBelongsToSession(job.assessmentId, session.id);
+  return Boolean(session.userId && job.orderId && await orderHasActiveEntitlement(job.orderId, session.userId));
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {

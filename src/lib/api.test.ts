@@ -73,6 +73,17 @@ describe('API contract', () => {
     });
   });
 
+  it('reads the backend nested error envelope', async () => {
+    const api = createApiClient('https://api.example.com', async () =>
+      Response.json({ error: { code: 'google_sign_in_required', message: 'Google sign-in is required.' } }, { status: 401 }),
+    );
+    await expect(api.createCheckout('report', 'ast_1')).rejects.toMatchObject({
+      status: 401,
+      code: 'google_sign_in_required',
+      message: 'Google sign-in is required.',
+    });
+  });
+
   it('loads only backend-verified order and entitlement state', async () => {
     const api = createApiClient('https://api.example.com', async (url) => {
       expect(url).toBe('https://api.example.com/v1/orders/by-checkout-session/test_session');

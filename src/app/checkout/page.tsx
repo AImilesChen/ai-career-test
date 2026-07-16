@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default async function Checkout({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; status?: string; session_id?: string }>;
+  searchParams: Promise<{ plan?: string; status?: string; session_id?: string; assessment_id?: string }>;
 }) {
   const query = await searchParams;
   return (
@@ -18,6 +18,7 @@ export default async function Checkout({
       <div className="shell">
         <CheckoutPreview
           initial={query.plan ?? 'report'}
+          assessmentId={query.assessment_id ?? ''}
           checkoutSessionId={query.session_id}
           returnStatus={query.status}
         />

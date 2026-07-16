@@ -94,8 +94,23 @@ export function createApiClient(
   baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '',
   fetcher: Fetch = fetch,
 ) {
+  function resolveBase(): string {
+    const configured = normalizeBase(baseUrl);
+    if (configured) return configured;
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin;
+    }
+    throw new ApiConfigurationError();
+  }
+
   async function request(path: string, init?: RequestInit): Promise<unknown> {
-    const base = requireBase(baseUrl);
+    let base: string;
+    try {
+      base = requireBase(resolveBase());
+    } catch (error) {
+      if (error instanceof ApiConfigurationError) throw new ApiError('The secure service is not configured.', 0, 'network_error');
+      throw error;
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
     let response: Response;
@@ -131,7 +146,7 @@ export function createApiClient(
 
   return {
     googleAuthUrl(returnTo: string) {
-      return buildGoogleAuthUrl(baseUrl, returnTo);
+      return buildGoogleAuthUrl(resolveBase(), returnTo);
     },
     async getSession(): Promise<Session> {
       const value = await request('/v1/auth/session');
@@ -177,10 +192,11 @@ export function createApiClient(
       assertObject(value);
       return value as AssessmentResult;
     },
-    async createCheckout(plan: 'report' | 'resume'): Promise<{ url: string }> {
+    async createCheckout(plan: 'report' | 'resume', assessmentId: string): Promise<{ url: string }> {
+      if (!assessmentId) throw new ApiError('Assessment ID is required for checkout.', 400, 'assessment_id_required');
       const value = await request('/v1/checkout/sessions', {
         method: 'POST',
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, assessmentId }),
       });
       assertObject(value);
       if (typeof value.url !== 'string' || !value.url.startsWith('https://')) {

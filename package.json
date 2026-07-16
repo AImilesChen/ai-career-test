@@ -9,13 +9,15 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "preflight": "node scripts/preflight.mjs",
+    "verify:routes": "node scripts/verify-route-manifest.mjs",
     "cf:build": "opennextjs-cloudflare build"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.1",
     "next": "^15.5.20",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "stripe": "^18.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",

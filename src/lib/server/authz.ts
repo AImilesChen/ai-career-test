@@ -1,5 +1,5 @@
 export interface ResourceOwner {
-  sessionId: string;
+  sessionId: string | null;
   userId: string | null;
 }
 

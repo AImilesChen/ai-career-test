@@ -11,7 +11,7 @@ export interface AssessmentDraft {
 
 export interface AssessmentResult {
   id: string;
-  sessionId: string;
+  sessionId: string | null;
   userId: string | null;
   answers: Record<number, number>;
   totals: Record<Dimension, number>;
@@ -121,8 +121,8 @@ export async function createAssessment(
   };
 }
 
-export async function getAssessment(id: string, sessionId: string): Promise<AssessmentResult | null> {
-  const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ? AND session_id = ?').bind(id, sessionId).first();
+export async function getAssessment(id: string): Promise<AssessmentResult | null> {
+  const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ?').bind(id).first();
   if (!row) return null;
   const totals = JSON.parse(row.totals as string) as Record<Dimension, number>;
   const strongest = row.strongest as Dimension;
@@ -134,7 +134,7 @@ export async function getAssessment(id: string, sessionId: string): Promise<Asse
     : ({ algorithmVersion, dataVersion, totals, strongest, matches } as unknown as ScoringResult);
   return {
     id: row.id as string,
-    sessionId: row.session_id as string,
+    sessionId: row.session_id as string | null,
     userId: row.user_id as string | null,
     answers: deserializeAnswers(row.answers as string),
     totals,

@@ -5,12 +5,21 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 describe('commercial launch hardening', () => {
-  it('allows only consent-gated analytics providers through CSP', () => {
+  it('allows only the consent-gated Plausible provider through CSP', () => {
     const config = read('next.config.ts');
     expect(config).toContain('https://plausible.io');
-    expect(config).toContain('https://www.googletagmanager.com');
-    expect(config).toContain('https://www.google-analytics.com');
-    expect(config).toContain('https://www.clarity.ms');
+    expect(config).not.toContain('https://www.googletagmanager.com');
+    expect(config).not.toContain('https://www.google-analytics.com');
+    expect(config).not.toContain('https://www.clarity.ms');
+    expect(config).not.toContain('https://static.cloudflareinsights.com');
+  });
+
+  it('renders dynamic metadata in the initial HTML and keeps large social previews', () => {
+    const config = read('next.config.ts');
+    const slugPage = read('src/app/[slug]/page.tsx');
+    expect(config).toContain('htmlLimitedBots: /.*/');
+    expect(slugPage).toContain('images: [socialImage]');
+    expect(slugPage).toContain("card: 'summary_large_image'");
   });
 
   it('prevents identity responses from being cached', () => {
@@ -26,12 +35,28 @@ describe('commercial launch hardening', () => {
     expect(route).not.toContain('integrations:');
   });
 
-  it('does not cascade-delete durable orders when a session expires or signs out', () => {
+  it('does not cascade-delete durable orders, assessments, or reports with a session', () => {
     const retention = read('src/lib/server/retention.ts');
     const session = read('src/lib/server/session.ts');
     expect(retention).toContain('NOT EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)');
     expect(session).toContain('UPDATE sessions SET user_id = NULL');
     expect(session).toContain('NOT EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)');
+    const orderMigration = read('migrations/0005_durable_order_session_fk.sql');
+    expect(orderMigration).toContain('ON DELETE SET NULL');
+    expect(orderMigration).not.toMatch(/^\s*session_id TEXT NOT NULL/m);
+    expect(orderMigration).toContain('report_job_order_map');
+    expect(orderMigration).toContain('webhook_order_map');
+    const assessmentMigration = read('migrations/0006_durable_assessment_session_fk.sql');
+    expect(assessmentMigration).toContain('session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL');
+    expect(assessmentMigration).toContain('order_assessment_map');
+    expect(assessmentMigration).toContain('report_jobs_backup');
+  });
+
+  it('records the verified purchase milestone without trusting a return URL', () => {
+    const checkout = read('src/components/CheckoutPreview.tsx');
+    expect(checkout).toContain("trackCareerEvent('purchase_confirmed'");
+    expect(checkout).toContain("['paid', 'fulfilled'].includes(order.status)");
+    expect(checkout).toContain('aict-purchase-confirmed:');
   });
 
   it('provides a support page and exposes it in navigation and sitemap', () => {

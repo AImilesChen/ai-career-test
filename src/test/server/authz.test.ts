@@ -14,4 +14,10 @@ describe('resource ownership authorization', () => {
     expect(resourceOwnedBySession({ sessionId: 'session_old', userId: 'user_1' }, signedIn)).toBe(true);
     expect(resourceOwnedBySession({ sessionId: 'session_old', userId: 'user_2' }, signedIn)).toBe(false);
   });
+
+  it('keeps a durable order accessible by user after its source session is removed', () => {
+    expect(resourceOwnedBySession({ sessionId: null, userId: 'user_1' }, signedIn)).toBe(true);
+    expect(resourceOwnedBySession({ sessionId: null, userId: 'user_2' }, signedIn)).toBe(false);
+    expect(resourceOwnedBySession({ sessionId: null, userId: null }, anonymous)).toBe(false);
+  });
 });

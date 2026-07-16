@@ -6,14 +6,16 @@ export type CareerAnalyticsEvent =
   | 'test_complete'
   | 'pricing_view'
   | 'checkout_start'
+  | 'purchase_confirmed'
   | 'report_ready'
   | 'report_download';
 
 type EventProperties = Record<string, string | number | boolean | undefined>;
+type PlausibleFunction = ((event: string, options?: { props?: EventProperties }) => void) & {
+  q?: Array<[string, { props?: EventProperties }?]>;
+};
 type AnalyticsWindow = Window & {
-  dataLayer?: unknown[];
-  gtag?: (...args: unknown[]) => void;
-  plausible?: (event: string, options?: { props?: EventProperties }) => void;
+  plausible?: PlausibleFunction;
 };
 
 export function analyticsAllowed(): boolean {
@@ -24,9 +26,13 @@ export function analyticsAllowed(): boolean {
 export function trackCareerEvent(event: CareerAnalyticsEvent, properties: EventProperties = {}): boolean {
   if (!analyticsAllowed()) return false;
   const analyticsWindow = window as AnalyticsWindow;
-  analyticsWindow.dataLayer = analyticsWindow.dataLayer || [];
-  analyticsWindow.dataLayer.push({ event, ...properties });
-  analyticsWindow.gtag?.('event', event, properties);
-  analyticsWindow.plausible?.(event, { props: properties });
+  if (!analyticsWindow.plausible) {
+    const plausible = ((queuedEvent: string, options?: { props?: EventProperties }) => {
+      plausible.q = plausible.q || [];
+      plausible.q.push([queuedEvent, options]);
+    }) as PlausibleFunction;
+    analyticsWindow.plausible = plausible;
+  }
+  analyticsWindow.plausible(event, { props: properties });
   return true;
 }

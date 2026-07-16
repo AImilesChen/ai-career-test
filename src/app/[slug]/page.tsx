@@ -5,6 +5,13 @@ import { seoPages } from '@/lib/content';
 import { legalPages } from '@/lib/legal-content';
 import { FAQ, FAQSchema } from '@/components/FAQ';
 
+const socialImage = {
+  url: '/og-career-test.png',
+  width: 1200,
+  height: 630,
+  alt: 'AI Career Test — discover your next career direction',
+};
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   if (slug === 'ai-career-test') {
@@ -17,6 +24,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
         description: 'Explore career directions with a free structured assessment.',
         url: '/ai-career-test',
         type: 'website',
+        images: [socialImage],
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title: 'AI Career Test — Discover Your Next Career Path',
+        description: 'Explore career directions with a free structured assessment.',
+        images: [socialImage],
       },
     };
   }
@@ -26,8 +40,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: seo.title,
       description: seo.description,
       alternates: { canonical: `/${slug}` },
-      openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' },
-      twitter: { card: 'summary', title: seo.title, description: seo.description },
+      openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website', images: [socialImage] },
+      twitter: { card: 'summary_large_image', title: seo.title, description: seo.description, images: [socialImage] },
     };
   }
   const page = legalPages[slug];
@@ -36,7 +50,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: page.title,
       description: page.desc,
       alternates: { canonical: `/${slug}` },
-      openGraph: { title: page.title, description: page.desc, url: `/${slug}`, type: 'article' },
+      openGraph: { title: page.title, description: page.desc, url: `/${slug}`, type: 'article', images: [socialImage] },
+      twitter: { card: 'summary_large_image', title: page.title, description: page.desc, images: [socialImage] },
     };
   }
   return { title: 'Page Not Found', robots: { index: false, follow: false } };

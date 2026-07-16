@@ -12,7 +12,7 @@ export interface Order {
   plan: Plan;
   checkoutSessionId: string;
   assessmentId: string | null;
-  sessionId: string;
+  sessionId: string | null;
   userId: string | null;
   amount: number;
   currency: string;
@@ -201,7 +201,7 @@ function mapOrder(row: unknown): Order {
     plan: r.plan as Plan,
     checkoutSessionId: r.checkout_session_id as string,
     assessmentId: r.assessment_id as string | null,
-    sessionId: r.session_id as string,
+    sessionId: r.session_id as string | null,
     userId: r.user_id as string | null,
     amount: r.amount as number,
     currency: r.currency as string,

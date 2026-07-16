@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trackCareerEvent } from '@/lib/analytics';
+import { CONSENT_CHANGE_EVENT } from '@/lib/consent';
 import { api, ApiError, type Order } from '@/lib/api';
 
 const plans = {
@@ -24,6 +25,7 @@ export function CheckoutPreview({
   const [plan, setPlan] = useState<keyof typeof plans>(valid);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [order, setOrder] = useState<Order | null>(null);
+  const confirmedOrderRef = useRef<string | null>(null);
   const [message, setMessage] = useState(returnStatus === 'cancel' ? 'Checkout was cancelled. No entitlement was created by this page.' : '');
 
   async function refreshOrder() {
@@ -50,6 +52,29 @@ export function CheckoutPreview({
     // The session reference only identifies the lookup; the backend remains authoritative.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutSessionId, returnStatus]);
+
+  useEffect(() => {
+    if (!order || order.entitlement !== 'active' || !['paid', 'fulfilled'].includes(order.status)) return;
+    const storageKey = `aict-purchase-confirmed:${order.id}`;
+    const sendOnce = () => {
+      if (confirmedOrderRef.current === order.id) return;
+      try {
+        if (localStorage.getItem(storageKey) === '1') {
+          confirmedOrderRef.current = order.id;
+          return;
+        }
+      } catch {
+        // Storage can be unavailable in hardened browser modes; in-memory dedupe still applies.
+      }
+      if (trackCareerEvent('purchase_confirmed', { plan: order.plan })) {
+        confirmedOrderRef.current = order.id;
+        try { localStorage.setItem(storageKey, '1'); } catch { /* in-memory dedupe remains */ }
+      }
+    };
+    sendOnce();
+    window.addEventListener(CONSENT_CHANGE_EVENT, sendOnce);
+    return () => window.removeEventListener(CONSENT_CHANGE_EVENT, sendOnce);
+  }, [order]);
 
   async function continueToPayment() {
     if (!assessmentId) {

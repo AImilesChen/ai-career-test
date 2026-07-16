@@ -3,6 +3,8 @@ import { constantTimeEqual, generateId } from './crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { orderHasActiveEntitlement, type Plan } from './orders';
 
+const CURRENT_REPORT_VERSION = 'v2';
+
 export type ReportJobStatus = 'queued' | 'generating' | 'ready' | 'failed';
 
 export interface ReportJob {
@@ -25,9 +27,9 @@ export async function createReportJob(assessmentId: string, orderId: string, pla
   const id = generateId('job');
   const now = new Date().toISOString();
   await env().DB.prepare(
-    "INSERT OR IGNORE INTO report_jobs (id, assessment_id, order_id, plan, report_version, status, message, r2_key, created_at, updated_at) VALUES (?, ?, ?, ?, 'v1', 'queued', ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO report_jobs (id, assessment_id, order_id, plan, report_version, status, message, r2_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)",
   )
-    .bind(id, assessmentId, orderId, plan, null, null, now, now)
+    .bind(id, assessmentId, orderId, plan, CURRENT_REPORT_VERSION, null, null, now, now)
     .run();
   const stored = await getReportJobByOrderId(orderId);
   if (!stored) throw new Error('report_job_create_failed');
@@ -178,6 +180,16 @@ export async function retryReportJob(id: string): Promise<ReportJob | null> {
   return getReportJob(id);
 }
 
+export function normalizeReportText(content: string): string {
+  return content
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/[•·]/g, '-')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '?');
+}
+
 export async function createReportPdf(content: string): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica);
@@ -190,7 +202,7 @@ export async function createReportPdf(content: string): Promise<Uint8Array> {
   let page = document.addPage(pageSize);
   let y = pageSize[1] - margin;
 
-  const safe = content.replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '?');
+  const safe = normalizeReportText(content);
   const logicalLines = safe.split(/\r?\n/);
   for (const logicalLine of logicalLines) {
     const heading = /^#{1,3}\s+/.test(logicalLine);
@@ -239,15 +251,19 @@ export async function generateReportContent(job: ReportJob, assessmentData: unkn
     },
     body: JSON.stringify({
       model,
-      messages: [{ role: 'system', content: 'You are a career psychology report writer.' }, { role: 'user', content: prompt }],
-      max_tokens: 2500,
+      messages: [
+        { role: 'system', content: 'You write grounded career-exploration reports and must follow the supplied Markdown output contract exactly.' },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: 5000,
       temperature: 0.7,
     }),
   });
   if (!response.ok) throw new Error(`report_provider_failed_${response.status}`);
   const data = (await response.json()) as { choices: { message: { content: string } }[] };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error('OpenAI returned empty content');
+  const rawContent = data.choices?.[0]?.message?.content;
+  if (!rawContent) throw new Error('OpenAI returned empty content');
+  const content = validateReportContent(rawContent, job.plan);
   const r2Key = `reports/${job.orderId}_${job.plan}_${job.reportVersion}_${Date.now()}.pdf`;
   const pdf = await createReportPdf(content);
   await env().REPORTS_BUCKET.put(r2Key, pdf, {
@@ -274,11 +290,97 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
   };
 }
 
+const sharedCareerHeadings = [
+  '## Executive Summary',
+  '## Signal Profile',
+  '## Top 5 Career Matches',
+  '## 30/60/90-Day Roadmap',
+  '## Limitations and Validation',
+] as const;
+
+const reportHeadings = [
+  '# Full Career Report',
+  ...sharedCareerHeadings,
+] as const;
+
+const resumeHeadings = [
+  '# Resume Direction Pack',
+  ...sharedCareerHeadings,
+  '## Target Role Direction',
+  '## ATS Headline',
+  '## Professional Summary',
+  '## Core Skills and Keywords',
+  '## Achievement Bullet Templates',
+  '## Cover Letter Direction',
+  '## LinkedIn Positioning',
+  '## Interview Preparation',
+  '## 30-Day Application Plan',
+] as const;
+
+export function validateReportContent(content: string, plan: Plan): string {
+  const required = plan === 'resume' ? resumeHeadings : reportHeadings;
+  const lines = content.split(/\r?\n/).map((line) => line.trimEnd());
+  let previousIndex = -1;
+  const indexes = new Map<string, number>();
+
+  for (const heading of required) {
+    const matches = lines.reduce<number[]>((found, line, index) => {
+      if (line === heading) found.push(index);
+      return found;
+    }, []);
+    if (matches.length !== 1 || matches[0] <= previousIndex) throw new Error('report_content_incomplete');
+    previousIndex = matches[0];
+    indexes.set(heading, matches[0]);
+  }
+
+  const h2Headings = required.filter((heading) => heading.startsWith('## '));
+  for (let index = 0; index < h2Headings.length; index += 1) {
+    const start = indexes.get(h2Headings[index])! + 1;
+    const end = index + 1 < h2Headings.length ? indexes.get(h2Headings[index + 1])! : lines.length;
+    const body = lines.slice(start, end).filter((line) => !line.startsWith('#')).join(' ').trim();
+    if (body.length < 20) throw new Error('report_content_incomplete');
+  }
+
+  const matchesStart = indexes.get('## Top 5 Career Matches')! + 1;
+  const matchesEnd = indexes.get('## 30/60/90-Day Roadmap')!;
+  const matchLines = lines.slice(matchesStart, matchesEnd);
+  const matchStarts = matchLines.reduce<number[]>((found, line, index) => {
+    if (/^###\s+/.test(line)) found.push(index);
+    return found;
+  }, []);
+  if (matchStarts.length !== 5 || matchStarts.some((start, index) => !new RegExp(`^### ${index + 1}\\.\\s+\\S`).test(matchLines[start]))) {
+    throw new Error('report_content_incomplete');
+  }
+  const requiredMatchFields = ['Fit rationale', 'Daily tasks', 'Skills gap', 'Salary and education notes', 'AI impact'];
+  for (let index = 0; index < matchStarts.length; index += 1) {
+    const block = matchLines.slice(matchStarts[index], matchStarts[index + 1] ?? matchLines.length).join('\n');
+    if (requiredMatchFields.some((field) => {
+      const value = block.match(new RegExp(`(?:^|\\n)(?:\\*\\*)?${field}(?:\\*\\*)?:\\s*([^\\n]+)`, 'i'))?.[1]?.trim() ?? '';
+      return value.length < 20;
+    })) {
+      throw new Error('report_content_incomplete');
+    }
+  }
+
+  const roadmap = lines.slice(indexes.get('## 30/60/90-Day Roadmap')! + 1, indexes.get('## Limitations and Validation')!).join('\n');
+  if (![30, 60, 90].every((days) => new RegExp(`\\b${days}[- ]day\\b`, 'i').test(roadmap))) {
+    throw new Error('report_content_incomplete');
+  }
+  return content;
+}
+
 export function buildReportPrompt(assessmentData: unknown, plan: Plan = 'report'): string {
+  const coreHeadings = plan === 'resume'
+    ? resumeHeadings.slice(0, sharedCareerHeadings.length + 1)
+    : reportHeadings;
+  const careerContract = `Create a personalized career report using these exact Markdown headings in the listed order, each on its own line:\n${coreHeadings.join('\n')}
+Under Top 5 Career Matches, provide exactly five subsections named "### 1. [Career name]" through "### 5. [Career name]". In every subsection put meaningful content on the same line after each exact label: Fit rationale:, Daily tasks:, Skills gap:, Salary and education notes:, and AI impact:. Salary and education notes must tell the reader to verify current local requirements; do not invent precise salary figures or credentials when the assessment data does not provide them. Under the roadmap, include clearly labeled 30-day, 60-day, and 90-day actions. Every section must contain substantive content, not placeholder headings.`;
+  const resumeContract = `\nContinue with an ATS-ready resume direction pack using these additional exact Markdown headings in order:\n${resumeHeadings.slice(sharedCareerHeadings.length + 1).join('\n')}
+Include one target-role headline, a truthful professional summary framework, core skill and keyword clusters, evidence-backed achievement bullet templates with placeholders instead of invented accomplishments, cover letter direction, LinkedIn positioning, interview themes, and a 30-day application plan.`;
   const productRequirements = plan === 'resume'
-    ? 'Create an ATS-ready resume direction pack. Include a target-role headline, professional summary, core skills, evidence-backed achievement bullet templates, keyword clusters, interview themes, and a 30-day application plan.'
-    : 'Write a personalized AI career report. Include Top 5 career matches with fit explanations; personality, interests, values, and skills fit; AI risk and leverage observations; and a 30/60/90-day action roadmap.';
-  return `${productRequirements}\nKeep it concise, supportive, and non-deterministic. Do not claim this is professional career advice. Label the product as ${plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}.\nAssessment data: ${JSON.stringify(assessmentData)}`;
+    ? `${careerContract}${resumeContract}`
+    : careerContract;
+  return `${productRequirements}\nKeep it concise, supportive, non-deterministic, and grounded only in the supplied assessment. Do not infer protected traits, diagnose the user, promise employment outcomes, or claim this is professional career advice. Label the product as ${plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}. Use plain English and ASCII punctuation for reliable PDF rendering.\nAssessment data: ${JSON.stringify(assessmentData)}`;
 }
 
 export async function generateSignedReportDownload(job: Pick<ReportJob, 'id' | 'assessmentId' | 'r2Key'>): Promise<{ url: string; expiresAt: string }> {

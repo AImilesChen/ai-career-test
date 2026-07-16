@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
-import { getAssessment, assessmentBelongsToSession } from '@/lib/server/assessments';
+import { getAssessment } from '@/lib/server/assessments';
+import { resourceOwnedBySession } from '@/lib/server/authz';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
 
@@ -11,12 +12,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return errorResponse('Session expired.', 401, 'session_expired');
   }
   const { id } = await params;
-  const belongs = await assessmentBelongsToSession(id, session.id);
-  if (!belongs) {
-    return errorResponse('Forbidden.', 403, 'forbidden');
-  }
-  const assessment = await getAssessment(id, session.id);
-  if (!assessment) {
+  const assessment = await getAssessment(id);
+  if (!assessment || !resourceOwnedBySession(assessment, session)) {
     return errorResponse('Assessment not found.', 404, 'not_found');
   }
   return jsonResponse({ ...assessment, status: 'complete' }, { headers: corsHeaders() });

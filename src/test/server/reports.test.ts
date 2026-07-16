@@ -4,9 +4,11 @@ import {
   createReportPdf,
   createReportDownloadResponse,
   isReportFullyDelivered,
+  normalizeReportText,
   reportJobWithAsset,
   signDownloadToken,
   verifyDownloadToken,
+  validateReportContent,
 } from '@/lib/server/reports';
 
 describe('report PDFs', () => {
@@ -14,6 +16,10 @@ describe('report PDFs', () => {
     const bytes = await createReportPdf('# Career report\n\nTop match: Product Manager');
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
     expect(bytes.byteLength).toBeGreaterThan(500);
+  });
+
+  it('normalizes common smart punctuation instead of replacing it with question marks', () => {
+    expect(normalizeReportText('“Builder” — practical… • evidence')).toBe('"Builder" - practical... - evidence');
   });
 
   it('serves the R2 object as an attachment with private cache headers', async () => {
@@ -56,9 +62,70 @@ describe('paid product contracts', () => {
     const report = buildReportPrompt({ scoring: {} }, 'report');
     const resume = buildReportPrompt({ scoring: {} }, 'resume');
     expect(report).toContain('career report');
+    expect(report).toContain('Daily tasks');
+    expect(report).toContain('Salary and education notes');
     expect(report).not.toContain('ATS-ready resume direction pack');
     expect(resume).toContain('ATS-ready resume direction pack');
     expect(resume).toContain('headline');
+    expect(resume).toContain('Cover Letter Direction');
+    expect(resume).toContain('LinkedIn Positioning');
+    expect(resume).toContain('Top 5 Career Matches');
+  });
+
+  it('rejects empty headings and accepts a substantive five-match report contract', () => {
+    expect(() => validateReportContent('# Full Career Report\n## Executive Summary', 'report')).toThrow('report_content_incomplete');
+    const matches = Array.from({ length: 5 }, (_, index) => [
+      `### ${index + 1}. Career ${index + 1}`,
+      'Fit rationale: This direction matches the measured work-style signals.',
+      'Daily tasks: Research, planning, communication, and iterative delivery.',
+      'Skills gap: Validate domain knowledge and build evidence through projects.',
+      'Salary and education notes: Verify current local pay and credential requirements.',
+      'AI impact: Use AI for drafts and analysis while retaining human judgment.',
+    ].join('\n')).join('\n');
+    const complete = [
+      '# Full Career Report',
+      '## Executive Summary',
+      'The assessment indicates several grounded directions worth testing through small experiments.',
+      '## Signal Profile',
+      'The strongest signals combine structured analysis, communication, and practical execution.',
+      '## Top 5 Career Matches',
+      matches,
+      '## 30/60/90-Day Roadmap',
+      '30-day: Interview practitioners and complete one representative mini-project.',
+      '60-day: Publish evidence, close one skill gap, and request structured feedback.',
+      '90-day: Apply selectively, compare outcomes, and refine the target direction.',
+      '## Limitations and Validation',
+      'This report is exploratory, not deterministic advice; verify choices against real opportunities.',
+    ].join('\n');
+    expect(validateReportContent(complete, 'report')).toBe(complete);
+    expect(() => validateReportContent(complete.replace('### 5. Career 5', '### 4. Career 5'), 'report')).toThrow('report_content_incomplete');
+    expect(() => validateReportContent(complete.replace('## 30/60/90-Day Roadmap', '### 6. Extra Career\nFit rationale: Extra content should never be accepted here.\nDaily tasks: Extra content should never be accepted here.\nSkills gap: Extra content should never be accepted here.\nSalary and education notes: Extra content should never be accepted here.\nAI impact: Extra content should never be accepted here.\n## 30/60/90-Day Roadmap'), 'report')).toThrow('report_content_incomplete');
+    expect(() => validateReportContent(complete.replace('Fit rationale: This direction matches the measured work-style signals.', 'Fit rationale: x'), 'report')).toThrow('report_content_incomplete');
+    expect(() => validateReportContent(complete.replace('AI impact: Use AI for drafts and analysis while retaining human judgment.', ''), 'report')).toThrow('report_content_incomplete');
+
+    const resumeComplete = [
+      complete.replace('# Full Career Report', '# Resume Direction Pack'),
+      '## Target Role Direction',
+      'Prioritize one evidence-aligned target role while keeping a nearby alternative for testing.',
+      '## ATS Headline',
+      'Target role plus grounded strengths and an evidence-backed domain keyword.',
+      '## Professional Summary',
+      'A truthful summary framework that uses only verified experience and measurable evidence.',
+      '## Core Skills and Keywords',
+      'A role-specific keyword cluster to validate against current job descriptions.',
+      '## Achievement Bullet Templates',
+      'Improved [outcome] by [amount] through [verified action], using placeholders until evidenced.',
+      '## Cover Letter Direction',
+      'Connect verified motivation, relevant evidence, and the employer problem without invention.',
+      '## LinkedIn Positioning',
+      'Use a consistent target-role narrative supported by projects and validated skill evidence.',
+      '## Interview Preparation',
+      'Prepare concise examples covering decisions, collaboration, learning, and measurable outcomes.',
+      '## 30-Day Application Plan',
+      'Validate roles, tailor truthful materials, apply selectively, and review response quality weekly.',
+    ].join('\n');
+    expect(validateReportContent(resumeComplete, 'resume')).toBe(resumeComplete);
+    expect(() => validateReportContent(resumeComplete.replace('# Resume Direction Pack', '# Full Career Report'), 'resume')).toThrow('report_content_incomplete');
   });
 
   it('uses the persisted asset key for automatic email delivery', () => {

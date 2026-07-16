@@ -18,7 +18,10 @@ export async function GET(request: NextRequest): Promise<Response> {
       ? { id: session.userId, email: session.email, name: session.name, image: session.picture }
       : null,
   };
-  return jsonResponse(body, { headers: corsHeaders(), cookies: cookie ? [cookie] : undefined });
+  return jsonResponse(body, {
+    headers: { ...corsHeaders(), 'Cache-Control': 'no-store, private' },
+    cookies: cookie ? [cookie] : undefined,
+  });
 }
 
 export async function DELETE(request: NextRequest): Promise<Response> {
@@ -26,7 +29,10 @@ export async function DELETE(request: NextRequest): Promise<Response> {
   const session = await getSession(request as unknown as Request);
   if (session) await revokeSession(session.id);
   const cookie = createClearSessionCookieHeader();
-  return jsonResponse({ signedOut: true }, { headers: corsHeaders(), cookies: [cookie] });
+  return jsonResponse({ signedOut: true }, {
+    headers: { ...corsHeaders(), 'Cache-Control': 'no-store, private' },
+    cookies: [cookie],
+  });
 }
 
 export async function OPTIONS(): Promise<Response> {

@@ -7,11 +7,11 @@ const nextConfig: NextConfig = {
       "object-src 'none'",
       "frame-ancestors 'none'",
       "form-action 'self' https://accounts.google.com https://checkout.stripe.com",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline' https://plausible.io https://www.googletagmanager.com https://www.clarity.ms",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https://lh3.googleusercontent.com",
       "font-src 'self' data:",
-      "connect-src 'self'",
+      "connect-src 'self' https://plausible.io https://www.google-analytics.com https://region1.google-analytics.com https://www.clarity.ms https://*.clarity.ms",
       "frame-src https://checkout.stripe.com",
       "upgrade-insecure-requests",
     ].join('; ');

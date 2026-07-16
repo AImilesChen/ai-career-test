@@ -10,7 +10,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   };
 }
 
-export default async function ResultPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ResultPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ checkout_session_id?: string }>;
+}) {
   const { id } = await params;
-  return <ResultView id={id} />;
+  const query = await searchParams;
+  return <ResultView id={id} checkoutSessionId={query.checkout_session_id} />;
 }

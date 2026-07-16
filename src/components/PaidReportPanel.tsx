@@ -11,17 +11,24 @@ function stateFromJob(job: ReportJob): ViewState {
   return job.status === 'queued' || job.status === 'generating' || job.status === 'ready' ? job.status : 'failed';
 }
 
-export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
-  const [checkoutSessionId] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('checkout_session_id') || '');
+export function PaidReportPanel({ assessmentId, checkoutSessionId = '' }: { assessmentId: string; checkoutSessionId?: string }) {
+  const [entitled, setEntitled] = useState<boolean | null>(null);
   const [state, setState] = useState<ViewState>('idle');
   const [jobId, setJobId] = useState('');
   const [job, setJob] = useState<ReportJob | null>(null);
   const [message, setMessage] = useState('');
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => {
-    if (polling.current) clearTimeout(polling.current);
-  }, []);
+  useEffect(() => {
+    let active = true;
+    api.getReportEntitlement(assessmentId, checkoutSessionId || undefined)
+      .then((result) => { if (active) setEntitled(result.entitled); })
+      .catch(() => { if (active) setEntitled(false); });
+    return () => {
+      active = false;
+      if (polling.current) clearTimeout(polling.current);
+    };
+  }, [assessmentId, checkoutSessionId]);
 
   function handleFailure(error: unknown) {
     const apiError = error instanceof ApiError
@@ -109,6 +116,8 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
       handleFailure(error);
     }
   }
+
+  if (!entitled) return null;
 
   return (
     <section className="section">

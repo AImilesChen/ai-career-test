@@ -26,6 +26,7 @@ export type ReportJob = {
   message?: string;
 };
 export type ReportDownload = { url: string; expiresAt: string };
+export type ReportEntitlement = { entitled: boolean; plan?: 'report' | 'resume' };
 export type Order = {
   id: string;
   status: 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
@@ -219,6 +220,13 @@ export function createApiClient(
       assertObject(value);
       assertString(value.id, 'order id');
       return value as Order;
+    },
+    async getReportEntitlement(assessmentId: string, checkoutSessionId?: string): Promise<ReportEntitlement> {
+      const suffix = checkoutSessionId ? `?checkout_session_id=${encodeURIComponent(checkoutSessionId)}` : '';
+      const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/entitlement${suffix}`);
+      assertObject(value);
+      if (typeof value.entitled !== 'boolean') throw new ApiError('The entitlement response is invalid.', 502, 'invalid_response');
+      return value as ReportEntitlement;
     },
     async createReportJob(assessmentId: string, checkoutSessionId?: string): Promise<ReportJob> {
       const suffix = checkoutSessionId ? `?checkout_session_id=${encodeURIComponent(checkoutSessionId)}` : '';

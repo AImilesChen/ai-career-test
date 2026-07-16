@@ -164,7 +164,17 @@ export async function createUserSession(userId: string, email: string, name: str
 }
 
 export async function revokeSession(token: string): Promise<void> {
-  await env().DB.prepare('DELETE FROM sessions WHERE id = ?').bind(token).run();
+  const now = Math.floor(Date.now() / 1000);
+  // Preserve durable orders despite the legacy orders.session_id ON DELETE CASCADE.
+  // Expiration invalidates authentication; PII is minimized on the retained anchor row.
+  await env().DB.prepare(
+    `UPDATE sessions SET user_id = NULL, email = NULL, name = NULL, picture = NULL,
+       updated_at = ?, expires_at = 0
+     WHERE id = ? AND EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)`,
+  ).bind(now, token).run();
+  await env().DB.prepare(
+    'DELETE FROM sessions WHERE id = ? AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)',
+  ).bind(token).run();
 }
 
 export function requireSession(request: Request): Promise<Session | null> {

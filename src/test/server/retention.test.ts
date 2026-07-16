@@ -28,7 +28,8 @@ describe('retention cleanup', () => {
 
     expect(deleted).toEqual(['reports/old.pdf']);
     expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM assessments'))).toBe(true);
-    expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM sessions'))).toBe(true);
+    expect(db.executed.some((entry) => entry.sql.startsWith('UPDATE sessions') && entry.sql.includes('orders.session_id'))).toBe(true);
+    expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM sessions') && entry.sql.includes('NOT EXISTS'))).toBe(true);
     expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM oauth_states'))).toBe(true);
     expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM idempotency_keys'))).toBe(true);
     expect(result.reportObjectsDeleted).toBe(1);

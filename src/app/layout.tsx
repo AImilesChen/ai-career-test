@@ -16,8 +16,20 @@ export const metadata: Metadata = {
   description: 'Take a 10-minute career test based on RIASEC, Big Five, work values, and AI-era skills.',
   applicationName: 'AI Career Test',
   alternates: { canonical: '/' },
-  openGraph: { title: 'AI Career Test', description: 'Explore career directions that fit your signals.', url: siteUrl, siteName: 'AI Career Test', type: 'website' },
-  twitter: { card: 'summary', title: 'AI Career Test', description: 'Explore career directions that fit your signals.' },
+  openGraph: {
+    title: 'AI Career Test',
+    description: 'Explore career directions that fit your signals.',
+    url: siteUrl,
+    siteName: 'AI Career Test',
+    type: 'website',
+    images: [{ url: '/og-career-test.png', width: 1200, height: 630, alt: 'AI Career Test — discover your next career direction' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'AI Career Test',
+    description: 'Explore career directions that fit your signals.',
+    images: ['/og-career-test.png'],
+  },
   verification: {
     ...(googleVerification ? { google: googleVerification } : {}),
     other: {

@@ -23,7 +23,13 @@ async function cleanupExpiredData(env, now = new Date()) {
   }
   await env.DB.prepare('DELETE FROM assessments WHERE created_at < ?').bind(assessmentCutoff).run();
   await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at < ?').bind(Math.floor(now.getTime() / 1000)).run();
-  await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(authCutoff).run();
+  await env.DB.prepare(
+    `UPDATE sessions SET user_id = NULL, email = NULL, name = NULL, picture = NULL, updated_at = ?
+     WHERE expires_at < ? AND EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)`,
+  ).bind(authCutoff, authCutoff).run();
+  await env.DB.prepare(
+    'DELETE FROM sessions WHERE expires_at < ? AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.session_id = sessions.id)',
+  ).bind(authCutoff).run();
   await env.DB.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').bind(idempotencyCutoff).run();
   await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE updated_at < ? AND status IN ('processed', 'failed')").bind(webhookCutoff).run();
 }

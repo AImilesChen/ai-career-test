@@ -3,14 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaidReportPanel } from './PaidReportPanel';
 import { ApiError } from '@/lib/api';
 
-const { createReportJob, getReportDownload, resendReport } = vi.hoisted(() => ({
+const { createReportJob, getReportDownload, resendReport, getReportEntitlement } = vi.hoisted(() => ({
   createReportJob: vi.fn(),
   getReportDownload: vi.fn(),
   resendReport: vi.fn(),
+  getReportEntitlement: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/api')>();
-  return { ...original, api: { ...original.api, createReportJob, getReportDownload, resendReport } };
+  return { ...original, api: { ...original.api, createReportJob, getReportDownload, resendReport, getReportEntitlement } };
 });
 
 describe('PaidReportPanel', () => {
@@ -18,6 +19,8 @@ describe('PaidReportPanel', () => {
     createReportJob.mockReset();
     getReportDownload.mockReset();
     resendReport.mockReset();
+    getReportEntitlement.mockReset();
+    getReportEntitlement.mockResolvedValue({ entitled: true, plan: 'report' });
   });
 
   it('does not fabricate a report when the backend report job fails', async () => {
@@ -28,7 +31,7 @@ describe('PaidReportPanel', () => {
       message: 'Report generation failed',
     });
     render(<PaidReportPanel assessmentId="result-1" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Generate my entitled report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate my entitled report' }));
     expect(await screen.findByRole('button', { name: 'Retry report generation' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download secure PDF' })).not.toBeInTheDocument();
   });
@@ -47,7 +50,7 @@ describe('PaidReportPanel', () => {
     });
     resendReport.mockResolvedValue({ ok: true });
     render(<PaidReportPanel assessmentId="result-1" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Generate my entitled report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate my entitled report' }));
     expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
     const emailButton = screen.getByRole('button', { name: 'Send report by email' });
     fireEvent.click(emailButton);
@@ -67,7 +70,7 @@ describe('PaidReportPanel', () => {
       .mockImplementationOnce(() => new Promise(() => {}));
 
     render(<PaidReportPanel assessmentId="result-1" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Generate my entitled report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate my entitled report' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Download secure PDF' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Try secure PDF download again' }));
 

@@ -8,7 +8,12 @@ export const metadata: Metadata = {
   alternates: { canonical: '/pricing' },
 };
 
-export default function Pricing() {
+export default async function Pricing({
+  searchParams,
+}: {
+  searchParams: Promise<{ assessment_id?: string }>;
+}) {
+  const query = await searchParams;
   return (
     <main id="main">
       <AnalyticsEvent name="pricing_view" />
@@ -17,7 +22,7 @@ export default function Pricing() {
           <p className="eyebrow">Simple one-time pricing</p>
           <h1>Choose how far you want to explore</h1>
           <p className="muted">Start the 40-question test free. Select a paid digital report only if you want more depth.</p>
-          <PricingCards />
+          <PricingCards assessmentId={query.assessment_id} />
         </div>
       </section>
       <section className="section">

@@ -36,12 +36,20 @@ const plans = [
 
 type PlanId = (typeof plans)[number]['id'];
 
-export function PricingCards() {
+export function PricingCards({ assessmentId }: { assessmentId?: string }) {
   const [selected, setSelected] = useState<PlanId>('report');
   const router = useRouter();
 
   const continueWithSelection = () => {
-    router.push(selected === 'free' ? '/test' : `/checkout?plan=${selected}`);
+    if (selected === 'free') {
+      router.push('/test');
+      return;
+    }
+    router.push(
+      assessmentId
+        ? `/checkout?plan=${selected}&assessment_id=${encodeURIComponent(assessmentId)}`
+        : `/test?plan=${selected}`,
+    );
   };
 
   return (

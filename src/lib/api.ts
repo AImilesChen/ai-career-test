@@ -1,4 +1,4 @@
-import type { Dimension } from './questions';
+import type { Dimension, ScoringResult } from './questions';
 
 export type SessionUser = { id: string; email: string; name?: string; image?: string };
 export type Session = { user: SessionUser | null };
@@ -7,6 +7,9 @@ export type AssessmentResult = {
   totals: Record<Dimension, number>;
   strongest: Dimension;
   matches: string[];
+  scoring: ScoringResult;
+  algorithmVersion: string;
+  dataVersion: string;
   createdAt: string;
   status: 'complete';
 };
@@ -23,6 +26,7 @@ export type Order = {
   status: 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
   entitlement: 'pending' | 'active' | 'revoked';
   plan: 'report' | 'resume';
+  assessmentId: string | null;
 };
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

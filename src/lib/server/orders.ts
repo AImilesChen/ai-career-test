@@ -113,8 +113,9 @@ export async function createCheckoutSession(plan: Plan, assessmentId: string): P
   const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : e.STRIPE_TEST_PRICE_RESUME;
   if (!priceId) throw new Error('stripe_price_not_configured');
   const baseUrl = e.BASE_URL || 'https://ai-career-test.chenminjian08.workers.dev';
-  const successUrl = `${baseUrl}/checkout?session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${baseUrl}/pricing`;
+  const encodedAssessmentId = encodeURIComponent(assessmentId);
+  const successUrl = `${baseUrl}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}&assessment_id=${encodedAssessmentId}`;
+  const cancelUrl = `${baseUrl}/pricing?assessment_id=${encodedAssessmentId}`;
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: {

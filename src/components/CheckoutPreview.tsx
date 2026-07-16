@@ -52,6 +52,11 @@ export function CheckoutPreview({
   }, [checkoutSessionId, returnStatus]);
 
   async function continueToPayment() {
+    if (!assessmentId) {
+      setState('failed');
+      setMessage('Complete the career test before purchasing a report.');
+      return;
+    }
     setState('loading');
     setMessage('');
     trackCareerEvent('checkout_start', { plan });
@@ -92,6 +97,9 @@ export function CheckoutPreview({
             <p>{orderCopy}</p>
             <p>Entitlement: {order.entitlement}</p>
           </div>
+        )}
+        {order?.assessmentId && order.status === 'fulfilled' && (
+          <p><a className="btn btn-primary" href={`/results/${encodeURIComponent(order.assessmentId)}`}>Open your report</a></p>
         )}
         <div className="choice-list" role="radiogroup" aria-label="Report option">
           {Object.entries(plans).map(([id, selectedPlan]) => (

@@ -11,8 +11,12 @@ export async function POST(request: NextRequest): Promise<Response> {
     const result = await handleStripeWebhook(payload, signature);
     return jsonResponse(result, { headers: corsHeaders() });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'webhook_failed';
-    return errorResponse(message, 400, 'webhook_failed');
+    const signatureFailure = error instanceof Error && error.message.startsWith('Webhook signature verification failed');
+    return errorResponse(
+      signatureFailure ? 'Webhook signature rejected.' : 'Webhook processing failed.',
+      signatureFailure ? 400 : 500,
+      signatureFailure ? 'webhook_signature_invalid' : 'webhook_processing_failed',
+    );
   }
 }
 

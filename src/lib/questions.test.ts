@@ -1,40 +1,64 @@
 import { describe, expect, it } from 'vitest';
-import { choices, questions, score } from './questions';
+import {
+  ALGORITHM_VERSION,
+  DATA_VERSION,
+  choices,
+  questions,
+  score,
+  validateCompleteAnswers,
+} from './questions';
 
-describe('career test question contract', () => {
-  it('provides 40 questions split evenly across four dimensions', () => {
+function allAnswers(value = 3): Record<number, number> {
+  return Object.fromEntries(questions.map((question) => [question.id, value]));
+}
+
+describe('career assessment contract', () => {
+  it('defines exactly 40 uniquely identified 1-5 Likert questions with explicit scoring keys', () => {
     expect(questions).toHaveLength(40);
     expect(new Set(questions.map((question) => question.id)).size).toBe(40);
     expect(choices.map((choice) => choice.value)).toEqual([1, 2, 3, 4, 5]);
-
-    const counts = questions.reduce<Record<string, number>>((all, question) => {
-      all[question.dimension] = (all[question.dimension] ?? 0) + 1;
-      return all;
-    }, {});
-
-    expect(counts).toEqual({ interests: 10, personality: 10, values: 10, skills: 10 });
+    expect(questions.every((question) => question.scales.length > 0)).toBe(true);
   });
 
-  it('selects skills when skills answers have the strongest total', () => {
-    const answers = Object.fromEntries(
-      questions.map((question) => [question.id, question.dimension === 'skills' ? 5 : 1]),
-    );
+  it('rejects incomplete, unknown, non-integer, and out-of-range answers', () => {
+    expect(validateCompleteAnswers({})).toEqual(expect.objectContaining({ valid: false }));
+    expect(validateCompleteAnswers({ ...allAnswers(), 41: 3 })).toEqual(expect.objectContaining({ valid: false }));
+    expect(validateCompleteAnswers({ ...allAnswers(), 1: 2.5 })).toEqual(expect.objectContaining({ valid: false }));
+    expect(validateCompleteAnswers({ ...allAnswers(), 1: 6 })).toEqual(expect.objectContaining({ valid: false }));
+    expect(validateCompleteAnswers(allAnswers())).toEqual({ valid: true, answers: allAnswers() });
+  });
 
+  it('produces versioned normalized psychology, skills, AI readiness, and five ranked career matches', () => {
+    const result = score(allAnswers(3));
+
+    expect(result.algorithmVersion).toBe(ALGORITHM_VERSION);
+    expect(result.dataVersion).toBe(DATA_VERSION);
+    expect(Object.keys(result.riasec)).toEqual(['realistic', 'investigative', 'artistic', 'social', 'enterprising', 'conventional']);
+    expect(Object.keys(result.bigFive)).toEqual(['openness', 'conscientiousness', 'extraversion', 'agreeableness', 'emotionalStability']);
+    expect(Object.keys(result.workValues)).toEqual(['stability', 'autonomy', 'impact', 'compensation', 'growth', 'creativity']);
+    expect(Object.keys(result.skills)).toEqual(['communication', 'analysis', 'digitalFluency', 'planning', 'adaptability']);
+    expect(result.aiReadiness.overall).toBeGreaterThanOrEqual(0);
+    expect(result.aiReadiness.overall).toBeLessThanOrEqual(100);
+    expect(result.careerMatches).toHaveLength(5);
+    expect(result.matches).toEqual(result.careerMatches.map((match) => match.title));
+    expect(result.careerMatches.every((match) => match.matchScore >= 0 && match.matchScore <= 100)).toBe(true);
+    expect(result.careerMatches.every((match) => match.skillGaps.length > 0 && match.aiLeverage.length > 0)).toBe(true);
+    expect(result.roadmap).toEqual(expect.objectContaining({ day30: expect.any(Array), day60: expect.any(Array), day90: expect.any(Array) }));
+  });
+
+  it('golden profile ranks analytical careers for investigative, analysis, and AI-ready answers', () => {
+    const answers = allAnswers(2);
+    for (const id of [2, 18, 19, 21, 35, 36, 37, 38, 39, 40]) answers[id] = 5;
     const result = score(answers);
 
-    expect(result.strongest).toBe('skills');
-    expect(result.totals).toEqual({ interests: 10, personality: 10, values: 10, skills: 50 });
-    expect(result.matches).toEqual([
-      'Data Analyst',
-      'Digital Operations Specialist',
-      'AI Enablement Coordinator',
-    ]);
+    expect(result.riasec.investigative).toBeGreaterThan(result.riasec.realistic);
+    expect(result.skills.analysis).toBeGreaterThanOrEqual(75);
+    expect(result.aiReadiness.overall).toBeGreaterThanOrEqual(75);
+    expect(result.matches.slice(0, 3)).toContain('Data Analyst');
   });
 
-  it('treats unanswered questions as zero without producing invalid totals', () => {
-    const result = score({ 1: 5, 11: 4, 21: 3, 31: 2 });
-
-    expect(result.totals).toEqual({ interests: 5, personality: 4, values: 3, skills: 2 });
-    expect(Object.values(result.totals).every(Number.isFinite)).toBe(true);
+  it('is deterministic for identical answers', () => {
+    const answers = allAnswers(4);
+    expect(score(answers)).toEqual(score(answers));
   });
 });

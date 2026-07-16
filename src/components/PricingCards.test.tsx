@@ -39,4 +39,16 @@ describe('PricingCards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start free career test' }));
     expect(push).toHaveBeenCalledWith('/test');
   });
+
+  it('preserves the assessment id through paid pricing and requires a test when it is missing', () => {
+    const { unmount } = render(<PricingCards assessmentId="asmt_123" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with selected option' }));
+    expect(push).toHaveBeenCalledWith('/checkout?plan=report&assessment_id=asmt_123');
+
+    unmount();
+    push.mockClear();
+    render(<PricingCards />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with selected option' }));
+    expect(push).toHaveBeenCalledWith('/test?plan=report');
+  });
 });

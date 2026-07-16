@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
-import { createReportJob, getReportJobByAssessmentId } from '@/lib/server/reports';
+import { createReportJob, getReportJobByAssessmentId, processReportJob } from '@/lib/server/reports';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
@@ -19,15 +19,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     : await hasEntitlementForAssessment(id, session.id);
   if (!entitled) return errorResponse('Purchase required.', 403, 'not_entitled');
 
-  const existing = await getReportJobByAssessmentId(id);
-  if (existing) return jsonResponse(existing, { headers: corsHeaders() });
-
   try {
-    const job = await createReportJob(id);
-    return jsonResponse(job, { headers: corsHeaders() });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'report_job_failed';
-    return errorResponse(message, 500, 'report_job_failed');
+    const existing = await getReportJobByAssessmentId(id);
+    const job = existing || await createReportJob(id);
+    if (job.status === 'ready' || job.status === 'generating') {
+      return jsonResponse(job, { headers: corsHeaders() });
+    }
+    const processed = await processReportJob(job);
+    return jsonResponse(processed, { headers: corsHeaders() });
+  } catch {
+    return errorResponse('Report generation failed and can be retried.', 502, 'report_job_failed');
   }
 }
 

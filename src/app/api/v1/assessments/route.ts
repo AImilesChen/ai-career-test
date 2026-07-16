@@ -3,6 +3,7 @@ import { getSession, createAnonymousSession, signSession, createSessionCookieHea
 import { createAssessment } from '@/lib/server/assessments';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey, acquireIdempotencyKey, storeIdempotencyResponse } from '@/lib/server/ratelimit';
+import { validateCompleteAnswers } from '@/lib/questions';
 
 
 export async function POST(request: NextRequest): Promise<Response> {
@@ -35,8 +36,12 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (!body.answers || typeof body.answers !== 'object') {
     return errorResponse('answers required', 400, 'invalid_request');
   }
+  const validation = validateCompleteAnswers(body.answers);
+  if (!validation.valid) {
+    return errorResponse(validation.errors.join('; '), 400, 'invalid_answers');
+  }
   try {
-    const assessment = await createAssessment(session.id, session.userId, body.answers, body.draftId);
+    const assessment = await createAssessment(session.id, session.userId, validation.answers, body.draftId);
     const response = { id: assessment.id };
     await storeIdempotencyResponse(idempotencyKey, 200, response);
     return jsonResponse(response, { headers: corsHeaders(), cookies: cookie ? [cookie] : undefined });

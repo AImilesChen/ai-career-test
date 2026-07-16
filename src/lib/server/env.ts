@@ -18,6 +18,7 @@ export interface CloudflareEnv {
   STRIPE_TEST_PRICE_REPORT?: string;
   STRIPE_TEST_PRICE_RESUME?: string;
   OPENAI_API_KEY?: string;
+  OPENAI_BASE_URL?: string;
   OPENAI_MODEL?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;

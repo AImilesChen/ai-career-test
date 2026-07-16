@@ -1,6 +1,6 @@
 # Frontend integration contract
 
-The browser uses only `NEXT_PUBLIC_API_BASE_URL` for business calls. Missing configuration is a visible failure state; it never falls back to simulated authentication, persistence, results, reports, entitlements, or payments. The machine-readable source is `docs/frontend-api-contract.yaml`.
+The browser uses `NEXT_PUBLIC_API_BASE_URL` when explicitly configured and otherwise uses the current same-site origin. It never falls back to simulated authentication, persistence, results, reports, entitlements, or payments. The machine-readable source is `docs/frontend-api-contract.yaml`.
 
 ## Google OAuth direct connection
 
@@ -26,9 +26,10 @@ OAuth credentials and refresh tokens belong only in the backend secret store. Th
 - `POST /v1/assessments/:id/report-jobs` starts an entitled backend generation job.
 - `GET /v1/report-jobs/:id` exposes queued, generating, ready, or failed state.
 - `POST /v1/report-jobs/:id/retry` retries a failed job.
-- `GET /v1/assessments/:id/report` returns `{ url, expiresAt }` only after backend authorization. The URL must be an R2 signed URL expiring within seven days.
-- `POST /v1/assessments/:id/report/resend` authorizes and requests a fresh link through the backend mail service.
-- 403 unauthorized and 410 expired states are visible. The frontend never fabricates generation success or a PDF.
+- `GET /v1/assessments/:id/report` returns `{ url, expiresAt }` after session/entitlement authorization. The URL contains an HMAC token expiring within seven days.
+- Calling that URL with the valid token streams the actual R2 object as `application/pdf`; it does not return self-referential JSON.
+- Paid fulfillment includes authenticated in-site PDF download plus email delivery; resend failures are durable and retryable.
+- 401, 403, 404 and 410 states are visible. The frontend never fabricates generation success or a PDF.
 
 ## Stripe Test checkout, webhook, entitlement, refund
 

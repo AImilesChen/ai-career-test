@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
-import { getReportJobByAssessmentId, resendReportLink } from '@/lib/server/reports';
+import { getReportJobByAssessmentId, resendReportLink, updateReportDeliveryStatus } from '@/lib/server/reports';
 import { errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 
 
@@ -22,9 +22,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   try {
     await resendReportLink(id, job.r2Key, session.email);
+    await updateReportDeliveryStatus(job.id, 'sent');
     return new Response(null, { status: 204, headers: corsHeaders() });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'resend_failed';
+    const message = error instanceof Error ? error.message.slice(0, 500) : 'resend_failed';
+    await updateReportDeliveryStatus(job.id, 'failed', message);
     return errorResponse(message, 502, 'resend_failed');
   }
 }

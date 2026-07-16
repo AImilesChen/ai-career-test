@@ -1,11 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ai-career-test",
-  "main": ".open-next/worker.js",
+  "main": "worker-entry.mjs",
   "compatibility_date": "2025-04-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": true,
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  },
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "routes": [
     { "pattern": "aicareertest.work", "custom_domain": true }

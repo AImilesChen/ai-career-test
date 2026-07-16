@@ -32,7 +32,7 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
       setMessage('A paid entitlement is required for this report. Order status is verified by the secure service.');
     } else if (apiError && (apiError.status === 410 || apiError.code === 'report_expired')) {
       setState('expired');
-      setMessage('This signed download link has expired. Request a new seven-day link below.');
+      setMessage('This signed download link has expired. Generate a fresh secure download below.');
     } else {
       setState('failed');
       setMessage(error instanceof Error ? error.message : 'The report service could not complete this request.');
@@ -94,17 +94,6 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
     }
   }
 
-  async function resend() {
-    setMessage('Requesting a new link…');
-    try {
-      await api.resendReport(assessmentId);
-      setState('ready');
-      setMessage('A new seven-day link was requested from the secure service.');
-    } catch (error) {
-      handleFailure(error);
-    }
-  }
-
   return (
     <section className="section">
       <div className="shell prose panel result-state">
@@ -116,7 +105,7 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'ready' && <button className="btn btn-primary" onClick={download}>Download secure PDF</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}
-          {state === 'expired' && <button className="btn btn-primary" onClick={resend}>Request a new link</button>}
+          {state === 'expired' && <button className="btn btn-primary" onClick={download}>Try secure PDF download again</button>}
           {state === 'unauthorized' && <Link className="btn btn-primary" href="/pricing">View report options</Link>}
         </div>
         <p className="privacy-note">Signed PDF links expire after seven days. Unauthorized, expired, refunded, and revoked access are enforced by the backend.</p>

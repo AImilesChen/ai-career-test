@@ -7,9 +7,9 @@ servers:
   - url: "{apiBase}"
     variables:
       apiBase:
-        default: https://api.aicareertest.work
+        default: https://aicareertest.work
 x-frontend-public-config:
-  NEXT_PUBLIC_API_BASE_URL: required
+  NEXT_PUBLIC_API_BASE_URL: optional-same-origin
   NEXT_PUBLIC_GA_MEASUREMENT_ID: optional
   NEXT_PUBLIC_CLARITY_PROJECT_ID: optional
   NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: external-required
@@ -20,7 +20,7 @@ x-security-boundary:
   credentials-in-frontend: forbidden
   payment-mode: stripe-test-only
   entitlement-source: backend-webhook-only
-  report-download: backend-authorized-r2-signed-url-seven-days
+  report-download: backend-authorized-hmac-link-seven-days-streams-r2-pdf
 x-consumers:
   auth: src/components/AuthControls.tsx
   assessment-progress: src/components/TestFlow.tsx
@@ -140,9 +140,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [plan]
+              required: [plan, assessmentId]
               properties:
                 plan: { type: string, enum: [report, resume] }
+                assessmentId: { type: string, description: Assessment owned by the current session/user }
       responses:
         "200":
           description: Hosted test checkout URL
@@ -201,7 +202,7 @@ paths:
               schema: { $ref: "#/components/schemas/ReportJob" }
   /v1/assessments/{id}/report:
     get:
-      summary: Return authorized R2 signed URL with seven-day expiry
+      summary: Return a seven-day signed URL, or stream the actual PDF when a valid token is supplied
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -217,14 +218,6 @@ paths:
                   expiresAt: { type: string, format: date-time }
         "403": { $ref: "#/components/responses/Forbidden" }
         "410": { description: Signed URL expired }
-  /v1/assessments/{id}/report/resend:
-    post:
-      summary: Authorize and issue a fresh seven-day report link via Resend
-      parameters:
-        - $ref: "#/components/parameters/Id"
-      responses:
-        "204": { description: Resend accepted }
-        "403": { $ref: "#/components/responses/Forbidden" }
 components:
   parameters:
     Id:

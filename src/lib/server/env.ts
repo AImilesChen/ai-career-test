@@ -1,3 +1,5 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+
 // Cloudflare environment variables typed for backend
 export interface CloudflareEnv {
   // Bindings
@@ -27,6 +29,10 @@ export interface CloudflareEnv {
 }
 
 export function env(): CloudflareEnv {
-  // @ts-expect-error process is injected by Cloudflare nodejs compat and wrangler bindings
-  return process.env as CloudflareEnv;
+  try {
+    return getCloudflareContext().env as unknown as CloudflareEnv;
+  } catch {
+    // Unit tests and `next dev` without the Cloudflare adapter use process.env.
+    return process.env as unknown as CloudflareEnv;
+  }
 }

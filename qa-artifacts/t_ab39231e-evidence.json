@@ -1,0 +1,13 @@
+{
+  "task": "t_ab39231e",
+  "baseline": {
+    "external": "404 text/html",
+    "internal": "200 application/json"
+  },
+  "local_preview": {
+    "v1": "200 application/json body={\"entitled\":false}",
+    "api_v1": "200 application/json body={\"entitled\":false}"
+  },
+  "build": "next build + opennextjs-cloudflare build passed",
+  "routes_manifest": "/v1/assessments/:id/entitlement -> /api/v1/assessments/:id/entitlement"
+}

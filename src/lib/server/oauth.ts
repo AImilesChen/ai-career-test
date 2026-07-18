@@ -49,7 +49,7 @@ export async function generateCodeChallenge(verifier: string): Promise<string> {
 
 export async function buildGoogleAuthUrl(returnTo: string): Promise<{ url: string; state: OAuthState; cookies: string[] }> {
   const e = env();
-  const redirectUri = e.GOOGLE_REDIRECT_URI || `${e.BASE_URL}/v1/auth/google/callback`;
+  const redirectUri = e.GOOGLE_REDIRECT_URI || `${e.BASE_URL}/api/v1/auth/google/callback`;
   const validReturnTo = allowedRedirectUri(returnTo) || '/';
   const verifier = generateCodeVerifier();
   const codeChallenge = await generateCodeChallenge(verifier);
@@ -86,7 +86,7 @@ export async function buildGoogleAuthUrl(returnTo: string): Promise<{ url: strin
 
 export async function exchangeGoogleCode(code: string, stored: OAuthState): Promise<{ sub: string; email: string; name: string; picture: string | null }> {
   const e = env();
-  const redirectUri = e.GOOGLE_REDIRECT_URI || `${e.BASE_URL}/v1/auth/google/callback`;
+  const redirectUri = e.GOOGLE_REDIRECT_URI || `${e.BASE_URL}/api/v1/auth/google/callback`;
   const body = new URLSearchParams({
     code,
     client_id: e.GOOGLE_CLIENT_ID,

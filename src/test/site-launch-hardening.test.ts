@@ -29,6 +29,12 @@ describe('commercial launch hardening', () => {
     expect(layout).toContain("'ahrefs-site-verification'");
   });
 
+  it('uses the deployed API route as the default Google OAuth callback', () => {
+    const oauth = read('src/lib/server/oauth.ts');
+    expect(oauth).toContain('`${e.BASE_URL}/api/v1/auth/google/callback`');
+    expect(oauth).not.toContain('`${e.BASE_URL}/v1/auth/google/callback`');
+  });
+
   it('uses a dedicated brand mark in the site header', () => {
     const header = read('src/components/Header.tsx');
     const logo = read('public/logo-mark.svg');

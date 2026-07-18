@@ -18,7 +18,7 @@ export const legalPages: Record<string, LegalPage> = {
         'For paid reports, only the minimum assessment projection needed to explain your career signals is sent to the configured AI report provider. Direct identifiers such as your email address are excluded from that report prompt.',
       ]],
       ['Service providers', [
-        'Google provides OAuth sign-in. Cloudflare provides website delivery, serverless processing, D1 database storage, and private R2 report storage. Stripe hosts checkout and processes payment and refund events. Resend delivers transactional report emails. Plausible provides optional privacy-focused analytics only after you consent. Additional Google Analytics or Microsoft Clarity measurement loads only when configured and explicitly accepted in the consent panel.',
+        'Google provides OAuth sign-in. Cloudflare provides website delivery, serverless processing, D1 database storage, and private R2 report storage. Stripe hosts checkout and processes payment and refund events. Resend delivers transactional report emails. Plausible provides optional privacy-focused analytics only after you consent. Google Analytics 4 provides aggregate traffic measurement and Microsoft Clarity provides interaction analytics; both load only after you explicitly accept Analytics in the consent panel.',
         'Each provider may process data under its own terms and privacy policy. We use these providers only for the functions described above and do not sell personal information.',
       ]],
       ['Retention and security', [
@@ -68,7 +68,7 @@ export const legalPages: Record<string, LegalPage> = {
         'Browser local storage may preserve your unfinished assessment draft and the ai-career-test-consent-v1 choice. Essential storage is not used for advertising.',
       ]],
       ['Optional analytics', [
-        'Plausible may measure page views and product events only after you select Accept all or enable Analytics in preferences. Google Analytics 4 and Microsoft Clarity load only when configured and consented. Rejecting non-essential analytics does not affect the assessment, sign-in, purchase, or report delivery.',
+        'Plausible may measure page views and product events only after you select Accept all or enable Analytics in preferences. Google Analytics 4 and Microsoft Clarity also load only after that consent. Rejecting non-essential analytics does not affect the assessment, sign-in, purchase, or report delivery.',
       ]],
       ['Manage your choice', [
         'Use Manage preferences in the consent panel when it is shown. You can reset the choice by clearing the ai-career-test-consent-v1 local-storage item in your browser. You may also block or delete cookies in browser settings, although removing essential cookies signs you out and may interrupt an unfinished test.',

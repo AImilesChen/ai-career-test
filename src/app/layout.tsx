@@ -8,7 +8,7 @@ import { siteUrl } from '@/lib/content';
 
 const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
 const bingVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION;
-const ahrefsVerification = process.env.NEXT_PUBLIC_AHREFS_SITE_VERIFICATION;
+const ahrefsVerification = process.env.NEXT_PUBLIC_AHREFS_SITE_VERIFICATION || '77Jfx2qZwlY1VTOkIOzv2Q';
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

@@ -5,13 +5,28 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 describe('commercial launch hardening', () => {
-  it('allows only the consent-gated Plausible provider through CSP', () => {
+  it('allows the configured consent-gated analytics providers through CSP', () => {
     const config = read('next.config.ts');
-    expect(config).toContain('https://plausible.io');
-    expect(config).not.toContain('https://www.googletagmanager.com');
-    expect(config).not.toContain('https://www.google-analytics.com');
-    expect(config).not.toContain('https://www.clarity.ms');
+    for (const origin of [
+      'https://plausible.shipsolo.io',
+      'https://www.googletagmanager.com',
+      'https://www.google-analytics.com',
+      'https://www.clarity.ms',
+    ]) {
+      expect(config).toContain(origin);
+    }
     expect(config).not.toContain('https://static.cloudflareinsights.com');
+  });
+
+  it('keeps all analytics scripts behind consent and publishes the Ahrefs verification tag', () => {
+    const analytics = read('src/components/ConsentAnalytics.tsx');
+    const layout = read('src/app/layout.tsx');
+    expect(analytics).toContain('if (!enabled) return null');
+    expect(analytics).toContain('https://plausible.shipsolo.io/js/pa-j64i84t5y-tq9pE5X2UQY.js');
+    expect(analytics).toContain('xocucw8f02');
+    expect(analytics).toContain('G-GL6MZVE0TV');
+    expect(layout).toContain('77Jfx2qZwlY1VTOkIOzv2Q');
+    expect(layout).toContain("'ahrefs-site-verification'");
   });
 
   it('renders dynamic metadata in the initial HTML and keeps large social previews', () => {

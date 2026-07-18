@@ -29,6 +29,15 @@ describe('commercial launch hardening', () => {
     expect(layout).toContain("'ahrefs-site-verification'");
   });
 
+  it('uses a dedicated brand mark in the site header', () => {
+    const header = read('src/components/Header.tsx');
+    const logo = read('public/logo-mark.svg');
+    expect(header).toContain('src="/logo-mark.svg"');
+    expect(header).toContain('AI Career Test');
+    expect(logo).toContain('viewBox="0 0 64 64"');
+    expect(logo).toContain('#50f1cf');
+  });
+
   it('renders dynamic metadata in the initial HTML and keeps large social previews', () => {
     const config = read('next.config.ts');
     const slugPage = read('src/app/[slug]/page.tsx');

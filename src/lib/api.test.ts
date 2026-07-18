@@ -84,6 +84,27 @@ describe('API contract', () => {
     });
   });
 
+  it('queries backend entitlement through the external /v1 contract', async () => {
+    const api = createApiClient('https://api.example.com', async (url) => {
+      expect(url).toBe('https://api.example.com/v1/assessments/ast_1/entitlement');
+      return Response.json({ entitled: false });
+    });
+    await expect(api.getReportEntitlement('ast_1')).resolves.toEqual({ entitled: false });
+  });
+
+  it('passes checkout_session_id to entitlement for post-payment check', async () => {
+    const api = createApiClient('https://api.example.com', async (url) => {
+      expect(url).toBe('https://api.example.com/v1/assessments/ast_1/entitlement?checkout_session_id=cs_123');
+      return Response.json({ entitled: true, plan: 'report' });
+    });
+    await expect(api.getReportEntitlement('ast_1', 'cs_123')).resolves.toEqual({ entitled: true, plan: 'report' });
+  });
+
+  it('rejects entitlement responses that lack the entitled boolean', async () => {
+    const api = createApiClient('https://api.example.com', async () => Response.json({ plan: 'report' }));
+    await expect(api.getReportEntitlement('ast_1')).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
   it('loads only backend-verified order and entitlement state', async () => {
     const api = createApiClient('https://api.example.com', async (url) => {
       expect(url).toBe('https://api.example.com/v1/orders/by-checkout-session/test_session');

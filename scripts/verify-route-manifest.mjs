@@ -1,27 +1,9 @@
 #!/usr/bin/env node
-// Verifies that every internal /api/v1/* route is exposed as an external /v1/* rewrite.
-// Run after `next build` (or standalone) to fail the build if the API contract diverges.
+// Verifies that every internal /api/v1/* route is exposed as an external /v1/* rewrite
+// and that next.config.ts does not declare a rewrite for a non-existent internal route.
+// This gate fails if the API contract diverges in either direction.
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-
-const EXPECTED_EXTERNAL = new Set([
-  '/v1/auth/google/callback',
-  '/v1/auth/google/start',
-  '/v1/auth/session',
-  '/v1/assessment-drafts',
-  '/v1/assessment-drafts/:id',
-  '/v1/assessments',
-  '/v1/assessments/:id',
-  '/v1/assessments/:id/report',
-  '/v1/assessments/:id/report/resend',
-  '/v1/assessments/:id/report-jobs',
-  '/v1/checkout/sessions',
-  '/v1/orders/by-checkout-session/:id',
-  '/v1/report-jobs/:id',
-  '/v1/report-jobs/:id/retry',
-  '/v1/webhooks/stripe',
-  '/v1/health/integrations',
-]);
 
 async function collectRouteFiles(dir, prefix = '') {
   const entries = [];
@@ -37,37 +19,66 @@ async function collectRouteFiles(dir, prefix = '') {
   return entries;
 }
 
+function routeExternalPath(internalPath) {
+  // internalPath looks like /api/v1/assessments/[id]/entitlement
+  // Strip optional route groups, then collapse dynamic segments to :id placeholders.
+  const stripped = internalPath
+    .replace(/^\//, '')
+    .replace(/\/\(.*?\)/g, '')
+    .split('/')
+    .filter(Boolean);
+  const external = stripped.map((s) =>
+    s.startsWith('[') && s.endsWith(']') ? ':id' : s,
+  );
+  // Drop the api/v1 prefix and build the external contract path.
+  return '/v1/' + external.slice(2).join('/');
+}
+
+async function extractRewriteSources(configPath) {
+  const content = await readFile(configPath, 'utf8');
+  // Find all rewrites inside the async rewrites() array.
+  const sources = new Set();
+  const rewritesSection = content.match(/async\s+rewrites\s*\(\)\s*\{[\s\S]*?\n\s*\]/);
+  if (!rewritesSection) {
+    throw new Error('Could not locate rewrites() in next.config.ts');
+  }
+  const matches = rewritesSection[0].matchAll(/source:\s*['"]([^'"]+)['"]/g);
+  for (const m of matches) {
+    sources.add(m[1]);
+  }
+  return sources;
+}
+
 async function main() {
   const routesRoot = join(process.cwd(), 'src', 'app', 'api', 'v1');
   const internal = await collectRouteFiles(routesRoot, '/api/v1');
-  const normalized = internal.map((r) => {
-    const stripped = r.replace(/^\//, '').replace(/\/\(.*?\)/g, '').split('/').filter(Boolean);
-    // Replace dynamic segments with :id placeholders and drop the /api/v1 prefix
-    const external = stripped.map((s) => (s.startsWith('[') && s.endsWith(']') ? ':id' : s));
-    return '/v1/' + external.slice(2).join('/');
-  });
+  const expectedExternal = new Set(internal.map(routeExternalPath));
 
-  const missing = [];
-  for (const expected of EXPECTED_EXTERNAL) {
-    if (!normalized.includes(expected)) {
-      missing.push(expected);
+  const declaredSources = await extractRewriteSources(join(process.cwd(), 'next.config.ts'));
+
+  const missingFromConfig = [];
+  for (const expected of expectedExternal) {
+    if (!declaredSources.has(expected)) {
+      missingFromConfig.push(expected);
     }
   }
-  if (missing.length) {
-    console.error('Route contract mismatch: missing external routes:', missing);
+  if (missingFromConfig.length) {
+    console.error('Route contract mismatch: internal routes missing rewrite in next.config.ts:', missingFromConfig);
     process.exit(1);
   }
 
-  // Also confirm next.config.ts rewrites each expected route
-  const nextConfig = await readFile(join(process.cwd(), 'next.config.ts'), 'utf8');
-  for (const expected of EXPECTED_EXTERNAL) {
-    if (!nextConfig.includes(`source: '${expected}'`)) {
-      console.error('Route contract mismatch: next.config.ts missing rewrite for', expected);
-      process.exit(1);
+  const orphanedSources = [];
+  for (const source of declaredSources) {
+    if (!expectedExternal.has(source)) {
+      orphanedSources.push(source);
     }
   }
+  if (orphanedSources.length) {
+    console.error('Route contract mismatch: next.config.ts rewrites routes with no internal handler:', orphanedSources);
+    process.exit(1);
+  }
 
-  console.log(`Route contract OK: ${EXPECTED_EXTERNAL.size} external routes verified.`);
+  console.log(`Route contract OK: ${expectedExternal.size} external routes verified (${internal.length} internal routes).`);
 }
 
 main().catch((err) => {

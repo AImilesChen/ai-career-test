@@ -49,6 +49,7 @@ const nextConfig: NextConfig = {
       { source: '/v1/assessment-drafts/:id', destination: '/api/v1/assessment-drafts/:id' },
       { source: '/v1/assessments', destination: '/api/v1/assessments' },
       { source: '/v1/assessments/:id', destination: '/api/v1/assessments/:id' },
+      { source: '/v1/assessments/:id/entitlement', destination: '/api/v1/assessments/:id/entitlement' },
       { source: '/v1/assessments/:id/report', destination: '/api/v1/assessments/:id/report' },
       { source: '/v1/assessments/:id/report/resend', destination: '/api/v1/assessments/:id/report/resend' },
       { source: '/v1/assessments/:id/report-jobs', destination: '/api/v1/assessments/:id/report-jobs' },

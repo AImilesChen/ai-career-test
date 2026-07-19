@@ -51,7 +51,7 @@ Never print or commit values. Configure only through Cloudflare secrets/variable
 - URLs/origins: `BASE_URL`, `FRONTEND_ORIGIN`, `GOOGLE_REDIRECT_URI`
 - Auth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`
 - Stripe Test only: `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_PRICE_REPORT`, `STRIPE_TEST_PRICE_RESUME`
-- Report provider: `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`, optional `OPENAI_MODEL`
+- Report provider: `OPENROUTER_API_KEY`, optional `OPENROUTER_BASE_URL`, optional `OPENROUTER_MODEL`; OpenRouter requests enforce `zdr: true` and `data_collection: deny`
 - Required mail delivery: `RESEND_API_KEY`, `RESEND_FROM`
 
 `GET /v1/health/integrations` must return `external_gate` until every required launch category, including email delivery, is present. The endpoint returns names/statuses only, never values.

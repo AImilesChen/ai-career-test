@@ -238,16 +238,18 @@ export async function createReportPdf(content: string): Promise<Uint8Array> {
 
 export async function generateReportContent(job: ReportJob, assessmentData: unknown): Promise<{ r2Key: string; content: string }> {
   const e = env();
-  if (!e.OPENAI_API_KEY) throw new Error('openai_not_configured');
-  const model = e.OPENAI_MODEL || 'gpt-4o-mini';
+  if (!e.OPENROUTER_API_KEY) throw new Error('openrouter_not_configured');
+  const model = e.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
   if (!job.plan || !job.orderId) throw new Error('report_contract_missing');
   const prompt = buildReportPrompt(assessmentData, job.plan);
-  const apiBase = (e.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const apiBase = (e.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
   const response = await fetch(`${apiBase}/chat/completions`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${e.OPENAI_API_KEY}`,
+      Authorization: `Bearer ${e.OPENROUTER_API_KEY}`,
       'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://aicareertest.work',
+      'X-Title': 'AI Career Test',
     },
     body: JSON.stringify({
       model,
@@ -257,12 +259,16 @@ export async function generateReportContent(job: ReportJob, assessmentData: unkn
       ],
       max_tokens: 5000,
       temperature: 0.7,
+      provider: {
+        zdr: true,
+        data_collection: 'deny',
+      },
     }),
   });
   if (!response.ok) throw new Error(`report_provider_failed_${response.status}`);
   const data = (await response.json()) as { choices: { message: { content: string } }[] };
   const rawContent = data.choices?.[0]?.message?.content;
-  if (!rawContent) throw new Error('OpenAI returned empty content');
+  if (!rawContent) throw new Error('OpenRouter returned empty content');
   const content = validateReportContent(rawContent, job.plan);
   const r2Key = `reports/${job.orderId}_${job.plan}_${job.reportVersion}_${Date.now()}.pdf`;
   const pdf = await createReportPdf(content);

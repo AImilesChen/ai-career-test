@@ -12,7 +12,7 @@ describe('integration health', () => {
     expect(readiness.missing).toEqual(expect.arrayContaining([
       'SESSION_SECRET',
       'STRIPE_TEST_SECRET_KEY',
-      'OPENAI_API_KEY',
+      'OPENROUTER_API_KEY',
     ]));
     expect(JSON.stringify(readiness)).not.toContain('configured-secret');
   });
@@ -22,7 +22,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENAI_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {},
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {},
     });
     expect(readiness.status).toBe('external_gate');
     expect(readiness.missing).toEqual(['RESEND_API_KEY', 'RESEND_FROM']);
@@ -33,7 +33,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENAI_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(configured.status).toBe('ready');
   });

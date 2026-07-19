@@ -8,7 +8,7 @@ const required = [
   'STRIPE_TEST_WEBHOOK_SECRET',
   'STRIPE_TEST_PRICE_REPORT',
   'STRIPE_TEST_PRICE_RESUME',
-  'OPENAI_API_KEY',
+  'OPENROUTER_API_KEY',
   'RESEND_API_KEY',
   'RESEND_FROM',
 ] as const;
@@ -25,7 +25,7 @@ export function integrationReadiness(environment: Record<string, unknown>) {
       google_oauth: Boolean(environment.GOOGLE_CLIENT_ID && environment.GOOGLE_CLIENT_SECRET && environment.SESSION_SECRET),
       stripe_test_checkout: Boolean(environment.STRIPE_TEST_SECRET_KEY && environment.STRIPE_TEST_PRICE_REPORT && environment.STRIPE_TEST_PRICE_RESUME),
       stripe_webhook: Boolean(environment.STRIPE_TEST_WEBHOOK_SECRET),
-      ai_generation: Boolean(environment.OPENAI_API_KEY),
+      ai_generation: Boolean(environment.OPENROUTER_API_KEY),
       in_site_pdf_download: Boolean(environment.DB && environment.REPORTS_BUCKET && environment.SESSION_SECRET),
       email_delivery: Boolean(environment.RESEND_API_KEY && environment.RESEND_FROM),
     },

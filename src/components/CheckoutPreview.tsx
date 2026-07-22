@@ -5,8 +5,8 @@ import { trackCareerEvent } from '@/lib/analytics';
 import { api, ApiError, type Order } from '@/lib/api';
 
 const plans = {
-  report: { name: 'Full Career Report', price: '$4.99' },
-  resume: { name: 'Resume Direction Pack', price: '$9.99' },
+  report: { name: 'Full Career Report', price: '$9.99' },
+  resume: { name: 'Resume Direction Pack', price: '$19.99' },
 } as const;
 
 export function CheckoutPreview({

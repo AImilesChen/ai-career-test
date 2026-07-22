@@ -5,6 +5,11 @@ export type OrderStatus = 'checkout_pending' | 'processing' | 'paid' | 'fulfille
 export type Entitlement = 'pending' | 'active' | 'revoked';
 export type Plan = 'report' | 'resume';
 
+export const PLAN_AMOUNTS: Readonly<Record<Plan, number>> = {
+  report: 999,
+  resume: 1999,
+};
+
 export interface Order {
   id: string;
   status: OrderStatus;
@@ -32,7 +37,7 @@ export async function createOrder(input: {
   const id = generateId('ord');
   const now = new Date().toISOString();
   const plan = input.plan;
-  const amount = input.amount ?? (plan === 'report' ? 499 : 999); // cents
+  const amount = input.amount ?? PLAN_AMOUNTS[plan]; // cents
   const currency = input.currency || 'usd';
   await env().DB.prepare(
     `INSERT INTO orders (id, checkout_session_id, plan, session_id, user_id, assessment_id, amount, currency, status, entitlement, created_at, updated_at)

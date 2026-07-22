@@ -38,19 +38,19 @@ const fitSignals = [
 const plans = [
   {
     name: 'Free',
-    price: 'Free',
+    price: '$0.00',
     note: 'No payment required',
     detail: 'Complete the test and see your leading signals and starter career matches.',
   },
   {
     name: 'Full Career Report',
-    price: '$4.99',
+    price: '$9.99',
     note: 'Tax included · one-time purchase',
     detail: 'See the full fit rationale, watch-outs, skill gaps, and exploration roadmap.',
   },
   {
     name: 'Resume Direction Pack',
-    price: '$9.99',
+    price: '$19.99',
     note: 'Tax included · one-time purchase',
     detail: 'Add resume positioning themes and role-specific direction to the full report.',
   },

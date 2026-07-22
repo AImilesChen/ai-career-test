@@ -24,8 +24,9 @@ describe('PricingCards', () => {
     expect(screen.getByText('Free')).toBeInTheDocument();
     expect(screen.getByText('Full Career Report')).toBeInTheDocument();
     expect(screen.getByText('Resume Direction Pack')).toBeInTheDocument();
-    expect(screen.getByText('$4.99')).toBeInTheDocument();
+    expect(screen.getByText('$0.00')).toBeInTheDocument();
     expect(screen.getByText('$9.99')).toBeInTheDocument();
+    expect(screen.getByText('$19.99')).toBeInTheDocument();
     expect(screen.getByText('No subscription. No automatic renewal.')).toBeInTheDocument();
     expect(screen.getAllByText('Tax included · one-time purchase')).toHaveLength(2);
   });

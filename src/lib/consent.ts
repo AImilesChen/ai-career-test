@@ -2,6 +2,7 @@ export type ConsentState = { analytics: boolean; decided: boolean };
 
 export const CONSENT_STORAGE_KEY = 'ai-career-test-consent-v1';
 export const CONSENT_CHANGE_EVENT = 'career-consent-change';
+export const CONSENT_OPEN_EVENT = 'career-consent-open';
 
 export function defaultConsent(): ConsentState {
   return { analytics: false, decided: false };

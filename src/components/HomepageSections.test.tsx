@@ -30,8 +30,9 @@ describe('HomepageSections', () => {
     const { container } = render(<HomepageSections />);
 
     const pricing = screen.getByTestId('home-pricing');
-    expect(within(pricing).getByText('$4.99')).toBeInTheDocument();
+    expect(within(pricing).getByText('$0.00')).toBeInTheDocument();
     expect(within(pricing).getByText('$9.99')).toBeInTheDocument();
+    expect(within(pricing).getByText('$19.99')).toBeInTheDocument();
     expect(within(pricing).getAllByText(/tax included/i)).toHaveLength(2);
     expect(container.textContent).not.toMatch(/subscribe|monthly|automatic renewal/i);
   });

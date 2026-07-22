@@ -2,7 +2,7 @@ export const siteUrl='https://aicareertest.work';
 export const faq=[
  {q:'Is this a personality test?',a:'It includes personality elements, but also considers interests, values, skills, and AI readiness. The goal is to suggest directions, not label you.'},
  {q:'Is the career test accurate?',a:'It uses established career psychology frameworks and structured interpretation. It is a self-exploration tool, not a professional assessment. Use results as a starting point.'},
- {q:'How much does the full report cost?',a:'The Full Career Report is a one-time purchase of $4.99 tax included. The Resume Direction Pack is a separate one-time purchase of $9.99 tax included.'},
+ {q:'How much does the full report cost?',a:'The Full Career Report is a one-time purchase of $9.99 tax included. The Resume Direction Pack is a separate one-time purchase of $19.99 tax included.'},
  {q:'What do I get for free?',a:'You can answer all 40 questions and see your top career matches with a basic summary. Additional report formats are separate one-time options.'}
 ];
 export const seoPages={

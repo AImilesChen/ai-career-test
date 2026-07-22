@@ -7,7 +7,7 @@ const plans = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    price: '$0.00',
     promise: 'No payment required',
     desc: 'Complete the 40-question test and see your top career signals and matches.',
     features: ['40-question career test', 'Top signal summary', 'Starter career matches'],
@@ -15,7 +15,7 @@ const plans = [
   {
     id: 'report',
     name: 'Full Career Report',
-    price: '$4.99',
+    price: '$9.99',
     promise: 'Tax included · one-time purchase',
     desc: 'Full fit explanations, watch-outs, and a 30-day exploration roadmap.',
     features: ['Your full signal profile', 'Expanded career matches', '30-day exploration roadmap'],
@@ -23,7 +23,7 @@ const plans = [
   {
     id: 'resume',
     name: 'Resume Direction Pack',
-    price: '$9.99',
+    price: '$19.99',
     promise: 'Tax included · one-time purchase',
     desc: 'Everything in the full report, plus resume themes and role direction.',
     features: [

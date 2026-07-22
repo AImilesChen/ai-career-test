@@ -118,7 +118,7 @@ export function TestFlow() {
           </p>
           <div className="test-actions">
             <button className="btn btn-secondary" disabled={index === 0 || busy} onClick={() => setIndex((current) => current - 1)}>Back</button>
-            <button className="btn btn-primary" disabled={busy} onClick={next}>{busy ? 'Submitting securely…' : index === questions.length - 1 ? 'See my results' : 'Next question'}</button>
+            <button className="btn btn-primary" data-consent-focus disabled={busy} onClick={next}>{busy ? 'Submitting securely…' : index === questions.length - 1 ? 'See my results' : 'Next question'}</button>
           </div>
         </section>
         <p className="privacy-note">Answers and results are not stored in browser storage. Final submission uses the secure API only.</p>

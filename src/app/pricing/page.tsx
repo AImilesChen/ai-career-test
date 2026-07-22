@@ -4,7 +4,7 @@ import { PricingCards } from '@/components/PricingCards';
 
 export const metadata: Metadata = {
   title: 'Career Report Pricing — One-Time Options',
-  description: 'Compare one-time AI Career Test report options from $4.99, tax included.',
+  description: 'Compare one-time AI Career Test report options from $9.99, tax included.',
   alternates: { canonical: '/pricing' },
 };
 

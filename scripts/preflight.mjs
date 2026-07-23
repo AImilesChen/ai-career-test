@@ -6,20 +6,22 @@ const publicChecks = {
   bing_verification: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION,
 };
 
+const backendChecks = {
+  google_oauth: 'google_oauth',
+  assessment_persistence: 'assessment_persistence',
+  stripe_test_checkout: 'stripe_test_checkout',
+  stripe_webhook: 'stripe_webhook',
+  order_entitlement_refund: 'order_entitlement_refund',
+  ai_generation: 'ai_generation',
+  r2_signed_reports: 'r2_signed_reports',
+  resend_delivery: 'email_delivery',
+};
+
 const report = {
   frontend: Object.fromEntries(
     Object.entries(publicChecks).map(([name, value]) => [name, value ? 'present' : 'missing']),
   ),
-  backend: {
-    google_oauth: 'unverified',
-    assessment_persistence: 'unverified',
-    stripe_test_checkout: 'unverified',
-    stripe_webhook: 'unverified',
-    order_entitlement_refund: 'unverified',
-    ai_generation: 'unverified',
-    r2_signed_reports: 'unverified',
-    resend_delivery: 'unverified',
-  },
+  backend: Object.fromEntries(Object.keys(backendChecks).map((name) => [name, 'unverified'])),
 };
 
 const base = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '');
@@ -31,9 +33,9 @@ if (base) {
     });
     if (response.ok) {
       const body = await response.json();
-      for (const key of Object.keys(report.backend)) {
-        const value = body?.integrations?.[key];
-        report.backend[key] = value === true || value === 'ready' ? 'present' : value === false || value === 'missing' ? 'missing' : 'unverified';
+      for (const [reportKey, readinessKey] of Object.entries(backendChecks)) {
+        const value = body?.integrations?.[readinessKey];
+        report.backend[reportKey] = value === true || value === 'ready' ? 'present' : value === false || value === 'missing' ? 'missing' : 'unverified';
       }
     } else {
       for (const key of Object.keys(report.backend)) report.backend[key] = 'endpoint_unavailable';

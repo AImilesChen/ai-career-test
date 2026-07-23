@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { integrationReadiness } from '@/lib/server/integrations';
 
 describe('integration health', () => {
+  it('keeps preflight aligned with readiness integration names and the OpenRouter contract', () => {
+    const preflight = readFileSync(join(process.cwd(), 'scripts/preflight.mjs'), 'utf8');
+    expect(preflight).toContain("resend_delivery: 'email_delivery'");
+    expect(preflight).not.toContain('OPENAI_API_KEY');
+  });
   it('reports external_gate without exposing secret values', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'configured-client',

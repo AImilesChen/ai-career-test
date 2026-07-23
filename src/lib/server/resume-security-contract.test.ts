@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(__dirname, '../../..');
+const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
+
+describe('resume backend safety contract', () => {
+  const migration = read('migrations/0004_resume_canonical.sql');
+  const recoveryMigration = read('migrations/0005_resume_release_recovery.sql');
+  const service = read('src/lib/server/resume.ts');
+
+  it('uses additive persistence for every PRD resume entity and audit/idempotency controls', () => {
+    for (const table of ['resume_documents', 'parse_jobs', 'job_descriptions', 'analyses', 'evidence_mappings', 'suggestions', 'versions', 'exports', 'resume_usage_ledger', 'deletion_jobs', 'resume_idempotency_keys', 'resume_audit_logs']) {
+      expect(migration).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
+    }
+  });
+  it('contains no resume/JD outbound provider implementation', () => {
+    expect(service).not.toMatch(/openrouter|openai|fetch\s*\(/i);
+    expect(service).toContain('extractPdfText');
+    expect(service).toContain('extractDocxText');
+    expect(service).toContain('buildPdf');
+    expect(service).toContain('buildDocx');
+    expect(service).not.toContain("'parser_not_configured'");
+    expect(service).not.toContain("'export_renderer_not_configured'");
+  });
+  it('enforces ownership, deletion/legal hold, checksum, replay, quotas and revocation server-side', () => {
+    for (const marker of ['owner_user_id', 'owner_session_id', 'checksum_mismatch', 'idempotency_mismatch', 'legal_hold', 'export_in_progress', "entitlement_status = 'active'", 'consumeScan', "status = 'deleted'"]) {
+      expect(service).toContain(marker);
+    }
+  });
+  it('keeps canonical nested names and rejects historical hyphenated routes', () => {
+    expect(read('docs/stage07-prd-v2.2-final-v4-coverage-matrix.md')).toContain('POST /v1/resume/scans');
+    expect(read('docs/stage07-prd-v2.2-final-v4-coverage-matrix.md')).not.toContain('/v1/resume-scans');
+  });
+  it('binds Resume Pack webhooks and OAuth claims to the same ledger/ownership enforcement', () => {
+    const orders = read('src/lib/server/orders.ts');
+    const oauthCallback = read('src/app/api/v1/auth/google/callback/route.ts');
+    expect(orders).toContain('syncResumeEntitlement');
+    expect(orders).toContain("entitlement_status = excluded.entitlement_status");
+    expect(orders).toContain("entitlement: 'revoked'");
+    expect(service).toContain('claimAnonymousResumeResources');
+    expect(service).toContain("UPDATE orders SET user_id = ?, session_id = NULL");
+    expect(service).toContain('.batch([');
+    expect(oauthCallback).toContain('claimAnonymousResumeResources(priorSession, userId)');
+  });
+  it('keeps claimed paid orders after anonymous session cleanup', () => {
+    expect(recoveryMigration).toContain('session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL');
+    expect(recoveryMigration).toContain('PRAGMA foreign_key_check');
+    expect(service).toContain("UPDATE orders SET user_id = ?, session_id = NULL");
+  });
+  it('fences stale idempotency owners with a unique lease token', () => {
+    expect(recoveryMigration).toContain('ADD COLUMN lease_token TEXT');
+    expect(service).toContain("generateId('lease')");
+    expect(service).toContain('AND lease_token = ?');
+    expect(service).toContain('idempotency_lease_lost');
+    expect(service).toContain('await assertLeaseOwner()');
+  });
+  it('honors analysis and document legal holds in app and scheduled retention', () => {
+    const retention = read('src/lib/server/retention.ts');
+    const worker = read('worker-entry.mjs');
+    for (const source of [retention, worker]) {
+      expect(source).toContain("l.resource_type = 'document' AND l.resource_id = d.id");
+      expect(source).toContain("l.resource_type = 'analysis'");
+    }
+  });
+  it('replays DELETE before observing its own tombstone and retries R2 deletion with the private bucket', () => {
+    const deleteStart = service.indexOf('export async function deleteScan');
+    const deleteEnd = service.indexOf('function suggestionDto', deleteStart);
+    const deleteService = service.slice(deleteStart, deleteEnd);
+    expect(deleteService.indexOf('return withIdempotency')).toBeLessThan(deleteService.indexOf("status === 'deleted'"));
+    const worker = read('worker-entry.mjs');
+    expect(worker).toContain('env.RESUME_BUCKET.delete');
+    expect(worker).toContain('FROM resume_object_deletions');
+  });
+  it('keeps the canonical five role/JD limit in legal copy, pricing and server quota', () => {
+    const legal = read('src/app/[slug]/page.tsx');
+    const pricing = read('src/components/PricingCards.tsx');
+    expect(legal).toContain('five Pack role/JD slots');
+    expect(legal).not.toContain('one Pack role/JD slot');
+    expect(pricing).toContain('5 role / JD slots');
+    expect(service).toContain('roleSlots: { used: Number(row.role_slots_used || 0), limit: 5 }');
+  });
+  it('checks renderer availability before debiting export quota', () => {
+    const exportStart = service.indexOf('export async function createExport');
+    const exportService = service.slice(exportStart);
+    expect(exportService.indexOf("const bytes = format === 'pdf'"))
+      .toBeLessThan(exportService.indexOf("await consume(session, 'exports_used'"));
+  });
+});

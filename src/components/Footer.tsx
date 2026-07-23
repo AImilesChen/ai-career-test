@@ -4,7 +4,10 @@ import Link from 'next/link';
 import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 
 const links = [
+  ['Resume checker', '/ats-resume-checker'],
+  ['Workspace', '/workspace'],
   ['Privacy', '/privacy'],
+  ['Cookie Policy', '/cookie-policy'],
   ['Terms', '/terms'],
   ['Refunds', '/refund-policy'],
   ['Disclaimer', '/disclaimer'],

@@ -7,6 +7,9 @@ export interface CloudflareEnv {
   DB: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   REPORTS_BUCKET: any;
+  // Private resume sources and exports; never configured for public access.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  RESUME_BUCKET?: any;
 
   // Secrets (backend only)
   GOOGLE_CLIENT_ID: string;

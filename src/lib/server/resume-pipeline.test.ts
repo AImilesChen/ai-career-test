@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
+import { unzipSync, strFromU8 } from 'fflate';
+
+const resume = `Ada Lovelace\nada@example.com\nExperience\nSoftware Engineer — Analytical Engines\nBuilt reliable TypeScript services and reduced latency by 35%.\nEducation\nBSc Computer Science`;
+const jd = `We need a software engineer with TypeScript, API, and leadership experience.`;
+
+describe('deterministic private resume pipeline', () => {
+  it('diagnoses structure and maps grounded evidence without inventing facts', () => {
+    const diagnostic = buildDiagnostic(resume);
+    expect(diagnostic.score).toBeGreaterThan(0);
+    expect(diagnostic.sections).toContain('experience');
+    const mapped = mapEvidence(resume, jd);
+    expect(mapped.requirements.map((r) => r.term)).toContain('typescript');
+    expect(mapped.evidence.some((e) => e.state === 'supported')).toBe(true);
+  });
+
+  it('only proposes source-preserving wording and applies accepted decisions', () => {
+    const suggestions = proposeTailoring(resume, jd);
+    expect(suggestions.length).toBeGreaterThan(0);
+    for (const suggestion of suggestions) expect(resume).toContain(suggestion.sourceText);
+    const version = renderAcceptedVersion(resume, suggestions.map((s, i) => ({ ...s, id: `s${i}`, decision: i === 0 ? 'accepted' : 'rejected' })));
+    expect(version).toContain(suggestions[0].proposedText);
+  });
+
+  it('creates honest PDF and DOCX files containing resume text', async () => {
+    const pdf = await buildPdf(resume, 'classic');
+    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-');
+    const docx = buildDocx(resume, 'minimal');
+    expect(Array.from(docx.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const files = unzipSync(docx);
+    expect(strFromU8(files['word/document.xml'])).toContain('Ada Lovelace');
+    expect(extractDocxText(docx)).toContain('Software Engineer');
+  });
+});

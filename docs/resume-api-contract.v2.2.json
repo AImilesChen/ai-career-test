@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Career Test Canonical Resume API Contract",
+  "version": "2.2-internal-remediation",
+  "basePath": "/v1/resume",
+  "compatibilityAlias": "/api/v1/resume",
+  "rules": {
+    "canonicalOnly": true,
+    "mutableRequestsRequireIdempotencyKey": true,
+    "resumeAndJobDescriptionProviderEgress": "forbidden",
+    "sourceObjects": "private-r2",
+    "retentionDays": 30,
+    "entitlements": {
+      "anonymousScans": 1,
+      "resumePack": { "roleSlots": 5, "tailoring": 3, "rescans": 3, "exports": 5 },
+      "refundOrChargeback": "revokes export/download access immediately",
+      "claim": "anonymous session resources and Resume Pack ledger move atomically to the verified OAuth user"
+    }
+  },
+  "endpoints": [
+    { "method": "POST", "path": "/uploads", "auth": "session owner", "request": "multipart/form-data: resume", "success": ["id", "status", "checksum"], "errors": ["invalid_file", "idempotency_key_required", "resume_storage_unavailable"] },
+    { "method": "POST", "path": "/uploads/{id}/complete", "auth": "upload owner", "request": { "checksum": "sha256 hex" }, "success": ["id", "documentId", "status"], "errors": ["checksum_mismatch", "parser_not_configured", "deleted"] },
+    { "method": "GET", "path": "/parse-jobs/{id}", "auth": "owner", "success": ["id", "documentId", "status"], "errors": ["not_found", "forbidden"] },
+    { "method": "POST", "path": "/scans", "auth": "document owner", "request": { "documentId": "string", "jobDescription": "optional string" }, "success": ["id", "status", "lineage.scanId", "lineage.documentId"], "errors": ["parse_not_ready", "quota_exhausted", "deleted"] },
+    { "method": "GET", "path": "/scans/{id}", "auth": "owner", "success": ["id", "status", "diagnostic", "evidence", "lineage"], "errors": ["forbidden", "deleted"] },
+    { "method": "POST", "path": "/scans/{id}/tailor", "auth": "active Pack owner", "success": ["id", "scanId", "status", "suggestions", "lineage"], "errors": ["entitlement_revoked", "quota_exhausted", "deleted"] },
+    { "method": "PATCH", "path": "/suggestions/{id}", "auth": "active Pack owner", "request": { "decision": "accept|reject" }, "success": ["id", "decision", "lineage"], "errors": ["already_decided", "forbidden"] },
+    { "method": "POST", "path": "/versions/{id}/rescan", "auth": "active Pack owner", "success": ["id", "status", "lineage"], "errors": ["entitlement_revoked", "quota_exhausted", "deleted"] },
+    { "method": "POST", "path": "/versions/{id}/exports", "auth": "active Pack owner", "request": { "template": "modern|classic|minimal", "format": "pdf|docx" }, "success": ["id", "status", "lineage"], "errors": ["export_renderer_not_configured", "entitlement_revoked", "quota_exhausted", "deleted"] },
+    { "method": "DELETE", "path": "/scans/{id}?confirm=true", "auth": "owner", "success": ["id", "scanId", "status"], "errors": ["confirmation_required", "legal_hold", "export_in_progress", "deleted"] }
+  ],
+  "terminalStates": ["deleted", "revoked", "quota_exhausted", "entitlement_revoked", "expired"],
+  "evidenceStates": ["supported", "missing_wording", "missing_evidence", "ambiguous"]
+}

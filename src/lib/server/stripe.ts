@@ -70,8 +70,14 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     if (order) await auditOrderUpdate(order.id, 'webhook_checkout_expired', 'stripe', safeAudit);
     return { status: 'expired', orderId: order?.id || null };
   }
-  if (event.type === 'charge.refunded') {
-    const charge = event.data.object as Stripe.Charge;
+  if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+    let charge: Stripe.Charge;
+    if (event.type === 'charge.refunded') {
+      charge = event.data.object as Stripe.Charge;
+    } else {
+      const dispute = event.data.object as Stripe.Dispute;
+      charge = typeof dispute.charge === 'string' ? await stripe.charges.retrieve(dispute.charge) : dispute.charge;
+    }
     let sessionId = charge.metadata?.checkout_session_id || null;
     const paymentIntent = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
     if (!sessionId && paymentIntent) {
@@ -83,9 +89,10 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     if (order) {
       await revokeOrderEntitlement(order.id);
       if (order.assessmentId) await revokeReportAccess(order.assessmentId);
-      await auditOrderUpdate(order.id, 'webhook_refunded', 'stripe', safeAudit);
+      const action = event.type === 'charge.refunded' ? 'webhook_refunded' : 'webhook_dispute_opened';
+      await auditOrderUpdate(order.id, action, 'stripe', safeAudit);
     }
-    return { status: 'refunded', orderId: order?.id || null };
+    return { status: event.type === 'charge.refunded' ? 'refunded' : 'disputed', orderId: order?.id || null };
   }
   return { status: 'ignored', orderId: null };
 }

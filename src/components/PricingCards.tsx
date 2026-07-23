@@ -25,11 +25,13 @@ const plans = [
     name: 'Resume Direction Pack',
     price: '$19.99',
     promise: 'Tax included · one-time purchase',
-    desc: 'Everything in the full report, plus resume themes and role direction.',
+    desc: 'Everything in the full report, plus evidence-led resume diagnostics and traceable role tailoring.',
     features: [
       'Everything in Full Career Report',
-      'Resume positioning themes',
-      'Role-specific direction prompts',
+      '5 role / JD slots and 3 tailoring uses total',
+      '3 re-scans and 5 exports total',
+      'Source-provenance review before acceptance',
+      'PDF and DOCX deterministic templates',
     ],
   },
 ] as const;

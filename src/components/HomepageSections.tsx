@@ -251,6 +251,23 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
         </div>
       </section>
 
+      <section className="section resume-home-module" aria-labelledby="resume-home-title">
+        <div className="shell resume-home-grid">
+          <div>
+            <p className="eyebrow">Evidence-led resume direction</p>
+            <h2 id="resume-home-title">Check what your resume can actually support.</h2>
+            <p className="muted section-intro">Run one anonymous private scan, add an optional job description, and review a four-state Evidence Map before considering any rewrite.</p>
+            <div className="resume-actions"><Link className="btn btn-primary" href="/ats-resume-checker">Check your resume</Link><Link className="btn btn-secondary" href="/pricing">See Pack limits</Link></div>
+          </div>
+          <div className="resume-home-evidence" aria-label="Evidence Map preview">
+            <span><i className="evidence-dot supported"/>Supported <strong>Source facts found</strong></span>
+            <span><i className="evidence-dot wording"/>Missing wording <strong>May rephrase existing evidence</strong></span>
+            <span><i className="evidence-dot missing"/>Missing evidence <strong>Never invent a claim</strong></span>
+            <span><i className="evidence-dot ambiguous"/>Ambiguous <strong>Needs your review</strong></span>
+          </div>
+        </div>
+      </section>
+
       {children}
 
       <section className="section final-cta-section" aria-labelledby="final-cta-title">

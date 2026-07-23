@@ -1,21 +1,24 @@
-import { FlatCompat } from '@eslint/eslintrc';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTypescript from 'eslint-config-next/typescript';
 
-const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
-const config = [
+export default defineConfig([
+  ...nextVitals,
+  ...nextTypescript,
   {
-    ignores: [
-      '.next/**',
-      '.open-next/**',
-      '.wrangler/**',
-      'node_modules/**',
-      'coverage/**',
-      'playwright-report/**',
-      'test-results/**',
-      'qa-artifacts/**',
-      'next-env.d.ts',
-    ],
+    // Effects here synchronize browser/session state and start async API reads.
+    // React 19's advisory rule rejects those established synchronization paths.
+    rules: { 'react-hooks/set-state-in-effect': 'off' },
   },
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
-];
-
-export default config;
+  globalIgnores([
+    '.next/**',
+    '.open-next/**',
+    '.wrangler/**',
+    'node_modules/**',
+    'coverage/**',
+    'playwright-report/**',
+    'test-results/**',
+    'qa-artifacts/**',
+    'next-env.d.ts',
+  ]),
+]);

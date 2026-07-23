@@ -17,6 +17,17 @@ describe("HTTPS redirect middleware", () => {
     );
   });
 
+  it("passes local HTTP development requests through", () => {
+    const request = new NextRequest("http://localhost:3107/ats-resume-checker", {
+      headers: { "x-forwarded-proto": "http", host: "localhost:3107" },
+    });
+
+    const response = middleware(request);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
   it("passes HTTPS requests through", () => {
     const request = new NextRequest("https://aicareertest.work/pricing", {
       headers: { "x-forwarded-proto": "https" },

@@ -24,6 +24,10 @@
     {
       "binding": "REPORTS_BUCKET",
       "bucket_name": "ai-career-test-reports"
+    },
+    {
+      "binding": "RESUME_BUCKET",
+      "bucket_name": "ai-career-test-resume-private"
     }
   ]
 }

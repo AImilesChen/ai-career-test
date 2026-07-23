@@ -1,0 +1,478 @@
+import { generateId } from './crypto';
+import { env } from './env';
+import { getSession, type Session } from './session';
+import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
+import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, proposeTailoring, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
+
+const RETENTION_DAYS = 30;
+const EXPORT_TTL_MINUTES = 10;
+type Row = Record<string, unknown>;
+type Statement = { first<T = Row>(): Promise<T | null>; run(): Promise<{ meta?: { changes?: number } }>; all<T = Row>(): Promise<{ results: T[] }> };
+type Db = { prepare(sql: string): { bind(...values: unknown[]): Statement }; batch(statements: unknown[]): Promise<unknown> };
+
+const nowIso = () => new Date().toISOString();
+const futureIso = (days: number) => new Date(Date.now() + days * 86400_000).toISOString();
+const subject = (session: Session) => session.userId ? `user:${session.userId}` : `session:${session.id}`;
+const ownerWhere = (session: Session) => session.userId ? ['owner_user_id = ?', session.userId] : ['owner_session_id = ? AND owner_user_id IS NULL', session.id];
+const safeError = (message: string, status: number, code: string) => Object.assign(new Error(message), { status, code });
+
+async function sha256(value: BufferSource): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', value);
+  return Array.from(new Uint8Array(digest)).map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+function db(): Db { return env().DB as Db; }
+function bucket(): { put(key: string, value: ArrayBuffer | Uint8Array, options?: unknown): Promise<unknown>; get(key: string): Promise<{ body: ReadableStream; arrayBuffer(): Promise<ArrayBuffer> } | null>; delete(key: string): Promise<void> } {
+  const value = env().RESUME_BUCKET;
+  if (!value) throw safeError('Private resume storage is not configured.', 503, 'resume_storage_unavailable');
+  return value;
+}
+function assertMutableRequest(request: Request): void {
+  const origin = request.headers.get('origin');
+  const fetchSite = request.headers.get('sec-fetch-site');
+  let originValue: string;
+  try { originValue = origin ? new URL(origin).origin : ''; } catch { originValue = ''; }
+  const configured = [env().BASE_URL, ...(env().FRONTEND_ORIGIN || '').split(',')].filter(Boolean).map((value) => new URL(String(value)).origin);
+  if (!originValue || (fetchSite && !['same-origin', 'same-site'].includes(fetchSite)) || ![new URL(request.url).origin, ...configured].includes(originValue)) {
+    throw safeError('Cross-site mutable resume requests are forbidden.', 403, 'csrf_rejected');
+  }
+}
+export async function resumeSession(request: Request): Promise<Session> {
+  const value = await getSession(request);
+  if (!value) throw safeError('Session expired.', 401, 'session_expired');
+  return value;
+}
+async function ownerRow(table: string, id: string, session: Session): Promise<Row> {
+  const [where, bind] = ownerWhere(session);
+  const row = await db().prepare(`SELECT * FROM ${table} WHERE id = ? AND ${where}`).bind(id, bind).first<Row>();
+  if (!row) {
+    const exists = await db().prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(id).first();
+    throw safeError(exists ? 'This resource belongs to another account.' : 'Resource not found.', exists ? 403 : 404, exists ? 'forbidden' : 'not_found');
+  }
+  return row;
+}
+async function withIdempotency<T extends Row>(scope: string, key: string | null, body: string, run: (assertLeaseOwner: () => Promise<void>) => Promise<T>): Promise<T> {
+  if (!key || key.length < 8 || key.length > 255) throw safeError('Idempotency-Key header required.', 400, 'idempotency_key_required');
+  const hash = await sha256(new TextEncoder().encode(body));
+  const claimedAt = nowIso();
+  const leaseToken = generateId('lease');
+  const claimed = await db().prepare(
+    'INSERT INTO resume_idempotency_keys (scope, key, request_hash, lease_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, key) DO NOTHING',
+  ).bind(scope, key, hash, leaseToken, claimedAt, claimedAt).run();
+  if (!claimed.meta?.changes) {
+    const existing = await db().prepare('SELECT request_hash, response_json, updated_at, lease_token FROM resume_idempotency_keys WHERE scope = ? AND key = ?').bind(scope, key).first<Row>();
+    if (!existing || existing.request_hash !== hash) throw safeError('Idempotency key was reused for a different request.', 409, 'idempotency_mismatch');
+    if (existing.response_json) return JSON.parse(String(existing.response_json)) as T;
+    const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
+    const recovered = await db().prepare('UPDATE resume_idempotency_keys SET lease_token = ?, updated_at = ? WHERE scope = ? AND key = ? AND response_json IS NULL AND lease_token IS ? AND updated_at < ?')
+      .bind(leaseToken, claimedAt, scope, key, existing.lease_token ?? null, staleBefore).run();
+    if (!recovered.meta?.changes) throw safeError('The original request is still processing.', 409, 'idempotency_in_progress');
+  }
+  const assertLeaseOwner = async (): Promise<void> => {
+    const renewed = await db().prepare('UPDATE resume_idempotency_keys SET updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+      .bind(nowIso(), scope, key, hash, leaseToken).run();
+    if (!renewed.meta?.changes) throw safeError('This request was superseded by a newer retry.', 409, 'idempotency_lease_lost');
+  };
+  try {
+    await assertLeaseOwner();
+    const response = await run(assertLeaseOwner);
+    const finalized = await db().prepare('UPDATE resume_idempotency_keys SET status = 200, response_json = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+      .bind(JSON.stringify(response), nowIso(), scope, key, hash, leaseToken).run();
+    if (!finalized.meta?.changes) throw safeError('This request was superseded before completion.', 409, 'idempotency_lease_lost');
+    return response;
+  } catch (error) {
+    // Only the current owner may release an unfinished claim; superseded workers cannot erase a newer lease.
+    await db().prepare('DELETE FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+      .bind(scope, key, hash, leaseToken).run();
+    throw error;
+  }
+}
+async function usage(session: Session): Promise<void> {
+  await db().prepare("INSERT INTO resume_usage_ledger (subject_key, updated_at) VALUES (?, ?) ON CONFLICT(subject_key) DO NOTHING").bind(subject(session), nowIso()).run();
+}
+async function usageRow(session: Session): Promise<Row> {
+  await usage(session);
+  return (await db().prepare('SELECT * FROM resume_usage_ledger WHERE subject_key = ?').bind(subject(session)).first<Row>()) || {};
+}
+function quotaDto(row: Row): Row {
+  return {
+    anonymousScans: { used: Number(row.anonymous_scans_used || 0), limit: 1 },
+    roleSlots: { used: Number(row.role_slots_used || 0), limit: 5 },
+    tailoring: { used: Number(row.tailoring_used || 0), limit: 3 },
+    rescans: { used: Number(row.rescans_used || 0), limit: 3 },
+    exports: { used: Number(row.exports_used || 0), limit: 5 },
+    entitlementStatus: String(row.entitlement_status || 'none'),
+  };
+}
+async function consume(session: Session, field: 'role_slots_used' | 'tailoring_used' | 'rescans_used' | 'exports_used', limit: number, pack = true): Promise<Row> {
+  await usage(session);
+  const result = await db().prepare(`UPDATE resume_usage_ledger SET ${field} = ${field} + 1, updated_at = ? WHERE subject_key = ? AND ${field} < ?${pack ? " AND entitlement_status = 'active'" : ''}`).bind(nowIso(), subject(session), limit).run();
+  if (!result.meta?.changes) throw safeError(pack ? 'Your Pack is revoked or this allowance is exhausted.' : 'Allowance exhausted.', 403, pack ? 'entitlement_revoked' : 'quota_exhausted');
+  return quotaDto(await usageRow(session));
+}
+
+async function requireActivePack(session: Session): Promise<void> {
+  const ledger = await db().prepare('SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?').bind(subject(session)).first<Row>();
+  if (ledger?.entitlement_status !== 'active') throw safeError('Your Resume Pack is not active.', 403, 'entitlement_revoked');
+}
+
+async function consumeScan(session: Session): Promise<{ paid: boolean; usage: Row }> {
+  await usage(session);
+  const now = nowIso();
+  const key = subject(session);
+  const ledger = await db().prepare('SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?').bind(key).first<Row>();
+  const paid = ledger?.entitlement_status === 'active';
+  const field = paid ? 'role_slots_used' : 'anonymous_scans_used';
+  const limit = paid ? 5 : 1;
+  const result = await db().prepare(`UPDATE resume_usage_ledger SET ${field} = ${field} + 1, updated_at = ? WHERE subject_key = ? AND ${field} < ?${paid ? " AND entitlement_status = 'active'" : ''}`).bind(now, key, limit).run();
+  if (!result.meta?.changes) throw safeError(paid ? 'Your five Pack role slots are exhausted.' : 'The anonymous scan allowance is exhausted.', 403, 'quota_exhausted');
+  return { paid, usage: quotaDto(await usageRow(session)) };
+}
+
+export async function claimAnonymousResumeResources(session: Session, userId: string): Promise<void> {
+  if (session.userId) return;
+  const now = nowIso();
+  // D1 batch is one SQLite transaction: resources, paid Pack ownership and ledger move together or not at all.
+  await (env().DB as { batch(statements: unknown[]): Promise<unknown> }).batch([
+    env().DB.prepare('UPDATE resume_documents SET owner_user_id = ?, updated_at = ? WHERE owner_session_id = ? AND owner_user_id IS NULL').bind(userId, now, session.id),
+    env().DB.prepare('UPDATE analyses SET owner_user_id = ?, updated_at = ? WHERE owner_session_id = ? AND owner_user_id IS NULL').bind(userId, now, session.id),
+    env().DB.prepare("UPDATE orders SET user_id = ?, session_id = NULL, updated_at = ? WHERE plan = 'resume' AND session_id = ? AND user_id IS NULL").bind(userId, now, session.id),
+    env().DB.prepare("INSERT INTO resume_usage_ledger (subject_key, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, entitlement_status, updated_at) SELECT ?, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'none' END, ? FROM resume_usage_ledger WHERE subject_key = ? ON CONFLICT(subject_key) DO UPDATE SET anonymous_scans_used = MIN(1, resume_usage_ledger.anonymous_scans_used + excluded.anonymous_scans_used), role_slots_used = MIN(5, resume_usage_ledger.role_slots_used + excluded.role_slots_used), tailoring_used = MIN(3, resume_usage_ledger.tailoring_used + excluded.tailoring_used), rescans_used = MIN(3, resume_usage_ledger.rescans_used + excluded.rescans_used), exports_used = MIN(5, resume_usage_ledger.exports_used + excluded.exports_used), entitlement_status = CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'revoked' END, updated_at = excluded.updated_at").bind(`user:${userId}`, userId, now, `session:${session.id}`, userId),
+    env().DB.prepare('DELETE FROM resume_usage_ledger WHERE subject_key = ?').bind(`session:${session.id}`),
+    env().DB.prepare('UPDATE sessions SET expires_at = 0 WHERE id = ?').bind(session.id),
+  ]);
+}
+
+export async function createUpload(request: Request): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const rawLength = request.headers.get('content-length');
+  const contentLength = rawLength ? Number(rawLength) : NaN;
+  if (!Number.isFinite(contentLength)) throw safeError('Content-Length is required for resume uploads.', 411, 'content_length_required');
+  if (contentLength > RESUME_MAX_BYTES + 1_048_576) {
+    throw safeError('The file must be 10 MB or smaller.', 413, 'invalid_file');
+  }
+  const [where, bind] = ownerWhere(session);
+  const outstanding = await db().prepare(`SELECT COUNT(*) AS count FROM resume_documents WHERE ${where} AND status IN ('upload_ready','uploading','quarantined','parsing')`).bind(bind).first<Row>();
+  if (Number(outstanding?.count || 0) >= 3) throw safeError('Too many outstanding resume uploads.', 429, 'upload_outstanding_limit');
+  const recent = await db().prepare('SELECT COUNT(*) AS count FROM resume_upload_events WHERE subject_key = ? AND created_at > ?').bind(subject(session), new Date(Date.now() - 3600_000).toISOString()).first<Row>();
+  if (Number(recent?.count || 0) >= 10) throw safeError('Resume upload rate limit exceeded.', 429, 'upload_rate_limited');
+  const form = await request.formData();
+  const file = form.get('resume');
+  if (!(file instanceof File)) throw safeError('resume file is required.', 400, 'invalid_file');
+  const bytes = await file.arrayBuffer();
+  let inspection;
+  try {
+    inspection = inspectResumeUpload(file.name, file.type, new Uint8Array(bytes), bytes.byteLength);
+  } catch (error) {
+    throw safeError(error instanceof Error ? error.message : 'Invalid resume file.', 400, 'invalid_file');
+  }
+  const checksum = await sha256(bytes);
+  return withIdempotency(`${subject(session)}:upload`, request.headers.get('Idempotency-Key'), `${file.name}:${file.type}:${bytes.byteLength}:${checksum}`, async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const id = generateId('resume_doc');
+    const r2Key = `resume/quarantine/${id}`;
+    await bucket().put(r2Key, bytes, { httpMetadata: { contentType: inspection.detectedMime }, customMetadata: { checksum } });
+    try {
+      const now = nowIso();
+      await db().batch([
+        env().DB.prepare(`INSERT INTO resume_documents (id, owner_session_id, owner_user_id, r2_key, original_name, declared_mime, detected_mime, size_bytes, sha256, status, delete_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'quarantined', ?, ?, ?)`)
+          .bind(id, session.id, session.userId, r2Key, file.name, file.type, inspection.detectedMime, bytes.byteLength, checksum, futureIso(RETENTION_DAYS), now, now),
+        env().DB.prepare('INSERT INTO resume_upload_events (id, subject_key, created_at) VALUES (?, ?, ?)').bind(generateId('upload_evt'), subject(session), now),
+      ]);
+      return { id, status: 'quarantined', checksum, maxBytes: RESUME_MAX_BYTES };
+    } catch (error) {
+      await bucket().delete(r2Key);
+      throw error;
+    }
+  });
+}
+
+export async function completeUpload(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const document = await ownerRow('resume_documents', id, session);
+  if (document.status === 'deleted') throw safeError('This document was deleted.', 410, 'deleted');
+  const body = await request.json().catch(() => ({})) as { checksum?: string };
+  if (!body.checksum || body.checksum !== document.sha256) throw safeError('Upload checksum does not match.', 409, 'checksum_mismatch');
+  return withIdempotency(`${subject(session)}:complete:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const jobId = generateId('parse');
+    const now = nowIso();
+    await db().batch([
+      env().DB.prepare("UPDATE resume_documents SET status = 'parsing', safe_error_code = NULL, updated_at = ? WHERE id = ? AND status IN ('quarantined','parse_failed')").bind(now, id),
+      env().DB.prepare("INSERT INTO parse_jobs (id, document_id, status, parser_version, created_at, updated_at) VALUES (?, ?, 'parsing', 'local-v2.2', ?, ?)").bind(jobId, id, now, now),
+    ]);
+    try {
+      const object = await bucket().get(String(document.r2_key));
+      if (!object) throw new Error('source_object_missing');
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      const parsed = document.detected_mime === 'application/pdf'
+        ? await extractPdfText(bytes)
+        : { text: extractDocxText(bytes), pageCount: 1 };
+      const completed = nowIso();
+      await db().batch([
+        env().DB.prepare("UPDATE resume_documents SET status = 'parsed', parser_version = 'local-v2.2', parsed_text = ?, parsed_text_bytes = ?, page_count = ?, safe_error_code = NULL, updated_at = ? WHERE id = ?")
+          .bind(parsed.text, new TextEncoder().encode(parsed.text).byteLength, parsed.pageCount, completed, id),
+        env().DB.prepare("UPDATE parse_jobs SET status = 'ready', safe_error_code = NULL, updated_at = ? WHERE id = ?").bind(completed, jobId),
+      ]);
+      return { id: jobId, documentId: id, status: 'ready', parserVersion: 'local-v2.2', pageCount: parsed.pageCount };
+    } catch (error) {
+      const code = error instanceof Error ? error.message.replace(/[^a-z0-9_]/gi, '_').slice(0, 80) : 'parse_failed';
+      const failed = nowIso();
+      await db().batch([
+        env().DB.prepare("UPDATE resume_documents SET status = 'parse_failed', safe_error_code = ?, updated_at = ? WHERE id = ?").bind(code, failed, id),
+        env().DB.prepare("UPDATE parse_jobs SET status = 'failed', safe_error_code = ?, updated_at = ? WHERE id = ?").bind(code, failed, jobId),
+      ]);
+      throw safeError('The resume could not be parsed locally.', 422, code || 'parse_failed');
+    }
+  });
+}
+
+export async function getParseJob(request: Request, id: string): Promise<Row> {
+  const session = await resumeSession(request);
+  const row = await db().prepare(`SELECT p.* FROM parse_jobs p JOIN resume_documents d ON d.id = p.document_id WHERE p.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!row) throw safeError('Parse job not found.', 404, 'not_found');
+  return { id: row.id, documentId: row.document_id, status: row.status, code: row.safe_error_code || undefined };
+}
+
+export async function createScan(request: Request): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const body = await request.json().catch(() => ({})) as { documentId?: string; jobDescription?: string };
+  if (!body.documentId) throw safeError('documentId is required; upload and complete first.', 400, 'document_id_required');
+  if ((body.jobDescription?.length || 0) > 50_000) throw safeError('Job description is too large.', 413, 'job_description_too_large');
+  const doc = await ownerRow('resume_documents', body.documentId, session);
+  if (doc.status === 'deleted') throw safeError('This document was deleted.', 410, 'deleted');
+  if (doc.status !== 'parsed' || !doc.parsed_text) throw safeError('Document parsing did not complete safely.', 409, 'parse_not_ready');
+  return withIdempotency(`${subject(session)}:scan`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const allocation = await consumeScan(session);
+    const quotaField = allocation.paid ? 'role_slots_used' : 'anonymous_scans_used';
+    try {
+      const id = generateId('scan');
+      const now = nowIso();
+      const jd = body.jobDescription?.trim() || '';
+      const mapped = jd ? mapEvidence(String(doc.parsed_text), jd) : { requirements: [], evidence: [] };
+      const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), requirements: mapped.requirements };
+      await db().batch([
+        env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'v2.2-deterministic', ?, ?, ?, ?, ?)`)
+          .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, allocation.paid ? 1 : 0, futureIso(RETENTION_DAYS), now, now),
+        ...(jd ? [env().DB.prepare('INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .bind(generateId('jd'), id, jd, await sha256(new TextEncoder().encode(jd)), JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now)] : []),
+        ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now)),
+      ]);
+      return { id, status: jd ? 'jd_mapped_result' : 'no_jd_result', diagnostic, evidence: mapped.evidence.map((item) => ({ requirementId: item.requirementId, resumeSpanIds: item.spanIds, state: item.state, rationale: item.rationale })), usage: allocation.usage, lineage: { scanId: id, documentId: body.documentId } };
+    } catch (error) {
+      await db().prepare(`UPDATE resume_usage_ledger SET ${quotaField} = MAX(0, ${quotaField} - 1), updated_at = ? WHERE subject_key = ?`).bind(nowIso(), subject(session)).run();
+      throw error;
+    }
+  });
+}
+
+export async function getScan(request: Request, id: string): Promise<Row> {
+  const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
+  if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  if (Number(scan.requires_pack) === 1) await requireActivePack(session);
+  const evidence = await db().prepare('SELECT id, jd_requirement_id, resume_span_ids, state, rationale FROM evidence_mappings WHERE analysis_id = ?').bind(id).all<Row>();
+  return { id, status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
+}
+
+export async function deleteScan(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  if (new URL(request.url).searchParams.get('confirm') !== 'true') throw safeError('confirm=true is required.', 400, 'confirmation_required');
+  return withIdempotency(`${subject(session)}:delete:${id}`, request.headers.get('Idempotency-Key'), 'confirm=true', async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const scan = await ownerRow('analyses', id, session);
+    if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+    const exporting = await db().prepare("SELECT id FROM exports WHERE analysis_id = ? AND status = 'queued'").bind(id).first();
+    if (exporting) throw safeError('An export is in progress.', 409, 'export_in_progress');
+    const hold = await db().prepare("SELECT id FROM resume_audit_logs WHERE ((resource_type = 'analysis' AND resource_id = ?) OR (resource_type = 'document' AND resource_id = ?)) AND action = 'legal_hold'").bind(id, scan.document_id).first();
+    if (hold) throw safeError('Deletion is blocked by legal hold.', 409, 'legal_hold');
+    const document = await ownerRow('resume_documents', String(scan.document_id), session);
+    const exportRows = await db().prepare('SELECT r2_key FROM exports WHERE analysis_id = ?').bind(id).all<Row>();
+    const sibling = await db().prepare("SELECT id FROM analyses WHERE document_id = ? AND id <> ? AND status <> 'deleted' LIMIT 1").bind(scan.document_id, id).first();
+    const keys = [...exportRows.results.map((row) => String(row.r2_key)), ...(!sibling && document.r2_key ? [String(document.r2_key)] : [])];
+    const job = generateId('delete');
+    const now = nowIso();
+    await db().batch([
+      ...keys.map((key) => env().DB.prepare("INSERT INTO resume_object_deletions (r2_key, resource_type, resource_id, status, created_at) VALUES (?, 'analysis', ?, 'queued', ?) ON CONFLICT(r2_key) DO NOTHING").bind(key, id, now)),
+      env().DB.prepare("UPDATE exports SET status = 'revoked', revoked_at = ? WHERE analysis_id = ?").bind(now, id),
+      env().DB.prepare("UPDATE versions SET status = 'deleted', content_text = '' WHERE analysis_id = ?").bind(id),
+      env().DB.prepare("UPDATE analyses SET owner_session_id = NULL, owner_user_id = NULL, anonymous_scan_key_hash = NULL, status = 'deleted', diagnostic_json = '{}', source_checksum = '', updated_at = ? WHERE id = ?").bind(now, id),
+      env().DB.prepare('DELETE FROM job_descriptions WHERE scan_id = ?').bind(id),
+      env().DB.prepare('DELETE FROM evidence_mappings WHERE analysis_id = ?').bind(id),
+      env().DB.prepare('DELETE FROM suggestions WHERE analysis_id = ?').bind(id),
+      env().DB.prepare('DELETE FROM exports WHERE analysis_id = ?').bind(id),
+      env().DB.prepare('DELETE FROM versions WHERE analysis_id = ?').bind(id),
+      ...(!sibling ? [
+        env().DB.prepare('DELETE FROM parse_jobs WHERE document_id = ?').bind(scan.document_id),
+        env().DB.prepare("UPDATE resume_documents SET owner_session_id = NULL, owner_user_id = NULL, anonymous_scan_key_hash = NULL, r2_key = ?, original_name = '[deleted]', declared_mime = 'application/octet-stream', detected_mime = NULL, size_bytes = 1, sha256 = '', parsed_text = NULL, parsed_text_bytes = NULL, status = 'deleted', safe_error_code = NULL, updated_at = ? WHERE id = ?").bind(`deleted/${scan.document_id}`, now, scan.document_id),
+      ] : []),
+      env().DB.prepare("INSERT INTO deletion_jobs (id, analysis_id, status, requested_by, created_at) VALUES (?, ?, 'queued', ?, ?)").bind(job, id, session.userId ? 'authenticated' : 'anonymous', now),
+    ]);
+    let complete = true;
+    for (const key of keys) {
+      try {
+        await bucket().delete(key);
+        await db().prepare("UPDATE resume_object_deletions SET status = 'completed', attempts = attempts + 1, completed_at = ? WHERE r2_key = ?").bind(nowIso(), key).run();
+      } catch {
+        complete = false;
+        await db().prepare('UPDATE resume_object_deletions SET attempts = attempts + 1 WHERE r2_key = ?').bind(key).run();
+      }
+    }
+    if (complete) await db().prepare("UPDATE deletion_jobs SET status = 'completed', completed_at = ? WHERE id = ?").bind(nowIso(), job).run();
+    return { id: job, scanId: id, status: complete ? 'completed' : 'queued' };
+  });
+}
+
+function suggestionDto(row: Row): Row {
+  return { id: row.id, sourceSpanIds: JSON.parse(String(row.source_span_ids || '[]')), requirementIds: JSON.parse(String(row.jd_requirement_ids || '[]')), sourceText: row.source_text, proposedText: row.proposed_text, rationale: row.rationale, decision: row.decision };
+}
+export async function getTailoring(request: Request, id: string): Promise<Row> {
+  const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
+  if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  const suggestions = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
+  const version = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at DESC LIMIT 1').bind(id).first<Row>();
+  return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: suggestions.results.map(suggestionDto), versionId: version?.id || null, usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: version?.id || null } };
+}
+
+export async function tailor(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const scan = await ownerRow('analyses', id, session);
+  if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  return withIdempotency(`${subject(session)}:tailor:${id}`, request.headers.get('Idempotency-Key'), '{}', async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const existing = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
+    const existingVersion = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at LIMIT 1').bind(id).first<Row>();
+    if (existing.results.length || existingVersion) return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: existing.results.map(suggestionDto), versionId: existingVersion?.id || null, usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: existingVersion?.id || null } };
+    const source = await db().prepare('SELECT d.parsed_text FROM resume_documents d WHERE d.id = ?').bind(scan.document_id).first<Row>();
+    const jd = await db().prepare('SELECT encrypted_text FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
+    if (!source?.parsed_text || !jd?.encrypted_text) throw safeError('A parsed resume and job description are required.', 409, 'tailoring_source_missing');
+    const proposals = proposeTailoring(String(source.parsed_text), String(jd.encrypted_text));
+    const quota = await consume(session, 'tailoring_used', 3);
+    try {
+      const now = nowIso();
+      const versionId = generateId('ver');
+      const contentHash = await sha256(new TextEncoder().encode(String(source.parsed_text)));
+      const rows = proposals.map((proposal) => ({ ...proposal, id: generateId('sug') }));
+      await db().batch([
+        ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'grounded-v2.2', ?)")
+          .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, now)),
+        env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'version_ready', ?, ?)")
+          .bind(versionId, id, contentHash, source.parsed_text, now, now),
+      ]);
+      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, usage: quota, lineage: { scanId: id, versionId } };
+    } catch (error) {
+      await db().prepare('UPDATE resume_usage_ledger SET tailoring_used = MAX(0, tailoring_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
+      throw error;
+    }
+  });
+}
+
+export async function decideSuggestion(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const body = await request.json().catch(() => ({})) as { decision?: string };
+  if (!['accept', 'reject'].includes(body.decision || '')) throw safeError('decision must be accept or reject.', 400, 'invalid_decision');
+  await requireActivePack(session);
+  return withIdempotency(`${subject(session)}:suggestion:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const row = await db().prepare(`SELECT s.*, a.document_id, a.owner_session_id, a.owner_user_id FROM suggestions s JOIN analyses a ON a.id = s.analysis_id WHERE s.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+    if (!row) throw safeError('Suggestion not found.', 404, 'not_found');
+    if (row.decision !== 'proposed') throw safeError('Suggestion was already decided.', 409, 'already_decided');
+    const decision = body.decision === 'accept' ? 'accepted' : 'rejected';
+    const decidedAt = nowIso();
+    const result = await db().prepare("UPDATE suggestions SET decision = ?, decided_at = ? WHERE id = ? AND decision = 'proposed'").bind(decision, decidedAt, id).run();
+    if (!result.meta?.changes) throw safeError('Suggestion was already decided.', 409, 'already_decided');
+    try {
+      const all = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision FROM suggestions WHERE analysis_id = ? ORDER BY created_at').bind(row.analysis_id).all<Row>();
+      const source = await db().prepare('SELECT parsed_text FROM resume_documents WHERE id = ?').bind(row.document_id).first<Row>();
+      if (!source?.parsed_text) throw new Error('version_source_missing');
+      const content = renderAcceptedVersion(String(source.parsed_text), all.results.map((item) => ({ ...suggestionDto(item), decision: String(item.decision) })) as unknown as Array<PipelineSuggestion & { decision: string }>);
+      const versionId = generateId('ver');
+      const parent = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at DESC LIMIT 1').bind(row.analysis_id).first<Row>();
+      const acceptedCount = all.results.filter((item) => item.decision === 'accepted').length;
+      await db().prepare("INSERT INTO versions (id, analysis_id, parent_version_id, content_hash, content_text, accepted_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'version_ready', ?, ?)")
+        .bind(versionId, row.analysis_id, parent?.id || null, await sha256(new TextEncoder().encode(content)), content, acceptedCount, decidedAt, decidedAt).run();
+      return { id, decision, versionId, acceptedCount, lineage: { scanId: row.analysis_id, versionId } };
+    } catch (error) {
+      await db().prepare("UPDATE suggestions SET decision = 'proposed', decided_at = NULL WHERE id = ? AND decision = ? AND decided_at = ?").bind(id, decision, decidedAt).run();
+      throw error;
+    }
+  });
+}
+
+export async function getVersion(request: Request, id: string): Promise<Row> {
+  const session = await resumeSession(request); const row = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status, d.parsed_text AS source_text FROM versions v JOIN analyses a ON a.id = v.analysis_id JOIN resume_documents d ON d.id = a.document_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!row) throw safeError('Version not found.', 404, 'not_found'); if (row.scan_status === 'deleted' || row.status === 'deleted') throw safeError('This version was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  return { id, scanId: row.analysis_id, status: row.status, sourceText: String(row.source_text), acceptedText: String(row.content_text), acceptedCount: Number(row.accepted_count), contentHash: row.content_hash, usage: quotaDto(await usageRow(session)), lineage: { scanId: row.analysis_id, versionId: id } };
+}
+
+export async function rescanVersion(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const row = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status FROM versions v JOIN analyses a ON a.id = v.analysis_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!row) throw safeError('Version not found.', 404, 'not_found');
+  if (row.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  return withIdempotency(`${subject(session)}:rescan:${id}`, request.headers.get('Idempotency-Key'), '{}', async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const quota = await consume(session, 'rescans_used', 3);
+    try {
+      const diagnostic = buildDiagnostic(String(row.content_text));
+      await db().prepare("UPDATE versions SET status = 'rescanned', updated_at = ? WHERE id = ?").bind(nowIso(), id).run();
+      return { id, scanId: row.analysis_id, status: 'rescanned', diagnostic, usage: quota, lineage: { scanId: row.analysis_id, versionId: id } };
+    } catch (error) {
+      await db().prepare('UPDATE resume_usage_ledger SET rescans_used = MAX(0, rescans_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
+      throw error;
+    }
+  });
+}
+
+export async function createExport(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const body = await request.json().catch(() => ({})) as { template?: string; format?: string };
+  if (!['modern','classic','minimal'].includes(body.template || '') || !['pdf','docx'].includes(body.format || '')) throw safeError('Invalid export template or format.', 400, 'invalid_export');
+  const version = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status FROM versions v JOIN analyses a ON a.id = v.analysis_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!version) throw safeError('Version not found.', 404, 'not_found');
+  if (version.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const template = body.template as 'modern'|'classic'|'minimal';
+    const format = body.format as 'pdf'|'docx';
+    const bytes = format === 'pdf' ? await buildPdf(String(version.content_text), template) : buildDocx(String(version.content_text), template);
+    const quota = await consume(session, 'exports_used', 5);
+    const exportId = generateId('exp');
+    const r2Key = `resume/exports/${exportId}.${format}`;
+    try {
+      await bucket().put(r2Key, bytes, { httpMetadata: { contentType: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, customMetadata: { contentHash: String(version.content_hash) } });
+      const now = nowIso();
+      const expiresAt = new Date(Date.now() + EXPORT_TTL_MINUTES * 60_000).toISOString();
+      await db().batch([
+        env().DB.prepare("INSERT INTO exports (id, version_id, analysis_id, r2_key, template, format, content_hash, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?)")
+          .bind(exportId, id, version.analysis_id, r2Key, template, format, version.content_hash, expiresAt, now),
+        env().DB.prepare("UPDATE versions SET status = 'exported', updated_at = ? WHERE id = ?").bind(now, id),
+      ]);
+      return { id: exportId, versionId: id, scanId: version.analysis_id, status: 'ready', format, template, expiresAt, downloadUrl: `/v1/resume/exports/${exportId}/download`, usage: quota, lineage: { scanId: version.analysis_id, versionId: id, exportId } };
+    } catch (error) {
+      await bucket().delete(r2Key).catch(() => undefined);
+      await db().prepare('UPDATE resume_usage_ledger SET exports_used = MAX(0, exports_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
+      throw error;
+    }
+  });
+}
+
+export async function downloadExport(request: Request, id: string): Promise<Response> {
+  const session = await resumeSession(request); const row = await db().prepare(`SELECT e.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status FROM exports e JOIN analyses a ON a.id = e.analysis_id WHERE e.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!row) throw safeError('Export not found.', 404, 'not_found'); if (row.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted'); if (row.status !== 'ready' || row.revoked_at || Date.parse(String(row.expires_at)) <= Date.now()) throw safeError('Export is expired or revoked.', 403, 'export_unavailable');
+  const ledger = await db().prepare("SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?").bind(subject(session)).first<Row>(); if (ledger?.entitlement_status !== 'active') throw safeError('Pack entitlement is revoked.', 403, 'entitlement_revoked');
+  const object = await bucket().get(String(row.r2_key)); if (!object) throw safeError('Export is unavailable.', 404, 'not_found'); return new Response(object.body, { headers: { 'Content-Type': row.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="resume.${row.format}"`, 'Cache-Control': 'no-store' } });
+}

@@ -4,6 +4,18 @@ import { generateId } from './crypto';
 export type OrderStatus = 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
 export type Entitlement = 'pending' | 'active' | 'revoked';
 export type Plan = 'report' | 'resume';
+export type SettlementEvent = 'checkout_complete' | 'checkout_expired' | 'checkout_open' | 'refunded' | 'dispute_opened';
+
+/** Stripe delivery is unordered. Refund/dispute revocation is terminal for one order. */
+export function settleOrderState(status: OrderStatus, entitlement: Entitlement, event: SettlementEvent): Pick<Order, 'status' | 'entitlement'> {
+  if (status === 'refunded') return { status, entitlement: 'revoked' };
+  if (event === 'refunded' || event === 'dispute_opened') return { status: 'refunded', entitlement: 'revoked' };
+  if (entitlement === 'revoked' && event === 'checkout_complete') return { status, entitlement };
+  if (event === 'checkout_complete') return { status: 'paid', entitlement: 'active' };
+  if (event === 'checkout_expired') return { status: 'failed', entitlement: 'revoked' };
+  if (event === 'checkout_open') return { status: 'checkout_pending', entitlement };
+  return { status, entitlement };
+}
 
 export const PLAN_AMOUNTS: Readonly<Record<Plan, number>> = {
   report: 999,
@@ -84,32 +96,48 @@ export async function getOrderById(id: string): Promise<Order | null> {
   return mapOrder(row);
 }
 
+function resumeSubject(order: Pick<Order, 'sessionId' | 'userId'>): string {
+  return order.userId ? `user:${order.userId}` : `session:${order.sessionId}`;
+}
+
+async function syncResumeEntitlement(order: Order): Promise<void> {
+  if (order.plan !== 'resume') return;
+  const subjectKey = resumeSubject(order);
+  const active = order.userId
+    ? await env().DB.prepare("SELECT id FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active' LIMIT 1").bind(order.userId).first()
+    : await env().DB.prepare("SELECT id FROM orders WHERE plan = 'resume' AND session_id = ? AND user_id IS NULL AND entitlement = 'active' LIMIT 1").bind(order.sessionId).first();
+  const status = active ? 'active' : 'revoked';
+  await env().DB.prepare(
+    "INSERT INTO resume_usage_ledger (subject_key, entitlement_status, updated_at) VALUES (?, ?, ?) ON CONFLICT(subject_key) DO UPDATE SET entitlement_status = excluded.entitlement_status, updated_at = excluded.updated_at",
+  ).bind(subjectKey, status, new Date().toISOString()).run();
+}
+
 export async function updateOrderFromStripeWebhook(checkoutSessionId: string, stripeStatus: string): Promise<Order | null> {
   const order = await getOrderByCheckoutSessionId(checkoutSessionId);
   if (!order) return null;
-  let status: OrderStatus = order.status;
-  let entitlement: Entitlement = order.entitlement;
-  if (stripeStatus === 'complete') {
-    status = 'paid';
-    entitlement = 'active';
-  } else if (stripeStatus === 'expired') {
-    status = 'failed';
-    entitlement = 'revoked';
-  } else if (stripeStatus === 'open') {
-    status = 'checkout_pending';
-  }
+  const event: SettlementEvent = stripeStatus === 'complete'
+    ? 'checkout_complete'
+    : stripeStatus === 'expired'
+      ? 'checkout_expired'
+      : 'checkout_open';
+  const { status, entitlement } = settleOrderState(order.status, order.entitlement, event);
   const now = new Date().toISOString();
   await env().DB.prepare('UPDATE orders SET status = ?, entitlement = ?, updated_at = ? WHERE id = ?')
     .bind(status, entitlement, now, order.id)
     .run();
-  return { ...order, status, entitlement, updatedAt: now };
+  const updated = { ...order, status, entitlement, updatedAt: now };
+  await syncResumeEntitlement(updated);
+  return updated;
 }
 
 export async function revokeOrderEntitlement(orderId: string): Promise<void> {
+  const order = await getOrderById(orderId);
+  if (!order) return;
   const now = new Date().toISOString();
   await env().DB.prepare("UPDATE orders SET entitlement = 'revoked', status = 'refunded', updated_at = ? WHERE id = ?")
     .bind(now, orderId)
     .run();
+  await syncResumeEntitlement({ ...order, entitlement: 'revoked', status: 'refunded', updatedAt: now });
 }
 
 export async function createCheckoutSession(plan: Plan, assessmentId: string): Promise<{ url: string; sessionId: string }> {
@@ -178,10 +206,18 @@ function mapOrder(row: unknown): Order {
 }
 
 export async function fulfillOrder(orderId: string): Promise<void> {
+  const order = await getOrderById(orderId);
+  if (!order) return;
+  const settled = settleOrderState(order.status, order.entitlement, 'checkout_complete');
+  if (settled.entitlement !== 'active') {
+    await syncResumeEntitlement({ ...order, ...settled });
+    return;
+  }
   const now = new Date().toISOString();
-  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', updated_at = ? WHERE id = ?")
+  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', updated_at = ? WHERE id = ? AND status <> 'refunded'")
     .bind(now, orderId)
     .run();
+  await syncResumeEntitlement({ ...order, status: 'fulfilled', entitlement: 'active', updatedAt: now });
 }
 
 export async function orderAllowsAccess(orderId: string, sessionId: string): Promise<boolean> {

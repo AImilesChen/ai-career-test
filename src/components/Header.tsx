@@ -15,19 +15,40 @@ const navigation = [
 export function Header() {
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
   const pathname = usePathname();
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    const content = document.querySelector<HTMLElement>('#route-content');
+    const footer = document.querySelector<HTMLElement>('#route-footer');
+    document.body.style.overflow = 'hidden';
+    content?.setAttribute('inert', '');
+    footer?.setAttribute('inert', '');
+    const targets = () => Array.from(drawer.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])') ?? []);
+    window.requestAnimationFrame(() => targets()[0]?.focus());
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
         window.requestAnimationFrame(() => menuButton.current?.focus());
       }
+      if (event.key === 'Tab') {
+        const focusable = targets();
+        if (!focusable.length) return;
+        const first = focusable[0]; const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
     };
     window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      document.body.style.overflow = previousOverflow;
+      content?.removeAttribute('inert');
+      footer?.removeAttribute('inert');
+    };
   }, [open]);
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1221px)');
@@ -78,7 +99,9 @@ export function Header() {
         </button>
       </div>
       {open && (
-        <nav id="mobile-nav" aria-label="Mobile navigation" className="mobile-nav">
+        <>
+        <button className="mobile-nav-overlay" type="button" aria-label="Close navigation menu" onClick={() => { setOpen(false); menuButton.current?.focus(); }} />
+        <nav ref={drawer} id="mobile-nav" aria-label="Mobile navigation" aria-modal="true" role="dialog" className="mobile-nav">
           <div className="shell mobile-nav-inner">
             {navLinks(true)}
             <Link className="mobile-nav-link" href="/workspace" onClick={() => setOpen(false)}>Workspace</Link>
@@ -86,6 +109,7 @@ export function Header() {
             <Link className="btn btn-primary" href="/test" onClick={() => setOpen(false)}>Start Free Test</Link>
           </div>
         </nav>
+        </>
       )}
     </header>
   );

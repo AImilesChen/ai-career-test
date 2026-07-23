@@ -96,6 +96,8 @@ export function TestFlow() {
 
   return (
     <main id="main" className="test-main">
+      <div className="assessment-layout">
+      <div className="test-question-column">
       <div className="shell test-shell">
         <div className="progress-copy"><span>Question {index + 1} of {questions.length}</span><span>{Math.round(((index + 1) / questions.length) * 100)}%</span></div>
         <div className="progress" aria-label={`Test progress: question ${index + 1} of ${questions.length}`}><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
@@ -124,6 +126,18 @@ export function TestFlow() {
           </div>
         </section>
         <p className="privacy-note">Answers and results are not stored in browser storage. Final submission uses the secure API only.</p>
+      </div>
+      </div>
+      <aside className="assessment-rail" aria-label="Assessment progress">
+        <div><p className="eyebrow">Assessment progress</p><h2>{Math.round(((index + 1) / questions.length) * 100)}% complete</h2><p>Analyzing responses securely.</p></div>
+        <ol>
+          {['Core strengths', 'Work style', 'Values & motivation', 'AI-era skills'].map((label, sectionIndex) => {
+            const start = sectionIndex * 10; const complete = index >= start + 10; const current = index >= start && index < start + 10;
+            return <li className={current ? 'current' : complete ? 'complete' : ''} aria-current={current ? 'step' : undefined} key={label}><span>{complete ? '✓' : String(sectionIndex + 1).padStart(2, '0')}</span><div><strong>{label}</strong><small>{complete ? 'Complete' : current ? `Question ${index - start + 1} of 10` : 'Not started'}</small></div></li>;
+          })}
+        </ol>
+        <p className="assessment-private">Your answers stay in the secure assessment service and are never stored in browser storage.</p>
+      </aside>
       </div>
     </main>
   );

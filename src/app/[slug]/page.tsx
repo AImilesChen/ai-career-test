@@ -74,34 +74,31 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
   if (seo) return <main id="main"><section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section><section className="section"><div className="shell grid3">{['Interests and work environments', 'Personality and work style', 'Values, skills, and practical next steps'].map((item) => <article className="panel result-card" key={item}><h2>{item}</h2><p className="muted">Build a structured view of your signals, then use it as a starting point for real-world exploration.</p></article>)}</div></section><FAQ /><FAQSchema /></main>;
   const page = legal[slug];
   if (page) return (
-    <main id="main" className="legal-page">
-      <header className="legal-hero">
-        <div className="shell legal-hero-inner">
-          <p className="eyebrow">Policies and transparency</p>
-          <h1>{page.title}</h1>
-          <p>{page.desc} AI Career Test is operated by an individual operator.</p>
-          <span className="legal-review-status">Draft for independent legal review · Effective date pending approval</span>
-        </div>
-      </header>
-      <div className="shell legal-layout">
-        <aside className="legal-toc" aria-label={`${page.title} sections`}>
-          <strong>On this page</strong>
-          <nav>
-            {page.sections.map(([heading], index) => <a key={heading} href={`#policy-${index + 1}`}>{heading}</a>)}
-            <a href="#policy-contact">Contact</a>
-          </nav>
-        </aside>
-        <article className="legal-article">
-          {page.sections.map(([heading, text], index) => (
-            <section id={`policy-${index + 1}`} key={heading}>
-              <span className="legal-section-number">{String(index + 1).padStart(2, '0')}</span>
-              <div><h2>{heading}</h2><p>{text}</p></div>
+    <main id="main" className="legal-v5-page">
+      <div className="shell legal-v5-shell">
+        <nav className="legal-v5-breadcrumb" aria-label="Breadcrumb">
+          <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">{page.title}</span>
+        </nav>
+        <article className="legal-v5-article">
+          <header className="legal-v5-header">
+            <p className="eyebrow">Policies and transparency</p>
+            <h1>{page.title}</h1>
+            <p>{page.desc} AI Career Test is operated by an individual operator.</p>
+            <span>Draft for independent legal review · Effective date pending approval</span>
+          </header>
+          <p className="legal-v5-intro">This page describes the current service scope. Product behavior and provider availability may change only with corresponding policy and implementation updates.</p>
+          <div className="legal-v5-sections">
+            {page.sections.map(([heading, text], index) => (
+              <section id={`policy-${index + 1}`} key={heading}>
+                <h2><span>{String(index + 1).padStart(2, '0')}</span>{heading}</h2>
+                <p>{text}</p>
+              </section>
+            ))}
+            <section id="policy-contact" className="legal-v5-contact">
+              <h2><span>{String(page.sections.length + 1).padStart(2, '0')}</span>Contact</h2>
+              <p>Email <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>.</p>
             </section>
-          ))}
-          <section id="policy-contact">
-            <span className="legal-section-number">{String(page.sections.length + 1).padStart(2, '0')}</span>
-            <div><h2>Contact</h2><p>Email <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>.</p></div>
-          </section>
+          </div>
         </article>
       </div>
     </main>

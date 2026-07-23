@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import { Header } from '@/components/Header';
-import { Footer } from '@/components/Footer';
+import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
 import { ConsentBanner } from '@/components/ConsentBanner';
 import { siteUrl } from '@/lib/content';
@@ -48,9 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <a className="skip" href="#main">Skip to content</a>
-        <Header />
-        {children}
-        <Footer />
+        <RouteChrome>{children}</RouteChrome>
         <ConsentAnalytics />
         <ConsentBanner />
         <script type="application/ld+json">{JSON.stringify([websiteSchema, organizationSchema])}</script>

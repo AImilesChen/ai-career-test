@@ -1,0 +1,968 @@
+{
+  "base_url": "http://127.0.0.1:3000",
+  "captures": [
+    {
+      "key": "home",
+      "route": "/",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Find a career direction that actually fits you",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "AI Career Test \u2014 Discover Your Next Career Path"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823079720
+        }
+      ],
+      "screenshot": "evidence/run289/home__desktop-1440.png"
+    },
+    {
+      "key": "test",
+      "route": "/test",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "I enjoy building or repairing tangible things.",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "assessment",
+        "title": "Career Test Questions | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [],
+      "screenshot": "evidence/run289/test__desktop-1440.png"
+    },
+    {
+      "key": "pricing",
+      "route": "/pricing",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Clear options. Start with the free test.",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Career Report Pricing \u2014 One-Time Options | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823082892
+        }
+      ],
+      "screenshot": "evidence/run289/pricing__desktop-1440.png"
+    },
+    {
+      "key": "workspace",
+      "route": "/workspace",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "My Reports",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "workspace",
+        "title": "Private Career Workspace | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823084023
+        },
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/google/start?return_to=%2Fworkspace&_rsc=Xsk9VVY3wQvHYMzX - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823084023
+        },
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/google/start?_rsc=Xsk9VVY3wQvHYMzX - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823084023
+        }
+      ],
+      "screenshot": "evidence/run289/workspace__desktop-1440.png"
+    },
+    {
+      "key": "privacy",
+      "route": "/privacy",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Privacy Policy",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Privacy Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823085140
+        }
+      ],
+      "screenshot": "evidence/run289/privacy__desktop-1440.png"
+    },
+    {
+      "key": "terms",
+      "route": "/terms",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Terms of Service",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Terms of Service | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823086281
+        }
+      ],
+      "screenshot": "evidence/run289/terms__desktop-1440.png"
+    },
+    {
+      "key": "cookie-policy",
+      "route": "/cookie-policy",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Cookie Policy",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Cookie Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823087410
+        }
+      ],
+      "screenshot": "evidence/run289/cookie-policy__desktop-1440.png"
+    },
+    {
+      "key": "refund-policy",
+      "route": "/refund-policy",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Refund Policy",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Refund Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823088543
+        }
+      ],
+      "screenshot": "evidence/run289/refund-policy__desktop-1440.png"
+    },
+    {
+      "key": "disclaimer",
+      "route": "/disclaimer",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Disclaimer",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Disclaimer | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823089679
+        }
+      ],
+      "screenshot": "evidence/run289/disclaimer__desktop-1440.png"
+    },
+    {
+      "key": "ai-policy",
+      "route": "/ai-policy",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "AI Policy",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "AI Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823090804
+        }
+      ],
+      "screenshot": "evidence/run289/ai-policy__desktop-1440.png"
+    },
+    {
+      "key": "ats-checker",
+      "route": "/ats-resume-checker",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Review your resume with clear evidence",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "ATS Resume Checker \u2014 Evidence-Based Resume Review | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823091891
+        }
+      ],
+      "screenshot": "evidence/run289/ats-checker__desktop-1440.png"
+    },
+    {
+      "key": "scan-evidence",
+      "route": "/ats-resume-checker/scan/run289-scan",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "We could not load this private scan",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "workspace",
+        "title": "Private Resume Scan | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/scans/run289-scan - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823092996
+        }
+      ],
+      "screenshot": "evidence/run289/scan-evidence__desktop-1440.png"
+    },
+    {
+      "key": "tailoring",
+      "route": "/ats-resume-checker/scan/run289-scan/tailor",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Traceable tailoring could not be loaded",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "workspace",
+        "title": "Traceable Resume Tailoring | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/scans/run289-scan/tailor - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823094117
+        }
+      ],
+      "screenshot": "evidence/run289/tailoring__desktop-1440.png"
+    },
+    {
+      "key": "version-export",
+      "route": "/ats-resume-checker/scan/run289-scan/versions/run289-version",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "This resume version is not available",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "workspace",
+        "title": "Resume Version & Export | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/versions/run289-version - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823095250
+        }
+      ],
+      "screenshot": "evidence/run289/version-export__desktop-1440.png"
+    },
+    {
+      "key": "result-state",
+      "route": "/results/run289-result",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Your result is unavailable",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "workspace",
+        "title": "Your Career Test Results | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/assessments/run289-result - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823096378
+        }
+      ],
+      "screenshot": "evidence/run289/result-state__desktop-1440.png"
+    },
+    {
+      "key": "sample-report",
+      "route": "/report/sample",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Creative Systems Explorer",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Sample Career Report | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823097478
+        }
+      ],
+      "screenshot": "evidence/run289/sample-report__desktop-1440.png"
+    },
+    {
+      "key": "checkout-state",
+      "route": "/checkout?plan=report",
+      "viewport": "desktop-1440",
+      "requested_size": [
+        1440,
+        1000
+      ],
+      "metrics": {
+        "clientWidth": 1440,
+        "h1": "Review your report option",
+        "innerHeight": 861,
+        "innerWidth": 1440,
+        "scrollWidth": 1440,
+        "shell": "public",
+        "title": "Review Your Report Option | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823098621
+        }
+      ],
+      "screenshot": "evidence/run289/checkout-state__desktop-1440.png"
+    },
+    {
+      "key": "home",
+      "route": "/",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Find a career direction that actually fits you",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "AI Career Test \u2014 Discover Your Next Career Path"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823100384
+        }
+      ],
+      "screenshot": "evidence/run289/home__mobile-390.png"
+    },
+    {
+      "key": "test",
+      "route": "/test",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "I enjoy building or repairing tangible things.",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "assessment",
+        "title": "Career Test Questions | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [],
+      "screenshot": "evidence/run289/test__mobile-390.png"
+    },
+    {
+      "key": "pricing",
+      "route": "/pricing",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Clear options. Start with the free test.",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Career Report Pricing \u2014 One-Time Options | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823102950
+        }
+      ],
+      "screenshot": "evidence/run289/pricing__mobile-390.png"
+    },
+    {
+      "key": "workspace",
+      "route": "/workspace",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "My Reports",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "workspace",
+        "title": "Private Career Workspace | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823104051
+        },
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/google/start?return_to=%2Fworkspace&_rsc=Xsk9VVY3wQvHYMzX - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823104051
+        },
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/google/start?_rsc=Xsk9VVY3wQvHYMzX - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823104051
+        }
+      ],
+      "screenshot": "evidence/run289/workspace__mobile-390.png"
+    },
+    {
+      "key": "privacy",
+      "route": "/privacy",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Privacy Policy",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Privacy Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823105162
+        }
+      ],
+      "screenshot": "evidence/run289/privacy__mobile-390.png"
+    },
+    {
+      "key": "terms",
+      "route": "/terms",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Terms of Service",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Terms of Service | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823106216
+        }
+      ],
+      "screenshot": "evidence/run289/terms__mobile-390.png"
+    },
+    {
+      "key": "cookie-policy",
+      "route": "/cookie-policy",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Cookie Policy",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Cookie Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823107332
+        }
+      ],
+      "screenshot": "evidence/run289/cookie-policy__mobile-390.png"
+    },
+    {
+      "key": "refund-policy",
+      "route": "/refund-policy",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Refund Policy",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Refund Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823108394
+        }
+      ],
+      "screenshot": "evidence/run289/refund-policy__mobile-390.png"
+    },
+    {
+      "key": "disclaimer",
+      "route": "/disclaimer",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Disclaimer",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Disclaimer | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823109456
+        }
+      ],
+      "screenshot": "evidence/run289/disclaimer__mobile-390.png"
+    },
+    {
+      "key": "ai-policy",
+      "route": "/ai-policy",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "AI Policy",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "AI Policy | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823110557
+        }
+      ],
+      "screenshot": "evidence/run289/ai-policy__mobile-390.png"
+    },
+    {
+      "key": "ats-checker",
+      "route": "/ats-resume-checker",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Review your resume with clear evidence",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "ATS Resume Checker \u2014 Evidence-Based Resume Review | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823111681
+        }
+      ],
+      "screenshot": "evidence/run289/ats-checker__mobile-390.png"
+    },
+    {
+      "key": "scan-evidence",
+      "route": "/ats-resume-checker/scan/run289-scan",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "We could not load this private scan",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "workspace",
+        "title": "Private Resume Scan | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/scans/run289-scan - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823112790
+        }
+      ],
+      "screenshot": "evidence/run289/scan-evidence__mobile-390.png"
+    },
+    {
+      "key": "tailoring",
+      "route": "/ats-resume-checker/scan/run289-scan/tailor",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Traceable tailoring could not be loaded",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "workspace",
+        "title": "Traceable Resume Tailoring | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/scans/run289-scan/tailor - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823113893
+        }
+      ],
+      "screenshot": "evidence/run289/tailoring__mobile-390.png"
+    },
+    {
+      "key": "version-export",
+      "route": "/ats-resume-checker/scan/run289-scan/versions/run289-version",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "This resume version is not available",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "workspace",
+        "title": "Resume Version & Export | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/resume/versions/run289-version - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823114984
+        }
+      ],
+      "screenshot": "evidence/run289/version-export__mobile-390.png"
+    },
+    {
+      "key": "result-state",
+      "route": "/results/run289-result",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Your result is unavailable",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "workspace",
+        "title": "Your Career Test Results | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/assessments/run289-result - Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+          "source": "network",
+          "timestamp": 1784823116041
+        }
+      ],
+      "screenshot": "evidence/run289/result-state__mobile-390.png"
+    },
+    {
+      "key": "sample-report",
+      "route": "/report/sample",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Creative Systems Explorer",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Sample Career Report | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823117123
+        }
+      ],
+      "screenshot": "evidence/run289/sample-report__mobile-390.png"
+    },
+    {
+      "key": "checkout-state",
+      "route": "/checkout?plan=report",
+      "viewport": "mobile-390",
+      "requested_size": [
+        390,
+        844
+      ],
+      "metrics": {
+        "clientWidth": 390,
+        "h1": "Review your report option",
+        "innerHeight": 705,
+        "innerWidth": 390,
+        "scrollWidth": 390,
+        "shell": "public",
+        "title": "Review Your Report Option | AI Career Test"
+      },
+      "horizontal_overflow": false,
+      "severe_console": [
+        {
+          "level": "SEVERE",
+          "message": "http://127.0.0.1:3000/v1/auth/session - Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+          "source": "network",
+          "timestamp": 1784823118225
+        }
+      ],
+      "screenshot": "evidence/run289/checkout-state__mobile-390.png"
+    }
+  ],
+  "failures": []
+}

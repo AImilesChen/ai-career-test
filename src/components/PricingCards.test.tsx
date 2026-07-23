@@ -1,21 +1,11 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PricingCards } from './PricingCards';
-
-const push = vi.fn();
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
-}));
 
 describe('PricingCards', () => {
   afterEach(() => {
     cleanup();
-  });
-
-  beforeEach(() => {
-    push.mockClear();
   });
 
   it('shows the frozen free and one-time paid options', () => {
@@ -24,32 +14,34 @@ describe('PricingCards', () => {
     expect(screen.getByText('Free')).toBeInTheDocument();
     expect(screen.getByText('Full Career Report')).toBeInTheDocument();
     expect(screen.getByText('Resume Direction Pack')).toBeInTheDocument();
-    expect(screen.getByText('$0.00')).toBeInTheDocument();
+    expect(screen.getByText('$0')).toBeInTheDocument();
     expect(screen.getByText('$9.99')).toBeInTheDocument();
     expect(screen.getByText('$19.99')).toBeInTheDocument();
-    expect(screen.getByText('No subscription. No automatic renewal.')).toBeInTheDocument();
+    expect(screen.getByText(/no subscription or automatic renewal/i)).toBeInTheDocument();
     expect(screen.getAllByText('Tax included · one-time purchase')).toHaveLength(2);
   });
 
-  it('starts the free test only after the explicit CTA is used', () => {
+  it('exposes the free route only through its independent card CTA', () => {
     render(<PricingCards />);
 
-    fireEvent.click(screen.getByRole('radio', { name: /free/i }));
-    expect(push).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start free career test' }));
-    expect(push).toHaveBeenCalledWith('/test');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start free career test' })).toHaveAttribute('href', '/test');
   });
 
-  it('preserves the assessment id through paid pricing and requires a test when it is missing', () => {
-    const { unmount } = render(<PricingCards assessmentId="asmt_123" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue with selected option' }));
-    expect(push).toHaveBeenCalledWith('/checkout?plan=report&assessment_id=asmt_123');
+  it('preserves and encodes the assessment id on each paid CTA and requires a test when it is missing', () => {
+    const { unmount } = render(<PricingCards assessmentId="asmt 123&plan=resume" />);
+    expect(screen.getByRole('link', { name: 'Get the full report' })).toHaveAttribute(
+      'href',
+      '/checkout?plan=report&assessment_id=asmt%20123%26plan%3Dresume',
+    );
+    expect(screen.getByRole('link', { name: 'Get the Resume Direction Pack' })).toHaveAttribute(
+      'href',
+      '/checkout?plan=resume&assessment_id=asmt%20123%26plan%3Dresume',
+    );
 
     unmount();
-    push.mockClear();
     render(<PricingCards />);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue with selected option' }));
-    expect(push).toHaveBeenCalledWith('/test?plan=report');
+    expect(screen.getByRole('link', { name: 'Get the full report' })).toHaveAttribute('href', '/test?plan=report');
+    expect(screen.getByRole('link', { name: 'Get the Resume Direction Pack' })).toHaveAttribute('href', '/test?plan=resume');
   });
 });

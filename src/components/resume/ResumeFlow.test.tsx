@@ -44,8 +44,11 @@ describe('resume frontend contract states', () => {
   it('disables acceptance when provenance spans are absent', async () => {
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', suggestions: [{ id: 'suggest-1', title: 'Claim', sourceText: 'Worked on product', proposedText: 'Led product', rationale: 'Needs source', resumeSpanIds: [], jdRequirementIds: ['jd-1'], decision: 'proposed' }] });
     render(<TailoringReview scanId="scan-1" />);
-    const card = await screen.findByRole('heading', { name: 'Proposed change' });
-    expect(within(card.closest('article')!).getByRole('button', { name: 'Accept change' })).toBeDisabled();
+    const suggestions = await screen.findByRole('region', { name: 'Proposed resume edits' });
+    const card = within(suggestions).getByText('Claim').closest('article');
+    expect(card).not.toBeNull();
+    expect(within(card!).getByText(/resume spans:.*missing — cannot accept/i)).toBeInTheDocument();
+    expect(within(card!).getByRole('button', { name: 'Accept change' })).toBeDisabled();
   });
 
   it('merges a decision-only response and links the latest real version', async () => {

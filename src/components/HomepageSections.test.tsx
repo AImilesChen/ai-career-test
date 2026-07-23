@@ -6,14 +6,16 @@ import { HomepageSections } from './HomepageSections';
 afterEach(cleanup);
 
 describe('HomepageSections', () => {
-  it('shows the product scope before asking visitors to commit', () => {
+  it('explains the adopted three-step flow and four-signal framework before asking visitors to commit', () => {
     render(<HomepageSections />);
 
-    const stats = screen.getByTestId('signal-stats');
-    expect(within(stats).getByText('40')).toBeInTheDocument();
-    expect(within(stats).getByText('4')).toBeInTheDocument();
-    expect(within(stats).getByText('10 min')).toBeInTheDocument();
-    expect(within(stats).getByText('1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'How it works' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Take the assessment' })).toBeInTheDocument();
+    expect(screen.getByText(/answer 40 focused questions/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'What we analyze' })).toBeInTheDocument();
+    for (const signal of ['Interests & Values', 'Strengths', 'Personality Signals', 'AI-Era Preferences']) {
+      expect(screen.getByRole('heading', { name: signal })).toBeInTheDocument();
+    }
   });
 
   it('previews both the assessment experience and the report value', () => {
@@ -21,20 +23,21 @@ describe('HomepageSections', () => {
 
     expect(screen.getByText('Sample question · preview only')).toBeInTheDocument();
     expect(screen.getAllByTestId('sample-answer')).toHaveLength(4);
-    expect(screen.getByText('Career Direction Score')).toBeInTheDocument();
-    expect(screen.getByText('84')).toBeInTheDocument();
-    expect(screen.getByText('30 / 60 / 90-day roadmap')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /explore the sample report/i })).toHaveAttribute('href', '/report/sample');
+    expect(screen.getByRole('heading', { name: 'Full Career Report' })).toBeInTheDocument();
+    expect(screen.getByText(/full fit rationale, expanded matches, watch-outs, roadmap/i)).toBeInTheDocument();
   });
 
   it('shows the confirmed one-time options without subscription language', () => {
     const { container } = render(<HomepageSections />);
 
     const pricing = screen.getByTestId('home-pricing');
-    expect(within(pricing).getByText('$0.00')).toBeInTheDocument();
+    expect(within(pricing).getByText('$0')).toBeInTheDocument();
     expect(within(pricing).getByText('$9.99')).toBeInTheDocument();
     expect(within(pricing).getByText('$19.99')).toBeInTheDocument();
     expect(within(pricing).getAllByText(/tax included/i)).toHaveLength(2);
-    expect(container.textContent).not.toMatch(/subscribe|monthly|automatic renewal/i);
+    expect(within(pricing).getByText('One-time digital purchases. No subscription or automatic renewal.')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/monthly/i);
   });
 
   it('keeps the main conversion routes explicit', () => {
@@ -45,13 +48,13 @@ describe('HomepageSections', () => {
     expect(screen.getByRole('link', { name: 'Compare report options' })).toHaveAttribute('href', '/pricing');
   });
 
-  it('identifies the audiences and closes with a single primary action', () => {
+  it('closes the adopted page with one explicit primary action', () => {
     render(<HomepageSections />);
 
-    expect(screen.getByText('Career changers')).toBeInTheDocument();
-    expect(screen.getByText('Adults feeling stuck')).toBeInTheDocument();
-    expect(screen.getByText('Students choosing a path')).toBeInTheDocument();
-    expect(screen.getByText('Workers adapting to AI')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Ready to explore a clearer direction?' })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { name: 'Ready to explore a clearer direction?' });
+    const finalSection = heading.closest('section');
+    expect(finalSection).not.toBeNull();
+    expect(within(finalSection!).getAllByRole('link')).toHaveLength(1);
+    expect(within(finalSection!).getByRole('link', { name: 'Start the free test' })).toHaveAttribute('href', '/test');
   });
 });

@@ -4,8 +4,46 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ApiError, api, type Session } from '@/lib/api';
 
+type Tab = 'reports' | 'resume' | 'coach' | 'jobs';
+const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['resume', 'Resume Direction'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
+
 export function ResumeWorkspace() {
-  const [session, setSession] = useState<Session | null>(null); const [error, setError] = useState<ApiError | null>(null);
-  useEffect(() => { api.getSession().then((value) => { setSession(value); setError(null); }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))); }, []);
-  return <main id="main" className="resume-main"><div className="shell workspace-shell"><section className="workspace-welcome"><div><p className="eyebrow">Private workspace</p><h1>{session?.user ? `Welcome back${session.user.name ? `, ${session.user.name}` : ''}` : 'Your career workspace'}</h1><p className="muted">Access appears only after the server verifies your session, resource ownership, and current entitlement.</p></div><Link className="btn btn-primary" href="/ats-resume-checker">New resume scan</Link></section>{error && <div className="resume-alert resume-alert-error" role="alert"><strong>Workspace access could not be verified</strong><span>{error.message}</span><Link className="btn btn-secondary" href="/v1/auth/google/start?return_to=%2Fworkspace">Sign in with Google</Link></div>}{session && !session.user && <section className="resume-state panel"><h2>Sign in to restore owned resources</h2><p className="muted">Anonymous scans remain accessible only through their scan-owner key. Sign in uses Google OAuth and returns here.</p><Link className="btn btn-primary" href="/v1/auth/google/start?return_to=%2Fworkspace">Sign in with Google</Link></section>}<section className="workspace-grid" aria-label="Workspace tools"><article className="workspace-card"><span className="workspace-icon">01</span><h2>Resume evidence</h2><p>Private scan, Evidence Map, traceable tailoring, re-scan, and deterministic export.</p><Link className="btn btn-secondary" href="/ats-resume-checker">Open resume checker</Link></article><article className="workspace-card locked"><span className="workspace-icon">02</span><h2>Career Coach</h2><p>Five total structured questions per assessment. Raw free text is not sent to the model provider.</p><span className="status-chip">Requires verified entitlement</span></article><article className="workspace-card locked"><span className="workspace-icon">03</span><h2>Curated job feed</h2><p>Job access and source attribution appear only after the service verifies active Report or Pack access.</p><span className="status-chip">Requires verified entitlement</span></article></section><section className="resume-card workspace-access"><p className="eyebrow">Access states</p><h2>Fail closed by default</h2><div className="access-grid"><div><strong>Session expired</strong><span>Sign in, then return only to an owned resource.</span></div><div><strong>Payment pending</strong><span>No paid feature appears active until backend fulfillment.</span></div><div><strong>Refunded or disputed</strong><span>Tailoring, re-scan, export, report, Coach, and Jobs are denied.</span></div><div><strong>Deleted or expired</strong><span>Private download handles and resource actions stay unavailable.</span></div></div></section></div></main>;
+  const [session, setSession] = useState<Session | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [tab, setTab] = useState<Tab>('reports');
+  useEffect(() => {
+    api.getSession().then((value) => { setSession(value); setError(null); }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
+  }, []);
+
+  return (
+    <main id="main" className="resume-main workspace-page">
+      <div className="shell workspace-composition">
+        <aside className="workspace-sidebar">
+          <h2>Workspace</h2>
+          <div role="tablist" aria-label="Workspace sections">
+            {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} aria-controls={`workspace-${key}`} onClick={() => setTab(key)}><span>{label}</span><span aria-hidden="true">›</span></button>)}
+          </div>
+          <div className="workspace-sidebar-links"><Link href="/">Return to Home</Link><a href="mailto:support@aicareertest.work">Contact Support</a></div>
+        </aside>
+        <section className="workspace-content">
+          <header className="workspace-page-heading">
+            <p className="eyebrow">Private account workspace</p>
+            <h1>{tab === 'reports' ? 'My Reports' : tabs.find(([key]) => key === tab)?.[1]}</h1>
+            <p>{tab === 'reports' ? 'View resources only after ownership and entitlement are verified.' : tab === 'resume' ? 'Private evidence-led diagnostics and traceable resume revisions.' : tab === 'coach' ? 'Structured career questions require a verified eligible assessment.' : 'Curated opportunities require a verified eligible assessment and a live provider response.'}</p>
+          </header>
+
+          {!loaded && <div className="workspace-status-card" aria-live="polite"><div className="resume-spinner"/><h2>Verifying your workspace…</h2><p>Checking the current server session. No resources are shown until verification completes.</p></div>}
+          {loaded && error && <div className="resume-alert resume-alert-error" role="alert"><strong>Workspace access could not be verified</strong><span>{error.message}</span><Link className="btn btn-secondary" href="/v1/auth/google/start?return_to=%2Fworkspace">Sign in with Google</Link></div>}
+          {loaded && !error && !session?.user && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Google OAuth returns you here. Anonymous scans remain accessible only through their scan-owner key.</p><Link className="btn btn-primary" href="/v1/auth/google/start?return_to=%2Fworkspace">Sign in with Google</Link></div>}
+
+          {loaded && !error && session?.user && <section className="workspace-account-strip" aria-label="Verified account"><div><span>Signed in</span><h2>Welcome back{session.user.name ? `, ${session.user.name}` : ''}</h2></div><div><span>Career Coach</span><strong>Requires verified entitlement</strong></div><div><span>Job Feed</span><strong>Requires verified entitlement</strong></div></section>}
+          {loaded && !error && session?.user && tab === 'reports' && <div id="workspace-reports" role="tabpanel" className="workspace-status-card"><span className="workspace-empty-icon" aria-hidden="true">◎</span><h2>No report list is available</h2><p>This frontend has no verified report-list endpoint, so it will not invent report history. Open a report from its owned result link, or begin a new assessment.</p><Link className="btn btn-primary" href="/test">Start a new assessment</Link></div>}
+          {loaded && !error && session?.user && tab === 'resume' && <div id="workspace-resume" role="tabpanel" className="workspace-tool-card"><div><span className="status-chip">Private processing</span><h2>ATS Resume Checker</h2><p>Upload PDF or DOCX, review an Evidence Map, and use finite Pack actions only when the service verifies access.</p><ul><li>1 anonymous scan total</li><li>1 role / JD slot</li><li>3 tailoring uses · 3 re-scans · 5 exports</li></ul></div><Link className="btn btn-primary" href="/ats-resume-checker">Open resume tools</Link></div>}
+          {loaded && !error && session?.user && tab === 'coach' && <div id="workspace-coach" role="tabpanel" className="workspace-status-card workspace-locked"><span className="status-chip">Unavailable</span><h2>Career Coach is not connected here</h2><p>No Coach API contract is present in this frontend. Questions, remaining quota, and replies are therefore not displayed or simulated.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}
+          {loaded && !error && session?.user && tab === 'jobs' && <div id="workspace-jobs" role="tabpanel" className="workspace-status-card workspace-locked"><span className="status-chip">Unavailable</span><h2>No verified listings currently available</h2><p>No Job Feed API contract is present in this frontend. Listings and source attribution will appear only after a live provider response can be verified.</p><small>Planned source: Adzuna · Listings are subject to provider availability.</small></div>}
+        </section>
+      </div>
+    </main>
+  );
 }

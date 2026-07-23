@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { AnalyticsEvent } from '@/components/AnalyticsEvent';
 import { PricingCards } from '@/components/PricingCards';
 
@@ -15,22 +16,23 @@ export default async function Pricing({
 }) {
   const query = await searchParams;
   return (
-    <main id="main">
+    <main id="main" className="public-v5-pricing-page">
       <AnalyticsEvent name="pricing_view" />
-      <section className="section">
+      <section className="section public-v5-pricing-hero">
         <div className="shell">
-          <p className="eyebrow">Simple one-time pricing</p>
-          <h1>Choose how far you want to explore</h1>
-          <p className="muted">Start the 40-question test free. Select a paid digital report only if you want more depth.</p>
+          <h1>Clear options. Start with the free test.</h1>
+          <p>Take the 40-question assessment before deciding whether you need more detail.</p>
           <PricingCards assessmentId={query.assessment_id} />
         </div>
       </section>
-      <section className="section">
-        <div className="shell prose">
-          <h2>Before you continue</h2>
-          <p>Report content is for self-exploration only. It is not a professional assessment, psychological diagnosis, or career advice. Paid checkout opens only through a secure provider-hosted session; if the service is unavailable, no order is created.</p>
+      <section className="section public-v5-sample-report">
+        <div className="shell public-v5-sample-panel">
+          <div><p className="eyebrow">Preview before deciding</p><h2>See a sample report</h2><p>Review the report structure and level of detail before considering a purchase.</p><Link className="text-link" href="/report/sample">View sample report <span aria-hidden="true">→</span></Link></div>
+          <div className="public-v5-sample-lines" aria-hidden="true"><strong>Career direction</strong><span /><span /><strong>Signal rationale</strong><span /><span /></div>
         </div>
       </section>
+      <section className="section public-v5-pricing-final"><div className="shell"><h2>Ready to explore a clearer direction?</h2><p>Start free. Paid digital reports remain optional.</p><Link className="btn btn-primary" href="/test">Start the free test</Link></div></section>
+      <section className="public-v5-pricing-disclosure"><div className="shell"><h2>Before you continue</h2><p>Report content is for self-exploration only. It is not a professional assessment, psychological diagnosis, or career advice. Payments are not currently live. No order is created unless a secure provider-hosted checkout session is available.</p></div></section>
     </main>
   );
 }

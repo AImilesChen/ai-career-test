@@ -3,9 +3,15 @@
 import Link from 'next/link';
 import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 
-const links = [
+const productLinks = [
+  ['Free career test', '/test'],
   ['Resume checker', '/ats-resume-checker'],
+  ['Sample report', '/report/sample'],
+  ['Pricing', '/pricing'],
   ['Workspace', '/workspace'],
+] as const;
+
+const policyLinks = [
   ['Privacy', '/privacy'],
   ['Cookie Policy', '/cookie-policy'],
   ['Terms', '/terms'],
@@ -20,17 +26,35 @@ export function Footer() {
   }
 
   return (
-    <footer style={{ borderTop: '1px solid var(--line)', background: 'var(--surface)', padding: '42px 0' }}>
-      <div className="shell" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 24, alignItems: 'center' }}>
-        <div>
-          <strong className="brand" style={{ color: 'var(--teal)' }}>AI Career Test</strong>
-          <p className="muted">© 2026 AI Career Test. Independent career exploration tool.</p>
-        </div>
-        <nav aria-label="Legal" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {links.map(([name, href]) => <Link className="btn" key={href} href={href}>{name}</Link>)}
-          <button className="btn" type="button" onClick={openCookieChoices}>Cookie choices</button>
+    <footer className="site-footer">
+      <div className="shell footer-grid">
+        <section className="footer-brand" aria-labelledby="footer-brand-title">
+          <Link className="brand" href="/" id="footer-brand-title" aria-label="AI Career Test home">
+            <span className="brand-mark" aria-hidden="true">AI</span>
+            <span>Career Test</span>
+          </Link>
+          <p>Structured career self-exploration built around your interests, values, personality, and practical strengths.</p>
+          <p className="footer-disclaimer">Informational guidance only. Not employment, psychological, legal, or professional advice.</p>
+        </section>
+        <nav className="footer-column" aria-label="Product">
+          <h2>Explore</h2>
+          {productLinks.map(([name, href]) => <Link key={href} href={href}>{name}</Link>)}
         </nav>
-        <a className="btn" href="mailto:support@aicareertest.work">Support</a>
+        <nav className="footer-column" aria-label="Policies">
+          <h2>Policies</h2>
+          {policyLinks.map(([name, href]) => <Link key={href} href={href}>{name}</Link>)}
+        </nav>
+        <section className="footer-column" aria-labelledby="footer-support-title">
+          <h2 id="footer-support-title">Support</h2>
+          <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>
+          <button className="footer-link-button" type="button" onClick={openCookieChoices}>Cookie choices</button>
+          <span>One-time purchases only</span>
+          <span>No automatic renewal</span>
+        </section>
+      </div>
+      <div className="shell footer-bottom">
+        <span>© 2026 AI Career Test. Independent career exploration tool.</span>
+        <span>Private by design · Evidence-led guidance</span>
       </div>
     </footer>
   );

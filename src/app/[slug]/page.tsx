@@ -19,7 +19,7 @@ const legal: Record<string, LegalPage> = {
   terms: {
     title: 'Terms of Service', desc: 'Terms for using AI Career Test.', sections: [
       ['Service and accounts', 'The service provides an anonymous 40-question assessment and may provide results, reports, Resume Direction, ATS/Tailoring tools, Career Coach and Job Feed features. Google OAuth may be used for login. Keep account access secure, provide accurate information, and contact us about suspected unauthorized use.'],
-      ['Purchases and entitlements', 'Free access is $0. One-time products are the Full Career Report ($9.99), Resume Direction Pack ($19.99), and a $10 add-on available only for a fulfilled Full purchase for the same user and assessment within 30 calendar days. Prices at checkout must include applicable taxes actually charged. There is no subscription, automatic renewal or periodic reset. Limits include one anonymous ATS scan; five Pack role/JD slots; three tailoring uses; three re-scans; five exports; and five Coach questions per assessment. Payments are not currently live.'],
+      ['Purchases and entitlements', 'Free access is $0. One-time products are the Full Career Report ($9.99), Resume Direction Pack ($19.99), and a $10 add-on available only for a fulfilled Full purchase for the same user and assessment within 30 calendar days. Prices at checkout must include applicable taxes actually charged. There is no subscription, automatic renewal or periodic reset. Limits include one anonymous ATS scan; one Pack role/JD slot; three tailoring uses; three re-scans; five exports; and five Coach questions per assessment. Payments are not currently live.'],
       ['Acceptable use and user content', 'Do not misuse the service, bypass usage limits, interfere with security, submit unlawful content, impersonate others, submit content without rights, or use output to fabricate qualifications, employment history, legal, immigration or financial claims, or other material facts. You retain your rights in inputs and grant the limited permission needed to provide the requested service. Review outputs before use.'],
       ['AI, jobs and limitations', 'Outputs are informational tools and may be inaccurate, incomplete, biased or unsuitable. They are not employment, legal, immigration, financial, medical or professional advice and do not guarantee an interview, job, salary, visa, ATS outcome or other result. Job-feed content may be supplied by third parties.'],
       ['Intellectual property, termination and disputes', 'The service, branding and original materials are protected by applicable law. We may restrict access for breach, abuse, legal risk or security reasons. Nothing limits rights that cannot be limited under applicable law. Governing-law, venue and formal operator-address terms require owner and legal confirmation before publication.'],
@@ -73,6 +73,38 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
   if (seo) return <main id="main"><section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section><section className="section"><div className="shell grid3">{['Interests and work environments', 'Personality and work style', 'Values, skills, and practical next steps'].map((item) => <article className="panel result-card" key={item}><h2>{item}</h2><p className="muted">Build a structured view of your signals, then use it as a starting point for real-world exploration.</p></article>)}</div></section><FAQ /><FAQSchema /></main>;
   const page = legal[slug];
-  if (page) return <main id="main" className="section"><article className="shell prose legal"><p className="eyebrow">Draft for independent legal review · Effective date pending approval</p><h1>{page.title}</h1><p>{page.desc} AI Career Test is operated by an individual operator. Contact support@aicareertest.work.</p>{page.sections.map(([heading, text]) => <section key={heading}><h2>{heading}</h2><p>{text}</p></section>)}<h2>Contact</h2><p>Email <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>.</p></article></main>;
+  if (page) return (
+    <main id="main" className="legal-page">
+      <header className="legal-hero">
+        <div className="shell legal-hero-inner">
+          <p className="eyebrow">Policies and transparency</p>
+          <h1>{page.title}</h1>
+          <p>{page.desc} AI Career Test is operated by an individual operator.</p>
+          <span className="legal-review-status">Draft for independent legal review · Effective date pending approval</span>
+        </div>
+      </header>
+      <div className="shell legal-layout">
+        <aside className="legal-toc" aria-label={`${page.title} sections`}>
+          <strong>On this page</strong>
+          <nav>
+            {page.sections.map(([heading], index) => <a key={heading} href={`#policy-${index + 1}`}>{heading}</a>)}
+            <a href="#policy-contact">Contact</a>
+          </nav>
+        </aside>
+        <article className="legal-article">
+          {page.sections.map(([heading, text], index) => (
+            <section id={`policy-${index + 1}`} key={heading}>
+              <span className="legal-section-number">{String(index + 1).padStart(2, '0')}</span>
+              <div><h2>{heading}</h2><p>{text}</p></div>
+            </section>
+          ))}
+          <section id="policy-contact">
+            <span className="legal-section-number">{String(page.sections.length + 1).padStart(2, '0')}</span>
+            <div><h2>Contact</h2><p>Email <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>.</p></div>
+          </section>
+        </article>
+      </div>
+    </main>
+  );
   notFound();
 }

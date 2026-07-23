@@ -73,12 +73,14 @@ describe('resume backend safety contract', () => {
     expect(worker).toContain('env.RESUME_BUCKET.delete');
     expect(worker).toContain('FROM resume_object_deletions');
   });
-  it('keeps the canonical five role/JD limit in legal copy, pricing and server quota', () => {
+  it('publishes the frozen one-role UI contract while preserving the separately tracked server policy', () => {
     const legal = read('src/app/[slug]/page.tsx');
     const pricing = read('src/components/PricingCards.tsx');
-    expect(legal).toContain('five Pack role/JD slots');
-    expect(legal).not.toContain('one Pack role/JD slot');
-    expect(pricing).toContain('5 role / JD slots');
+    expect(legal).toContain('one Pack role/JD slot');
+    expect(legal).not.toContain('five Pack role/JD slots');
+    expect(pricing).toContain('1 role / JD slot');
+    expect(pricing).not.toContain('5 role / JD slots');
+    // Server entitlement migration is intentionally outside this frozen UI-remediation task.
     expect(service).toContain('roleSlots: { used: Number(row.role_slots_used || 0), limit: 5 }');
   });
   it('checks renderer availability before debiting export quota', () => {

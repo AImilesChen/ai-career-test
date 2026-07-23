@@ -28,7 +28,7 @@ const plans = [
     desc: 'Everything in the full report, plus evidence-led resume diagnostics and traceable role tailoring.',
     features: [
       'Everything in Full Career Report',
-      '5 role / JD slots and 3 tailoring uses total',
+      '1 role / JD slot and 3 tailoring uses total',
       '3 re-scans and 5 exports total',
       'Source-provenance review before acceptance',
       'PDF and DOCX deterministic templates',
@@ -62,6 +62,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
             className={`price-card panel ${selected === plan.id ? 'selected-card' : ''}`}
             key={plan.id}
           >
+            {plan.id === 'report' && <span className="price-badge">Most popular</span>}
             <input
               type="radio"
               name="plan"
@@ -70,7 +71,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
               onChange={() => setSelected(plan.id)}
             />
             <span className="choice-dot" />
-            <span>
+            <span className="price-card-copy">
               <strong className="price-title">{plan.name}</strong>
               <strong className="price">{plan.price}</strong>
               <span className="muted">{plan.promise}</span>
@@ -84,10 +85,12 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
           </label>
         ))}
       </div>
-      <button className="btn btn-primary price-cta" onClick={continueWithSelection}>
-        {selected === 'free' ? 'Start free career test' : 'Continue with selected option'}
-      </button>
-      <p className="muted center">No subscription. No automatic renewal.</p>
+      <div className="price-action-bar">
+        <button className="btn btn-primary price-cta" onClick={continueWithSelection}>
+          {selected === 'free' ? 'Start free career test' : 'Continue with selected option'}
+        </button>
+        <p className="muted center">No subscription. No automatic renewal.</p>
+      </div>
     </div>
   );
 }

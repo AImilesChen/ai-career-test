@@ -28,6 +28,7 @@ export function TestFlow() {
   const idempotencyKey = useRef('');
   const started = useRef(false);
   const question = questions[index];
+  const hasAnswer = Boolean(answers[question.id]);
 
   async function persistDraft(next: Record<number, number>) {
     setSaveState('saving');
@@ -113,12 +114,13 @@ export function TestFlow() {
             </div>
           </fieldset>
           {message && <p role="alert" className="error">{message}</p>}
+          {!hasAnswer && !message && <p className="answer-required-hint">Choose one response to continue.</p>}
           <p className="privacy-note" aria-live="polite">
             {saveState === 'saving' ? 'Saving progress securely…' : saveState === 'saved' ? 'Progress saved to the secure service.' : saveState === 'failed' ? 'Progress is not saved. Retry by selecting your answer again.' : 'Progress is saved only through the secure service.'}
           </p>
           <div className="test-actions">
             <button className="btn btn-secondary" disabled={index === 0 || busy} onClick={() => setIndex((current) => current - 1)}>Back</button>
-            <button className="btn btn-primary" data-consent-focus disabled={busy} onClick={next}>{busy ? 'Submitting securely…' : index === questions.length - 1 ? 'See my results' : 'Next question'}</button>
+            <button className="btn btn-primary" data-consent-focus disabled={busy || !hasAnswer} onClick={next}>{busy ? 'Submitting securely…' : index === questions.length - 1 ? 'See my results' : 'Next question'}</button>
           </div>
         </section>
         <p className="privacy-note">Answers and results are not stored in browser storage. Final submission uses the secure API only.</p>

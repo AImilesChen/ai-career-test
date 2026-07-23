@@ -1,5 +1,6 @@
 import { env } from './env';
 import { constantTimeEqual, generateId } from './crypto';
+import { resolveReportProviderConfig } from './report-provider';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 export type ReportJobStatus = 'queued' | 'generating' | 'ready' | 'failed';
@@ -216,14 +217,12 @@ export async function createReportPdf(content: string): Promise<Uint8Array> {
 
 export async function generateReportContent(assessmentId: string, assessmentData: unknown): Promise<{ r2Key: string; content: string }> {
   const e = env();
-  if (!e.OPENAI_API_KEY) throw new Error('openai_not_configured');
-  const model = e.OPENAI_MODEL || 'gpt-4o-mini';
+  const { apiKey, apiBase, model } = resolveReportProviderConfig(e);
   const prompt = buildReportPrompt(assessmentData);
-  const apiBase = (e.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const response = await fetch(`${apiBase}/chat/completions`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${e.OPENAI_API_KEY}`,
+      Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -236,7 +235,7 @@ export async function generateReportContent(assessmentId: string, assessmentData
   if (!response.ok) throw new Error(`report_provider_failed_${response.status}`);
   const data = (await response.json()) as { choices: { message: { content: string } }[] };
   const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error('OpenAI returned empty content');
+  if (!content) throw new Error('OpenRouter returned empty content');
   const r2Key = `reports/${assessmentId}_${Date.now()}.pdf`;
   const pdf = await createReportPdf(content);
   await env().REPORTS_BUCKET.put(r2Key, pdf, {

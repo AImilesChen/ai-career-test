@@ -23,6 +23,8 @@ OAuth credentials and refresh tokens belong only in the backend secret store. Th
 
 ## AI report and PDF
 
+- Report generation uses the backend-only `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, and `OPENROUTER_MODEL` contract. Requests go through OpenRouter only and the downstream model must be in the `openai/*` namespace; legacy `OPENAI_*`, direct OpenAI, DeepSeek, and other model providers fail closed.
+- Only anonymous, versioned scoring output and a legacy aggregate summary are sent to the model. Identity, email, user/session IDs, resume content, and raw assessment answers are excluded.
 - `POST /v1/assessments/:id/report-jobs` starts an entitled backend generation job.
 - `GET /v1/report-jobs/:id` exposes queued, generating, ready, or failed state.
 - `POST /v1/report-jobs/:id/retry` retries a failed job.

@@ -47,7 +47,7 @@ Immediately read back the two schema queries against `--remote`. Wrangler's migr
 
 Never print or commit values. Configure only through Cloudflare secrets/variables:
 
-- Bindings: `DB`, `REPORTS_BUCKET`
+- Bindings: `DB`, `REPORTS_BUCKET`, `RESUME_BUCKET`
 - URLs/origins: `BASE_URL`, `FRONTEND_ORIGIN`, `GOOGLE_REDIRECT_URI`
 - Auth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`
 - Stripe Test only: `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_PRICE_REPORT`, `STRIPE_TEST_PRICE_RESUME`

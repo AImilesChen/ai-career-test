@@ -47,7 +47,7 @@ GSC/Bing metadata renders only when verification values are provided. Robots, si
 
 ## Safe preflight
 
-Run `npm run preflight`. Its JSON prints only `present`, `missing`, `unverified`, `endpoint_unavailable`, or `endpoint_unreachable`; it never prints configuration values. The backend readiness endpoint must expose statuses only and never credentials.
+Run `npm run preflight`. Its JSON is split into `CODE`, `BOUND_RUNTIME`, `RUNTIME_CONFIGURATION`, and `LAUNCH`. It prints only allowlisted configuration names and boolean/status evidence—never configuration values. The health route reports configuration presence and shape (`evidence: configuration_presence_only`); it does not exercise D1, R2, OAuth, Stripe, OpenRouter, or Resend end to end. Missing, malformed, unknown, unreachable, and `external_gate` payloads fail closed. Even a complete `configuration_ready` payload exits 1 with `LAUNCH.status: external_e2e_required`; launch approval requires separate deployed E2E evidence for every critical integration. An unset explicit API base uses the same-origin application default while leaving the runtime probe pending.
 
 ## Production switch checklist (not authorized in this task)
 

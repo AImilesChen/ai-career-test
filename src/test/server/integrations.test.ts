@@ -1,7 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { integrationReadiness } from '@/lib/server/integrations';
+
+async function runPreflight(payload: unknown): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(payload));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('test server did not bind');
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['scripts/preflight.mjs'], {
+        cwd: process.cwd(),
+        env: { ...process.env, NEXT_PUBLIC_API_BASE_URL: `http://127.0.0.1:${address.port}` },
+      });
+      let stdout = '', stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += String(chunk); });
+      child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
 
 describe('integration health', () => {
   it('keeps preflight aligned with readiness integration names and the OpenRouter contract', () => {
@@ -9,6 +36,78 @@ describe('integration health', () => {
     expect(preflight).toContain("resend_delivery: 'email_delivery'");
     expect(preflight).not.toContain('OPENAI_API_KEY');
   });
+
+  it('fails preflight closed when a reachable health endpoint reports an external gate', async () => {
+    const result = await runPreflight({
+      status: 'external_gate',
+      evidence: 'configuration_presence_only',
+      missing: ['GOOGLE_CLIENT_SECRET'],
+      integrations: {
+        google_oauth: false,
+        assessment_persistence: true,
+        stripe_test_checkout: true,
+        stripe_webhook: true,
+        order_entitlement_refund: true,
+        ai_generation: true,
+        r2_signed_reports: true,
+        resume_private_storage: true,
+        in_site_pdf_download: true,
+        email_delivery: true,
+      },
+      ignoredSecretValue: 'must-not-appear',
+    });
+    expect(result.code).toBe(1);
+    const report = JSON.parse(result.stdout);
+    expect(report.RUNTIME_CONFIGURATION.integration_health.status).toBe('external_gate');
+    expect(report.LAUNCH.status).toBe('external_gate');
+    expect(result.stdout).not.toContain('must-not-appear');
+  });
+
+  it('keeps launch blocked when configuration is complete but external E2E evidence is absent', async () => {
+    const integrations = {
+      google_oauth: true,
+      assessment_persistence: true,
+      stripe_test_checkout: true,
+      stripe_webhook: true,
+      order_entitlement_refund: true,
+      ai_generation: true,
+      r2_signed_reports: true,
+      resume_private_storage: true,
+      in_site_pdf_download: true,
+      email_delivery: true,
+    };
+    const result = await runPreflight({ status: 'configuration_ready', evidence: 'configuration_presence_only', missing: [], integrations });
+    expect(result.code).toBe(1);
+    const report = JSON.parse(result.stdout);
+    expect(report.RUNTIME_CONFIGURATION.integration_health.status).toBe('configuration_ready');
+    expect(report.LAUNCH.status).toBe('external_e2e_required');
+  });
+
+  it('rejects an otherwise-ready payload when the documented missing list is absent', async () => {
+    const integrations = Object.fromEntries([
+      'google_oauth', 'assessment_persistence', 'stripe_test_checkout', 'stripe_webhook',
+      'order_entitlement_refund', 'ai_generation', 'r2_signed_reports', 'resume_private_storage',
+      'in_site_pdf_download', 'email_delivery',
+    ].map((name) => [name, true]));
+    const result = await runPreflight({ status: 'configuration_ready', evidence: 'configuration_presence_only', integrations });
+    expect(result.code).toBe(1);
+    const report = JSON.parse(result.stdout);
+    expect(report.RUNTIME_CONFIGURATION.integration_health.status).toBe('invalid_readiness_payload');
+  });
+
+  it('does not echo unknown missing-list strings from an untrusted health response', async () => {
+    const result = await runPreflight({
+      status: 'external_gate',
+      evidence: 'configuration_presence_only',
+      missing: ['actual-secret-value'],
+      integrations: {},
+    });
+    expect(result.code).toBe(1);
+    const report = JSON.parse(result.stdout);
+    expect(report.RUNTIME_CONFIGURATION.integration_health.status).toBe('invalid_readiness_payload');
+    expect(result.stdout).not.toContain('actual-secret-value');
+  });
+
   it('reports external_gate without exposing secret values', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'configured-client',
@@ -29,7 +128,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENAI_API_KEY: 'legacy-mismatch', REPORTS_BUCKET: {}, DB: {},
+      OPENAI_API_KEY: 'legacy-mismatch', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(readiness.status).toBe('external_gate');
@@ -46,7 +145,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {},
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
     expect(readiness.status).toBe('external_gate');
@@ -61,7 +160,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      REPORTS_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
+      REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
       ...providerOverride,
     });
     expect(readiness.status).toBe('external_gate');
@@ -77,7 +176,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {},
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
     expect(readiness.status).toBe('external_gate');
@@ -91,7 +190,7 @@ describe('integration health', () => {
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
       OPENROUTER_API_KEY: 'x', OPENROUTER_BASE_URL: 'https://api.openai.com/v1',
-      OPENROUTER_MODEL: 'openai/gpt-4o-mini', REPORTS_BUCKET: {}, DB: {},
+      OPENROUTER_MODEL: 'openai/gpt-4o-mini', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(readiness.missing).toEqual(['OPENROUTER_BASE_URL']);
@@ -102,7 +201,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {},
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
     });
     expect(readiness.status).toBe('external_gate');
     expect(readiness.missing).toEqual(['RESEND_API_KEY', 'RESEND_FROM']);
@@ -113,8 +212,9 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
+      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
-    expect(configured.status).toBe('ready');
+    expect(configured.status).toBe('configuration_ready');
+    expect(configured.evidence).toBe('configuration_presence_only');
   });
 });

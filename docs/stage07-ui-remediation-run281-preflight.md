@@ -73,4 +73,4 @@ The UI remediation must preserve all of the following:
 
 ## 6. Known pre-existing contract conflict
 
-The final UI/copy authority now specifies one role/JD per Resume Direction Pack. Current frontend default/copy and backend policy still encode five role/JD slots. This remediation will correct visible UI/copy to one, but will not silently rewrite backend schema or entitlement policy outside the frozen UI scope. A separate backend/PRD migration is required before a full production claim if the server continues to authorize five.
+The final UI/copy authority and backend policy now consistently enforce one role/JD per Resume Direction Pack. The server, client DTO, machine-readable contract, and visible UI all use the same one-slot allowance; tailoring, re-scan, and export allowances remain unchanged. This policy correction required no schema migration.

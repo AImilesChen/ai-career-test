@@ -1,0 +1,371 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getSession, type Session } from './session';
+
+vi.mock('./env', () => ({ env: vi.fn() }));
+vi.mock('./session', async () => {
+  const actual = await vi.importActual<typeof import('./session')>('./session');
+  return { ...actual, getSession: vi.fn() };
+});
+
+import { env } from './env';
+import { claimAnonymousResumeResources, consumeResumeScanAllowance, createScan, releaseResumeScanAllowance, withResumeScanAllowance } from './resume';
+
+type Ledger = {
+  subject_key: string;
+  anonymous_scans_used: number;
+  role_slots_used: number;
+  tailoring_used: number;
+  rescans_used: number;
+  exports_used: number;
+  entitlement_status: 'none' | 'active';
+};
+
+function fakeDb(initial: Ledger, failCompensation = false, failUsageRead = false) {
+  const row = { ...initial };
+  return {
+    row,
+    prepare(sql: string) {
+      return {
+        bind(...values: unknown[]) {
+          return {
+            async run() {
+              if (sql.startsWith('INSERT INTO resume_usage_ledger')) return { meta: { changes: 0 } };
+              const increment = sql.match(/SET (anonymous_scans_used|role_slots_used) = \1 \+ 1/);
+              if (increment) {
+                const field = increment[1] as 'anonymous_scans_used' | 'role_slots_used';
+                const limit = Number(values[2]);
+                const entitled = !sql.includes("entitlement_status = 'active'") || row.entitlement_status === 'active';
+                if (row[field] < limit && entitled) {
+                  row[field] += 1;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+              const decrement = sql.match(/SET (anonymous_scans_used|role_slots_used) = \1 - 1/);
+              if (decrement) {
+                if (failCompensation) throw new Error('compensation unavailable');
+                const field = decrement[1] as 'anonymous_scans_used' | 'role_slots_used';
+                if (row[field] <= 0) return { meta: { changes: 0 } };
+                row[field] -= 1;
+                return { meta: { changes: 1 } };
+              }
+              throw new Error(`Unexpected run SQL: ${sql}`);
+            },
+            async first() {
+              if (sql.startsWith('SELECT entitlement_status')) return { entitlement_status: row.entitlement_status };
+              if (sql.startsWith('SELECT * FROM resume_usage_ledger')) {
+                if (failUsageRead && (row.anonymous_scans_used > 0 || row.role_slots_used > 0)) throw new Error('usage read unavailable');
+                return { ...row };
+              }
+              if (sql.startsWith('SELECT user_id FROM sessions')) return null;
+              throw new Error(`Unexpected first SQL: ${sql}`);
+            },
+            async all() { return { results: [] }; },
+          };
+        },
+      };
+    },
+    async batch() { return []; },
+  };
+}
+
+const session: Session = {
+  id: 'session-1', userId: null, email: null, name: null, picture: null,
+  csrfToken: 'csrf', createdAt: 1, expiresAt: 2,
+};
+
+function ledger(entitlement_status: Ledger['entitlement_status']): Ledger {
+  return {
+    subject_key: 'session:session-1', anonymous_scans_used: 0, role_slots_used: 0,
+    tailoring_used: 0, rescans_used: 0, exports_used: 0, entitlement_status,
+  };
+}
+
+const sqlValue = (value: unknown) => value === null ? 'NULL' : typeof value === 'number' ? String(value) : `'${String(value).replaceAll("'", "''")}'`;
+
+class ClaimSqliteStatement {
+  private values: unknown[] = [];
+  constructor(private file: string, readonly sql: string) {}
+  bind(...values: unknown[]) { this.values = values; return this; }
+  private bound(): string {
+    let index = 0;
+    const sql = this.sql.replace(/\?/g, () => sqlValue(this.values[index++]));
+    if (index !== this.values.length) throw new Error(`SQL bind mismatch: ${index} placeholders, ${this.values.length} values`);
+    return sql;
+  }
+  async all<T = Record<string, unknown>>() {
+    const output = execFileSync('sqlite3', ['-json', this.file, this.bound()], { encoding: 'utf8' }).trim();
+    return { results: (output ? JSON.parse(output) : []) as T[] };
+  }
+  async first<T = Record<string, unknown>>() {
+    const result = await this.all<T>();
+    return result.results[0] || null;
+  }
+  async run() {
+    const output = execFileSync('sqlite3', ['-json', this.file, `${this.bound()}; SELECT changes() AS changes;`], { encoding: 'utf8' }).trim();
+    const rows = output ? JSON.parse(output) : [];
+    return { meta: { changes: Number(rows.at(-1)?.changes || 0) } };
+  }
+}
+
+class ClaimSqliteDb {
+  constructor(readonly file: string) {}
+  prepare(sql: string) { return new ClaimSqliteStatement(this.file, sql); }
+  async batch(statements: unknown[]) {
+    const results = [];
+    for (const statement of statements as ClaimSqliteStatement[]) results.push(await statement.run());
+    return results;
+  }
+  query<T = Record<string, unknown>>(sql: string): T[] {
+    const output = execFileSync('sqlite3', ['-json', this.file, sql], { encoding: 'utf8' }).trim();
+    return output ? JSON.parse(output) : [];
+  }
+}
+
+function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
+  const dir = mkdtempSync(path.join(tmpdir(), 'resume-claim-'));
+  const file = path.join(dir, 'claim.sqlite');
+  execFileSync('sqlite3', [file, `
+    CREATE TABLE sessions(id TEXT PRIMARY KEY, user_id TEXT, expires_at INTEGER NOT NULL);
+    CREATE TABLE resume_documents(id TEXT PRIMARY KEY, owner_session_id TEXT, owner_user_id TEXT, status TEXT, parsed_text TEXT, sha256 TEXT, updated_at TEXT);
+    CREATE TABLE analyses(id TEXT PRIMARY KEY, document_id TEXT, owner_session_id TEXT, owner_user_id TEXT, status TEXT, diagnostic_json TEXT, rules_version TEXT, source_checksum TEXT, requires_pack INTEGER, delete_at TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE job_descriptions(id TEXT PRIMARY KEY, scan_id TEXT, encrypted_text TEXT, normalized_hash TEXT, requirements_json TEXT, delete_at TEXT, created_at TEXT);
+    CREATE TABLE evidence_mappings(id TEXT PRIMARY KEY, analysis_id TEXT, jd_requirement_id TEXT, resume_span_ids TEXT, state TEXT, rationale TEXT, created_at TEXT);
+    CREATE TABLE orders(id TEXT PRIMARY KEY, plan TEXT, session_id TEXT, user_id TEXT, entitlement TEXT, updated_at TEXT);
+    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL);
+    CREATE TABLE resume_idempotency_keys(scope TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, lease_token TEXT, PRIMARY KEY(scope, key));
+    INSERT INTO sessions VALUES ('session-1', NULL, 2000000000);
+    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z');
+    ${seedSql}
+  `]);
+  return { DB: new ClaimSqliteDb(file), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+describe('resume scan allowance rollback', () => {
+  beforeEach(() => {
+    vi.mocked(env).mockReset();
+    vi.mocked(getSession).mockReset();
+  });
+
+  it.each([
+    ['anonymous', 'none', false, 'anonymous_scans_used'],
+    ['paid Pack', 'active', true, 'role_slots_used'],
+  ] as const)('restores the correct %s counter after downstream persistence fails', async (_name, entitlement, paid, field) => {
+    const DB = fakeDb(ledger(entitlement));
+    vi.mocked(env).mockReturnValue({ DB } as never);
+
+    const persistenceFailure = new Error('analysis batch rejected');
+    await expect(withResumeScanAllowance(session, async (allocation) => {
+      expect(allocation.paid).toBe(paid);
+      expect(DB.row[field]).toBe(1);
+      throw persistenceFailure;
+    })).rejects.toBe(persistenceFailure);
+
+    expect(DB.row[field]).toBe(0);
+    expect(DB.row[field === 'role_slots_used' ? 'anonymous_scans_used' : 'role_slots_used']).toBe(0);
+  });
+
+  it('preserves the triggering persistence error when compensation also fails', async () => {
+    const DB = fakeDb(ledger('none'), true);
+    vi.mocked(env).mockReturnValue({ DB } as never);
+    const persistenceFailure = new Error('analysis batch rejected');
+
+    await expect(withResumeScanAllowance(session, async () => { throw persistenceFailure; }))
+      .rejects.toBe(persistenceFailure);
+    expect(persistenceFailure).toMatchObject({ quotaCompensationFailed: true });
+  });
+
+  it('does not silently accept a zero-row compensation', async () => {
+    const DB = fakeDb(ledger('none'));
+    vi.mocked(env).mockReturnValue({ DB } as never);
+    const persistenceFailure = new Error('analysis batch rejected');
+
+    await expect(withResumeScanAllowance(session, async () => {
+      DB.row.anonymous_scans_used = 0;
+      throw persistenceFailure;
+    })).rejects.toBe(persistenceFailure);
+
+    expect(persistenceFailure).toMatchObject({ quotaCompensationFailed: true });
+  });
+
+  it('never compensates against a claimed user ledger because that could erase pre-existing usage', async () => {
+    let userScans = 1;
+    const DB = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async run() {
+                if (!sql.startsWith('UPDATE resume_usage_ledger')) throw new Error(`Unexpected run SQL: ${sql}`);
+                const subjectKey = String(values[1]);
+                if (subjectKey === 'user:user-1' && userScans > 0) {
+                  userScans -= 1;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              },
+              async first() {
+                if (sql.startsWith('SELECT user_id FROM sessions')) return { user_id: 'user-1' };
+                throw new Error(`Unexpected first SQL: ${sql}`);
+              },
+              async all() { return { results: [] }; },
+            };
+          },
+        };
+      },
+      async batch() { return []; },
+    };
+    vi.mocked(env).mockReturnValue({ DB } as never);
+
+    await expect(releaseResumeScanAllowance({ paid: false, subjectKey: 'session:session-1' }))
+      .rejects.toMatchObject({ code: 'quota_compensation_failed' });
+    expect(userScans).toBe(1);
+  });
+
+  it('restores the exact debit when the post-debit usage read fails', async () => {
+    const DB = fakeDb(ledger('none'), false, true);
+    vi.mocked(env).mockReturnValue({ DB } as never);
+
+    await expect(withResumeScanAllowance(session, async () => 'unreachable'))
+      .rejects.toThrow('usage read unavailable');
+    expect(DB.row.anonymous_scans_used).toBe(0);
+  });
+
+  it('atomically finalizes scan persistence so the exact key replays one analysis and one debit', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb(`
+      UPDATE resume_usage_ledger SET anonymous_scans_used = 0;
+      INSERT INTO resume_documents VALUES ('doc-1','session-1',NULL,'parsed','Built reliable APIs and led platform delivery.','sha-doc','2026-07-23T11:00:00.000Z');
+    `);
+    const request = () => new Request('https://example.com/api/resume/scans', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://example.com', 'sec-fetch-site': 'same-origin', 'idempotency-key': 'same-key-123' },
+      body: JSON.stringify({ documentId: 'doc-1' }),
+    });
+    try {
+      vi.mocked(env).mockReturnValue({ DB, BASE_URL: 'https://example.com' } as never);
+      vi.mocked(getSession).mockResolvedValue(session);
+      const first = await createScan(request());
+      const replay = await createScan(request());
+
+      expect(replay).toEqual(first);
+      expect(DB.query('SELECT COUNT(*) AS count FROM analyses')).toEqual([{ count: 1 }]);
+      expect(DB.query('SELECT anonymous_scans_used FROM resume_usage_ledger')).toEqual([{ anonymous_scans_used: 1 }]);
+      expect(DB.query('SELECT status, response_json IS NOT NULL AS finalized FROM resume_idempotency_keys')).toEqual([{ status: 200, finalized: 1 }]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('atomically marks a quota reservation and reuses it after stale lease recovery', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb("UPDATE resume_usage_ledger SET anonymous_scans_used = 0; INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',NULL,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');");
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      const oldAllocation = await consumeResumeScanAllowance(session, { scope: 'session:session-1:scan', key: 'key-1', requestHash: 'hash', leaseToken: 'lease-1' });
+      expect(DB.query('SELECT status FROM resume_idempotency_keys')).toEqual([{ status: 102 }]);
+      expect(DB.query('SELECT anonymous_scans_used FROM resume_usage_ledger')).toEqual([{ anonymous_scans_used: 1 }]);
+
+      execFileSync('sqlite3', [DB.file, "UPDATE resume_idempotency_keys SET lease_token = 'lease-2';"]);
+      await consumeResumeScanAllowance(session, { scope: 'session:session-1:scan', key: 'key-1', requestHash: 'hash', leaseToken: 'lease-2' });
+      await expect(releaseResumeScanAllowance(oldAllocation)).rejects.toMatchObject({ code: 'quota_compensation_lease_lost' });
+      expect(DB.query('SELECT lease_token, status FROM resume_idempotency_keys')).toEqual([{ lease_token: 'lease-2', status: 102 }]);
+      expect(DB.query('SELECT anonymous_scans_used FROM resume_usage_ledger')).toEqual([{ anonymous_scans_used: 1 }]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('guards anonymous claim SQL and child inserts against concurrent ownership changes', () => {
+    const source = readFileSync(`${process.cwd()}/src/lib/server/resume.ts`, 'utf8');
+    expect(source).toContain('resume_claim_in_progress');
+    const claim = source.slice(source.indexOf('export async function claimAnonymousResumeResources'), source.indexOf('export async function createUpload'));
+    expect(claim.match(/response_json IS NULL/g)).toHaveLength(10);
+    expect(source).toContain('WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ?)');
+  });
+
+  it('rejects OAuth claim while a live scan lease exists without moving ownership or quota', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb("INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',NULL,NULL,'2026-07-23T11:58:00.000Z','2026-07-23T11:58:00.000Z','lease-1');");
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(claimAnonymousResumeResources(session, 'user-1'))
+        .rejects.toMatchObject({ code: 'resume_claim_in_progress' });
+      expect(DB.query('SELECT user_id FROM sessions')).toEqual([{ user_id: null }]);
+      expect(DB.query('SELECT subject_key, anonymous_scans_used FROM resume_usage_ledger')).toEqual([
+        { subject_key: 'session:session-1', anonymous_scans_used: 1 },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('claims after a stale pre-persistence lease and cancels its unearned quota debit', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb("INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',102,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');");
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(claimAnonymousResumeResources(session, 'user-1')).resolves.toBeUndefined();
+      expect(DB.query('SELECT user_id FROM sessions')).toEqual([{ user_id: 'user-1' }]);
+      expect(DB.query('SELECT subject_key, anonymous_scans_used, role_slots_used FROM resume_usage_ledger')).toEqual([
+        { subject_key: 'user:user-1', anonymous_scans_used: 0, role_slots_used: 0 },
+      ]);
+      expect(DB.query('SELECT scope FROM resume_idempotency_keys')).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('cancels only a stale paid reservation while preserving prior anonymous usage', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb(`
+      UPDATE resume_usage_ledger SET role_slots_used = 1, entitlement_status = 'active';
+      INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',103,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');
+    `);
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(claimAnonymousResumeResources(session, 'user-1')).resolves.toBeUndefined();
+      expect(DB.query('SELECT anonymous_scans_used, role_slots_used FROM resume_usage_ledger')).toEqual([
+        { anonymous_scans_used: 1, role_slots_used: 0 },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('does not refund prior usage when a stale Worker died before reserving quota', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb("INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',NULL,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');");
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(claimAnonymousResumeResources(session, 'user-1')).resolves.toBeUndefined();
+      expect(DB.query('SELECT subject_key, anonymous_scans_used FROM resume_usage_ledger')).toEqual([
+        { subject_key: 'user:user-1', anonymous_scans_used: 1 },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('preserves earned quota when a stale lease already persisted its analysis', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb(`
+      INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',102,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');
+      INSERT INTO analyses (id, owner_session_id, owner_user_id, created_at, updated_at) VALUES ('scan-1','session-1',NULL,'2026-07-23T11:51:00.000Z','2026-07-23T11:51:00.000Z');
+    `);
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(claimAnonymousResumeResources(session, 'user-1')).resolves.toBeUndefined();
+      expect(DB.query('SELECT owner_user_id FROM analyses')).toEqual([{ owner_user_id: 'user-1' }]);
+      expect(DB.query('SELECT subject_key, anonymous_scans_used FROM resume_usage_ledger')).toEqual([
+        { subject_key: 'user:user-1', anonymous_scans_used: 1 },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+});

@@ -74,21 +74,20 @@ The code does not fabricate a parser, scan, suggestion, version or export: witho
 
 No Stripe order or real charge may be created during Stage 07 verification.
 
-## 5. Local execution result (Run 271)
+## 5. Local execution evidence (internal remediation)
 
 ### Implemented and verified locally
 
-- M0–M3: preserved the existing upload, scan, Evidence Map, provenance and tailoring implementation without resetting the shared worktree.
+- M0–M3: preserved the existing upload, scan, Evidence Map, provenance and tailoring implementation without resetting the shared worktree. Canonical nested `/v1/resume/*` handlers and `/api/v1/resume/*` compatibility aliases are present in source; the aliases call the same route handlers.
 - M4: verified version compare/re-scan/three-template export states; authorised downloads now require a live HTTPS handle with a valid future expiry. Failed/expired export responses remain fail closed with no download link. 403 entitlement revocation and 410 deletion render distinct resource states.
 - M4 deletion boundary: a 409 legal hold now stays action-scoped, preserves the already-authorised scan view and shows a local alert instead of replacing the resource with a generic load failure.
-- M5: anonymous workspace uses direct Google OAuth recovery, expired session verification cannot present a signed-in workspace, and signed-in copy names only backend-verified finite entitlements (no unlimited claim).
+- M5: anonymous workspace uses direct Google OAuth recovery, expired session verification cannot present a signed-in workspace, and signed-in copy names only backend-verified finite entitlements (no unlimited claim). The server, client DTO, machine-readable contract and scan sidebar enforce one Pack role/JD slot; tailoring=3, re-scan=3 and export=5 remain unchanged. This is policy-only: no schema migration is required or performed.
 - Security/privacy: Resume/JD UI paths have no client model-provider route; PDF/DOCX and 10 MB prevalidation remains in place; ownership, entitlement and quota values are never fabricated client-side.
-- Run 271 final verification: ESLint passed; TypeScript `--noEmit` passed; 25 Vitest files / 87 tests passed; Next.js production build passed; OpenNext bundle passed; 16 external routes passed manifest verification. OpenNext emitted only the known `punycode` deprecation and compatibility-date advisories.
-- Browser evidence: desktop checker route returned 200 with CSP/HSTS/security headers, no browser-console errors and keyboard Tab first exposed the 48 px-high skip link. True CDP mobile emulation at 390×844 reported `innerWidth=390`, `document.scrollWidth=390`, `body.scrollWidth=390`, and `.resume-hero-grid` width 358; the primary upload CTA and responsive Menu were visible without clipping or overlap. The only sub-44 px DOM targets were the focus-only skip link before focus, the intentionally hidden file input controlled by its large label, and an inline text link.
+- Local gates must be re-run from the combined shared worktree before release review; this document does not claim a deploy, migration, payment, or personal-data-processing event.
 
-### Blocking production dependencies
+### External gates still required
 
-- The canonical PRD v2.2 staged Resume API is not implemented in this repository. Run 271 local probes returned HTTP 404 for POST `/v1/resume/uploads`, `/v1/resume/scans`, `/api/v1/resume/uploads`, and `/api/v1/resume/scans`.
-- The current provisional nested `/v1/resume/*` frontend adapter is not contract-equivalent to the canonical `/v1/resume-*` upload/scan/tailor/version/export workflow. Backend schema availability and adapter alignment are required before successful end-to-end evidence can exist.
-- Preflight still reports backend persistence, Stripe Test checkout, entitlement, AI generation and signed-report integrations unverified. No Stripe order or real charge was created.
-- Formal deploy remains intentionally blocked: publishing the primary upload flow without a compatible same-origin backend would violate the fail-closed smoke-test and production-safety gate. No push, production deploy, same-commit regression or rollback tag is claimed by this run.
+- Cloudflare bindings are declared in source, but D1 migration application, private R2 access and deployed Worker secret bindings require separate runtime evidence. A local shell with no secret values cannot prove they are missing.
+- `scripts/preflight.mjs` now classifies evidence as `CODE`, `BOUND_RUNTIME`, `RUNTIME_CONFIGURATION` and `LAUNCH`: an unset optional same-origin API base or optional GA4/Clarity is not reported as a launch-missing secret. Configuration presence can only produce `external_e2e_required`, never launch approval.
+- Stripe Test checkout/webhook, OAuth, provider calls, D1 reads/writes, private R2 put/get/delete, email delivery and deployed same-origin API smoke remain external E2E gates. No Stripe order, charge, remote migration, deployment, external service transaction, or real resume/JD processing is claimed by this internal remediation.
+- Formal deploy remains review-gated: the same commit must pass binding verification, route smoke and rollback evidence before launch approval.

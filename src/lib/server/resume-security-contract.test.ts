@@ -25,13 +25,27 @@ describe('resume backend safety contract', () => {
     expect(service).not.toContain("'export_renderer_not_configured'");
   });
   it('enforces ownership, deletion/legal hold, checksum, replay, quotas and revocation server-side', () => {
-    for (const marker of ['owner_user_id', 'owner_session_id', 'checksum_mismatch', 'idempotency_mismatch', 'legal_hold', 'export_in_progress', "entitlement_status = 'active'", 'consumeScan', "status = 'deleted'"]) {
+    for (const marker of ['owner_user_id', 'owner_session_id', 'checksum_mismatch', 'idempotency_mismatch', 'legal_hold', 'export_in_progress', "entitlement_status = 'active'", 'consumeResumeScanAllowance', 'releaseResumeScanAllowance', 'withResumeScanAllowance', "status = 'deleted'"]) {
       expect(service).toContain(marker);
     }
+    expect(service).toContain('return withResumeScanAllowance(session, async (allocation) => {');
   });
   it('keeps canonical nested names and rejects historical hyphenated routes', () => {
     expect(read('docs/stage07-prd-v2.2-final-v4-coverage-matrix.md')).toContain('POST /v1/resume/scans');
     expect(read('docs/stage07-prd-v2.2-final-v4-coverage-matrix.md')).not.toContain('/v1/resume-scans');
+  });
+  it('maps every /api/v1 resume compatibility alias to its canonical handler', () => {
+    const routes = [
+      ['uploads/route.ts', 'uploads/route'], ['uploads/[id]/complete/route.ts', 'uploads/[id]/complete/route'],
+      ['parse-jobs/[id]/route.ts', 'parse-jobs/[id]/route'], ['scans/route.ts', 'scans/route'],
+      ['scans/[id]/route.ts', 'scans/[id]/route'], ['scans/[id]/tailor/route.ts', 'scans/[id]/tailor/route'],
+      ['suggestions/[id]/route.ts', 'suggestions/[id]/route'], ['versions/[id]/route.ts', 'versions/[id]/route'],
+      ['versions/[id]/rescan/route.ts', 'versions/[id]/rescan/route'],
+      ['versions/[id]/exports/route.ts', 'versions/[id]/exports/route'], ['exports/[id]/download/route.ts', 'exports/[id]/download/route'],
+    ];
+    for (const [alias, canonical] of routes) {
+      expect(read(`src/app/api/v1/resume/${alias}`)).toContain(`@/app/v1/resume/${canonical}`);
+    }
   });
   it('binds Resume Pack webhooks and OAuth claims to the same ledger/ownership enforcement', () => {
     const orders = read('src/lib/server/orders.ts');
@@ -73,15 +87,19 @@ describe('resume backend safety contract', () => {
     expect(worker).toContain('env.RESUME_BUCKET.delete');
     expect(worker).toContain('FROM resume_object_deletions');
   });
-  it('publishes the frozen one-role UI contract while preserving the separately tracked server policy', () => {
+  it('enforces the authoritative one-role/JD Pack allowance server-side and in the client contract', () => {
     const legal = read('src/app/[slug]/page.tsx');
     const pricing = read('src/components/PricingCards.tsx');
     expect(legal).toContain('one Pack role/JD slot');
     expect(legal).not.toContain('five Pack role/JD slots');
     expect(pricing).toContain('1 role / JD slot');
     expect(pricing).not.toContain('5 role / JD slots');
-    // Server entitlement migration is intentionally outside this frozen UI-remediation task.
-    expect(service).toContain('roleSlots: { used: Number(row.role_slots_used || 0), limit: 5 }');
+    expect(service).toContain('roleSlots: { used: Math.min(1, Number(row.role_slots_used || 0)), limit: 1 }');
+    expect(service).toContain('const limit = 1;');
+    expect(service).toContain("MIN(1, resume_usage_ledger.role_slots_used + excluded.role_slots_used)");
+    expect(read('docs/resume-api-contract.v2.2.json')).toContain('"roleSlots": 1');
+    expect(read('docs/stage07-ui-remediation-run281-preflight.md')).not.toMatch(/five role\/JD slots/i);
+    expect(read('docs/stage07-ui-remediation-run281-gap-regression-matrix.md')).not.toMatch(/five role\/JD slots/i);
   });
   it('checks renderer availability before debiting export quota', () => {
     const exportStart = service.indexOf('export async function createExport');

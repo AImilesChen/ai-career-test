@@ -17,7 +17,7 @@ The frontend deliberately has no simulated authentication, assessment result, pa
 Run in order:
 
 ```bash
-npm run preflight # expected to exit 2 until external integrations are present
+npm run preflight # emits code/binding/configuration evidence and intentionally exits 1 until a separate external-E2E launch gate exists
 npm run lint
 npm run typecheck
 npm run test

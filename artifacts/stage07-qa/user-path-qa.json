@@ -1,0 +1,62 @@
+{
+  "viewport": "390x844 mobile emulation",
+  "checks": [
+    {
+      "name": "consent choice persists",
+      "passed": true,
+      "evidence": "non-essential analytics rejected and dialog closed"
+    },
+    {
+      "name": "mobile navigation opens",
+      "passed": true,
+      "evidence": "#mobile-nav visible; aria-expanded=true"
+    },
+    {
+      "name": "mobile navigation closes",
+      "passed": true,
+      "evidence": "toggle close restores collapsed state"
+    },
+    {
+      "name": "assessment answer enables next",
+      "passed": true,
+      "evidence": "first answer selected"
+    },
+    {
+      "name": "assessment advances",
+      "passed": true,
+      "evidence": "Question 2 of 40\n5%"
+    },
+    {
+      "name": "resume validation rejects unsupported type",
+      "passed": true,
+      "evidence": "Scan not started\nChoose a PDF or DOCX file.\nDismiss"
+    },
+    {
+      "name": "pricing CTA preserves frozen plan",
+      "passed": true,
+      "evidence": "http://127.0.0.1:3000/test?plan=resume"
+    },
+    {
+      "name": "pricing CTA routes to assessment",
+      "passed": true,
+      "evidence": "http://127.0.0.1:3000/test?plan=resume"
+    },
+    {
+      "name": "workspace uses Google OAuth recovery",
+      "passed": true,
+      "evidence": "http://127.0.0.1:3000/v1/auth/google/start?return_to=%2Fworkspace"
+    },
+    {
+      "name": "workspace bottom cells meet 44px target",
+      "passed": true,
+      "evidence": "[(98, 67), (98, 67), (98, 67), (98, 67)]"
+    },
+    {
+      "name": "legal page reaches footer",
+      "passed": true,
+      "evidence": "AI Policy scroll-end reached"
+    }
+  ],
+  "passed": 11,
+  "total": 11
+}

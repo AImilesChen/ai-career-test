@@ -55,7 +55,8 @@ describe('resume frontend contract states', () => {
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', versionId: 'version-1', suggestions: [{ id: 'suggest-1', title: 'Source: Worked on product', sourceText: 'Worked on product', proposedText: 'Led product', rationale: 'Grounded rewrite', resumeSpanIds: ['span-1'], jdRequirementIds: ['jd-1'], decision: 'proposed' }] });
     mocked.decideSuggestion.mockResolvedValue({ id: 'suggest-1', decision: 'accepted', versionId: 'version-2', acceptedCount: 1 });
     render(<TailoringReview scanId="scan-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Accept change' }));
+    expect(await screen.findByRole('link', { name: 'Source Reference' })).toHaveAttribute('href', '#supported-evidence');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept change' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'accepted' })).toBeInTheDocument());
     expect(screen.getByText('Led product')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review version' })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1/versions/version-2');

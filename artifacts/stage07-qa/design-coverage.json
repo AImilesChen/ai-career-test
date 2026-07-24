@@ -1,0 +1,241 @@
+{
+  "source_zip": "/root/.hermes/profiles/sheji/cache/documents/AI_CAREER_TEST_STAGE06_FINAL_V5_INCREMENTAL/AI_CAREER_TEST_STAGE06_FINAL_V5_INCREMENTAL.zip",
+  "source_zip_sha256": "d712e5831f68515cecec148ac89caccc13554d1e0ca6a2fddf1775985b787233",
+  "canonical_project_id": "17447970697432065222",
+  "design_system_id": "13693652448349200280",
+  "counts": {
+    "frozen_v4": 21,
+    "incremental": 9,
+    "merged": 30,
+    "deprecated": 8
+  },
+  "deprecated_intersection": [],
+  "coverage": [
+    {
+      "key": "home-desktop",
+      "screen_id": "10903352059635575854",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/page.tsx + src/components/HomepageSections.tsx"
+    },
+    {
+      "key": "home-mobile",
+      "screen_id": "261532257546835110",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/page.tsx + src/components/HomepageSections.tsx"
+    },
+    {
+      "key": "test-desktop",
+      "screen_id": "3962972547163878224",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/test/page.tsx + src/components/TestFlow.tsx"
+    },
+    {
+      "key": "test-mobile-cookie",
+      "screen_id": "9961455096545084033",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/test/page.tsx + src/components/TestFlow.tsx"
+    },
+    {
+      "key": "pricing-desktop",
+      "screen_id": "2879148458845751589",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/pricing/page.tsx + src/components/PricingCards.tsx"
+    },
+    {
+      "key": "pricing-mobile",
+      "screen_id": "7162698955077664672",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/pricing/page.tsx + src/components/PricingCards.tsx"
+    },
+    {
+      "key": "workspace-desktop",
+      "screen_id": "1654767368661505946",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/workspace/page.tsx + src/components/resume/ResumeWorkspace.tsx"
+    },
+    {
+      "key": "workspace-mobile",
+      "screen_id": "1991980295190636467",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/workspace/page.tsx + src/components/resume/ResumeWorkspace.tsx"
+    },
+    {
+      "key": "state-desktop",
+      "screen_id": "7409330221661372446",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/components/ConsentBanner.tsx + src/components/CheckoutPreview.tsx + src/components/PaidReportPanel.tsx"
+    },
+    {
+      "key": "privacy-desktop",
+      "screen_id": "179598345986547941",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "privacy-mobile",
+      "screen_id": "6581797508926191582",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "terms-desktop",
+      "screen_id": "9286856109002423058",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "terms-mobile",
+      "screen_id": "582514144677719857",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "cookie-policy-desktop",
+      "screen_id": "14288551116709387296",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "cookie-policy-mobile",
+      "screen_id": "4995887425851736440",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "refund-desktop",
+      "screen_id": "11176443077355409730",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "refund-mobile",
+      "screen_id": "3377725813319084191",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "disclaimer-desktop",
+      "screen_id": "2630473185084651287",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "disclaimer-mobile",
+      "screen_id": "9224001015811562816",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "ai-policy-desktop",
+      "screen_id": "9688153913206779800",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "ai-policy-mobile",
+      "screen_id": "16513992295622105768",
+      "scope": "frozen_v4",
+      "status": "covered",
+      "implementation": "src/app/[slug]/page.tsx"
+    },
+    {
+      "key": "ats-checker-desktop",
+      "screen_id": "6056349929288037895",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/page.tsx + src/components/resume/ResumeUpload.tsx"
+    },
+    {
+      "key": "tailoring-desktop",
+      "screen_id": "17863603862001145082",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/tailor/page.tsx + src/components/resume/TailoringReview.tsx"
+    },
+    {
+      "key": "version-export-desktop",
+      "screen_id": "6056349929288039560",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/versions/[version_id]/page.tsx + src/components/resume/VersionExportView.tsx"
+    },
+    {
+      "key": "scan-evidence-desktop",
+      "screen_id": "4374297228350108623",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/page.tsx + src/components/resume/ResumeScanView.tsx"
+    },
+    {
+      "key": "ats-checker-mobile",
+      "screen_id": "15447839133334120088",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/page.tsx + src/components/resume/ResumeUpload.tsx"
+    },
+    {
+      "key": "scan-evidence-mobile",
+      "screen_id": "14229519366146282603",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/page.tsx + src/components/resume/ResumeScanView.tsx"
+    },
+    {
+      "key": "tailoring-mobile",
+      "screen_id": "10541560472562166880",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/tailor/page.tsx + src/components/resume/TailoringReview.tsx"
+    },
+    {
+      "key": "version-export-mobile",
+      "screen_id": "2441766635162664677",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/app/ats-resume-checker/scan/[scan_id]/versions/[version_id]/page.tsx + src/components/resume/VersionExportView.tsx"
+    },
+    {
+      "key": "access-states-mobile",
+      "screen_id": "2833670840189965361",
+      "scope": "incremental",
+      "status": "covered",
+      "implementation": "src/components/RouteChrome.tsx + src/components/AuthControls.tsx + src/components/CheckoutPreview.tsx + src/components/resume/ResumeWorkspace.tsx"
+    }
+  ],
+  "minimal_changes": [
+    "Tailoring Source Reference is now an independent local evidence anchor with a 44px minimum target.",
+    "Workspace content now keeps min-width:0 at the responsive breakpoint, fixing the concrete 390x844 widening without global overflow clipping.",
+    "Workspace Test/Coach/Jobs/Results bottom cells were already >=48px and required no behavior change."
+  ],
+  "product_fact_checks": {
+    "prices": [
+      "$0.00",
+      "$9.99",
+      "$19.99"
+    ],
+    "auth": "Google OAuth",
+    "payment": "Stripe Test; one-time; no subscription",
+    "ai": "OpenRouter -> OpenAI; no DeepSeek",
+    "private_model_boundary": "resume/JD/personal-history are excluded from model payloads"
+  }
+}

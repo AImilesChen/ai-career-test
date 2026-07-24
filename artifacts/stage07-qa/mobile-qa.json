@@ -1,0 +1,117 @@
+{
+  "viewport": "390x844 mobile emulation",
+  "routes": [
+    {
+      "route": "/",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/test",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/pricing",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/ats-resume-checker",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/workspace",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/privacy",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/terms",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/cookie-policy",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/refund-policy",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/disclaimer",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    },
+    {
+      "route": "/ai-policy",
+      "badTargets": [],
+      "bodyScrollWidth": 390,
+      "clientWidth": 390,
+      "innerHeight": 844,
+      "innerWidth": 390,
+      "overflow": false,
+      "scrollWidth": 390
+    }
+  ],
+  "overflow_failures": [],
+  "target_failures": []
+}

@@ -23,7 +23,7 @@ describe('header authentication actions', () => {
     mockedApi.logout.mockReset();
   });
 
-  it('prioritizes Workspace and moves sign out into the account menu for signed-in users', async () => {
+  it('keeps Workspace as the only signed-in header action and moves sign out into the account menu', async () => {
     mockedApi.getSession.mockResolvedValue({
       user: { id: 'user-1', email: 'minjian@example.com', name: 'MinJian' },
     });
@@ -33,7 +33,7 @@ describe('header authentication actions', () => {
     const accountButton = await screen.findByRole('button', { name: /account menu for minjian/i });
     expect(screen.getByRole('link', { name: 'Workspace' })).toHaveAttribute('href', '/workspace');
     expect(screen.getByRole('link', { name: 'Workspace' })).toHaveClass('btn-primary');
-    expect(screen.getByRole('link', { name: 'Start New Test' })).toHaveAttribute('href', '/test');
+    expect(screen.queryByRole('link', { name: 'Start New Test' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
 
     fireEvent.click(accountButton);

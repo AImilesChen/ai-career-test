@@ -79,7 +79,6 @@ export function AuthControls() {
     const displayName = user.name || user.email;
     return (
       <div className="auth-controls auth-controls-signed-in">
-        <Link className="auth-new-test" href="/test">Start New Test</Link>
         <Link className="btn btn-primary" href="/workspace">Workspace</Link>
         <div className="account-menu" ref={accountMenu}>
           <button

@@ -82,8 +82,6 @@ export function Header() {
         <nav className="desktop main-nav" aria-label="Main navigation">{navLinks()}</nav>
         <div className="desktop header-actions">
           <AuthControls />
-          <Link className="btn btn-quiet" href="/workspace">Workspace</Link>
-          <Link className="btn btn-primary" href="/test">Start Free Test</Link>
         </div>
         <button
           ref={menuButton}
@@ -104,9 +102,7 @@ export function Header() {
         <nav ref={drawer} id="mobile-nav" aria-label="Mobile navigation" aria-modal="true" role="dialog" className="mobile-nav">
           <div className="shell mobile-nav-inner">
             {navLinks(true)}
-            <Link className="mobile-nav-link" href="/workspace" onClick={() => setOpen(false)}>Workspace</Link>
             <div className="mobile-auth"><AuthControls /></div>
-            <Link className="btn btn-primary" href="/test" onClick={() => setOpen(false)}>Start Free Test</Link>
           </div>
         </nav>
         </>

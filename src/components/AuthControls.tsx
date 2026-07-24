@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type SessionUser } from '@/lib/api';
 
 export function AuthControls() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [message, setMessage] = useState('');
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountMenu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -31,6 +34,22 @@ export function AuthControls() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!accountOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!accountMenu.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountOpen(false);
+    };
+    window.addEventListener('pointerdown', closeOnOutsideClick);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('pointerdown', closeOnOutsideClick);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountOpen]);
+
   function signIn() {
     setMessage('');
     try {
@@ -46,6 +65,7 @@ export function AuthControls() {
     setMessage('');
     try {
       await api.logout();
+      setAccountOpen(false);
       setUser(null);
       setState('ready');
     } catch (error) {
@@ -56,18 +76,40 @@ export function AuthControls() {
 
   if (state === 'loading') return <span className="auth-status">Checking account…</span>;
   if (user) {
+    const displayName = user.name || user.email;
     return (
-      <div className="auth-controls">
-        <span title={user.email}>{user.name || user.email}</span>
-        <button className="btn btn-secondary" onClick={signOut}>Sign out</button>
+      <div className="auth-controls auth-controls-signed-in">
+        <Link className="auth-new-test" href="/test">Start New Test</Link>
+        <Link className="btn btn-primary" href="/workspace">Workspace</Link>
+        <div className="account-menu" ref={accountMenu}>
+          <button
+            type="button"
+            className="account-menu-trigger"
+            aria-label={`Account menu for ${displayName}`}
+            aria-expanded={accountOpen}
+            aria-controls="account-menu-panel"
+            onClick={() => setAccountOpen((current) => !current)}
+          >
+            <span className="account-avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</span>
+            <span className="account-name" title={user.email}>{displayName}</span>
+            <span aria-hidden="true">⌄</span>
+          </button>
+          {accountOpen && (
+            <div className="account-menu-panel" id="account-menu-panel" aria-label="Account actions">
+              <span>Signed in as {displayName}</span>
+              <small>{user.email}</small>
+              <button type="button" onClick={signOut}>Sign out</button>
+            </div>
+          )}
+        </div>
         {message && <span role="alert" className="error">{message}</span>}
       </div>
     );
   }
   return (
     <div className="auth-controls">
-      <button className="btn btn-secondary" onClick={signIn}>Continue with Google</button>
-      {state === 'failed' && <span className="auth-note">Secure sign-in is not connected.</span>}
+      <button className="auth-sign-in" onClick={signIn}>Sign in</button>
+      <Link className="btn btn-primary" href="/test">Start Free Test</Link>
       {message && <span role="alert" className="error">{message}</span>}
     </div>
   );

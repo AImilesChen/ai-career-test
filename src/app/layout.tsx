@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import './globals.css';
 import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
@@ -47,7 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <a className="skip" href="#main">Skip to content</a>
-        <RouteChrome>{children}</RouteChrome>
+        <Suspense fallback={<div id="route-content">{children}</div>}><RouteChrome>{children}</RouteChrome></Suspense>
         <ConsentAnalytics />
         <ConsentBanner />
         <script type="application/ld+json">{JSON.stringify([websiteSchema, organizationSchema])}</script>

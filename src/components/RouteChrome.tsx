@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Header } from './Header';
 import { Footer } from './Footer';
 
@@ -25,16 +25,16 @@ function AssessmentBar() {
   );
 }
 
-function WorkspaceMobileNav({ pathname }: { pathname: string }) {
+function WorkspaceMobileNav({ pathname, workspaceTab }: { pathname: string; workspaceTab: string | null }) {
   return <nav className="workspace-mobile-nav" aria-label="Workspace shortcuts">
     <Link href="/test"><span aria-hidden="true">◇</span><span>Test</span></Link>
-    <Link href="/workspace?tab=coach"><span aria-hidden="true">○</span><span>Coach</span></Link>
-    <Link href="/workspace?tab=jobs"><span aria-hidden="true">□</span><span>Jobs</span></Link>
-    <Link href="/workspace" aria-current={pathname === '/workspace' || pathname.startsWith('/results/') ? 'page' : undefined}><span aria-hidden="true">▤</span><span>Results</span></Link>
+    <Link href="/workspace?tab=coach" aria-current={pathname === '/coach' || (pathname === '/workspace' && workspaceTab === 'coach') ? 'page' : undefined}><span aria-hidden="true">○</span><span>Coach</span></Link>
+    <Link href="/workspace?tab=jobs" aria-current={pathname === '/job-feed' || (pathname === '/workspace' && workspaceTab === 'jobs') ? 'page' : undefined}><span aria-hidden="true">□</span><span>Jobs</span></Link>
+    <Link href="/workspace" aria-current={pathname.startsWith('/results/') || (pathname === '/workspace' && workspaceTab !== 'coach' && workspaceTab !== 'jobs') ? 'page' : undefined}><span aria-hidden="true">▤</span><span>Results</span></Link>
   </nav>;
 }
 
-function WorkspaceBar({ pathname }: { pathname: string }) {
+function WorkspaceBar({ pathname, workspaceTab }: { pathname: string; workspaceTab: string | null }) {
   const links = [
     ['My Reports', '/workspace'],
     ['Resume Tools', '/ats-resume-checker'],
@@ -44,9 +44,9 @@ function WorkspaceBar({ pathname }: { pathname: string }) {
       <div className="shell workspace-header-row">
         <Link className="brand" href="/">AI Career Test</Link>
         <nav aria-label="Workspace navigation">
-          {links.map(([label, href]) => <Link key={href} className="workspace-nav-link" aria-current={(href === '/workspace' ? pathname === href || pathname.startsWith('/results/') : pathname.startsWith(href)) ? 'page' : undefined} href={href}>{label}</Link>)}
-          <Link className="workspace-nav-link" href="/workspace?tab=coach">Career Coach</Link>
-          <Link className="workspace-nav-link" href="/workspace?tab=jobs">Job Feed</Link>
+          {links.map(([label, href]) => <Link key={href} className="workspace-nav-link" aria-current={(href === '/workspace' ? pathname.startsWith('/results/') || (pathname === href && workspaceTab !== 'coach' && workspaceTab !== 'jobs') : pathname.startsWith(href)) ? 'page' : undefined} href={href}>{label}</Link>)}
+          <Link className="workspace-nav-link" aria-current={pathname === '/coach' || (pathname === '/workspace' && workspaceTab === 'coach') ? 'page' : undefined} href="/workspace?tab=coach">Career Coach</Link>
+          <Link className="workspace-nav-link" aria-current={pathname === '/job-feed' || (pathname === '/workspace' && workspaceTab === 'jobs') ? 'page' : undefined} href="/workspace?tab=jobs">Job Feed</Link>
         </nav>
         <Link className="btn btn-secondary workspace-home" href="/">Home</Link>
       </div>
@@ -56,13 +56,14 @@ function WorkspaceBar({ pathname }: { pathname: string }) {
 
 export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const workspaceTab = useSearchParams().get('tab');
   const mode = routeMode(pathname);
   return (
     <>
-      {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <WorkspaceBar pathname={pathname} />}
+      {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <WorkspaceBar pathname={pathname} workspaceTab={workspaceTab} />}
       <div id="route-content">{children}</div>
       {mode === 'public' && <div id="route-footer"><Footer /></div>}
-      {mode === 'workspace' && <WorkspaceMobileNav pathname={pathname} />}
+      {mode === 'workspace' && <WorkspaceMobileNav pathname={pathname} workspaceTab={workspaceTab} />}
     </>
   );
 }

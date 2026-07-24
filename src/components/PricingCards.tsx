@@ -43,8 +43,8 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
         ))}
       </section>
       <div className="public-v5-addon-note">
-        <strong>Eligible $10 add-on</strong>
-        <span>Available only after a fulfilled Full Career Report purchase for the same user and assessment, within 30 calendar days.</span>
+        <strong>Upgrade later for $10</strong>
+        <span>Already bought the $9.99 Full Career Report? Within 30 days, upgrade the same assessment to the Resume Direction Pack for $10—your total stays $19.99. Adds 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports; no extra report or Career Coach quota.</span>
       </div>
       <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Payments are not currently live.</p>
     </div>

@@ -19,6 +19,10 @@ describe('PricingCards', () => {
     expect(screen.getByText('$19.99')).toBeInTheDocument();
     expect(screen.getByText(/no subscription or automatic renewal/i)).toBeInTheDocument();
     expect(screen.getAllByText('Tax included · one-time purchase')).toHaveLength(2);
+    expect(screen.getByText('Upgrade later for $10')).toBeInTheDocument();
+    expect(screen.getByText(/your total stays \$19\.99/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports/i)).toBeInTheDocument();
+    expect(screen.getByText(/no extra report or Career Coach quota/i)).toBeInTheDocument();
   });
 
   it('exposes the free route only through its independent card CTA', () => {

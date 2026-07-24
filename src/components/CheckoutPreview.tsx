@@ -121,9 +121,9 @@ export function CheckoutPreview({
         )}
         {addonEligible && (
           <div className="notice">
-            <strong>Add Resume Direction for $10.00</strong>
-            <p>This one-time add-on is available for 30 days after your fulfilled Full Career Report. It does not add another Coach quota.</p>
-            <button className="btn btn-secondary" disabled={state === 'loading'} onClick={addResumeDirection}>Continue to secure add-on checkout</button>
+            <strong>Upgrade to Resume Direction Pack — $10</strong>
+            <p>Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports to this assessment within 30 days. Your total across both purchases stays $19.99. This does not add another report or another Career Coach quota.</p>
+            <button className="btn btn-secondary" disabled={state === 'loading'} onClick={addResumeDirection}>Upgrade to Resume Direction Pack — $10</button>
           </div>
         )}
         <div className="choice-list" role="radiogroup" aria-label="Report option">

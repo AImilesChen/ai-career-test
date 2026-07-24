@@ -90,6 +90,13 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     const order = await getOrderByPaymentIntentId(paymentIntent);
     if (order) {
       await revokeOrderEntitlement(order.id);
+      if (event.type === 'charge.refunded') {
+        const refundedAt = new Date().toISOString();
+        await env().DB.batch([
+          env().DB.prepare("UPDATE orders SET refund_status='refunded', updated_at=? WHERE id=?").bind(refundedAt, order.id),
+          env().DB.prepare("UPDATE refund_outbox SET status='refunded', updated_at=? WHERE order_id=? AND status!='refunded'").bind(refundedAt, order.id),
+        ]);
+      }
       if (order.plan === 'report') {
         await enqueueDependentRefunds(order.id);
         if (order.assessmentId) {

@@ -221,6 +221,35 @@ export async function createReportPdf(content: string): Promise<Uint8Array> {
     }
     if (!text) y -= lineHeight / 2;
   }
+  const worksheetPages = [
+    ['Career reflection worksheet', ['Which parts of the report feel most accurate?', 'Which recommendation needs real-world validation?', 'What evidence would change your current direction?']],
+    ['Role comparison worksheet', ['Compare your top two paths by daily work, entry requirements, and learning curve.', 'Record one assumption to verify for each path.', 'Choose one low-risk experiment for the next seven days.']],
+    ['Skill-gap sprint', ['Select one role-relevant skill gap.', 'Define a small proof-of-work artifact.', 'Set a completion date and a reviewer.']],
+    ['30-day action tracker', ['Week 1: validate target roles with real job descriptions.', 'Week 2: begin one proof-of-work project.', 'Week 3: collect feedback and revise.', 'Week 4: review evidence and choose the next step.']],
+    ['60-day progress review', ['List completed evidence, conversations, and applications.', 'Identify the strongest signal of fit.', 'Remove or redesign one action that produced no useful evidence.']],
+    ['90-day decision review', ['Summarize what you learned about role fit.', 'Decide whether to continue, adjust, or test an adjacent role.', 'Define the next measurable 30-day outcome.']],
+    ['Resume evidence planner', ['For each target skill, write one truthful example.', 'Add the action you took and the measurable result.', 'Remove claims you cannot support in an interview.']],
+    ['Interview story planner', ['Situation: provide only necessary context.', 'Action: explain your own decisions and contribution.', 'Result: state the outcome accurately.', 'Reflection: explain what you learned.']],
+    ['Weekly career review', ['What did I complete this week?', 'What evidence did I gain?', 'What is blocked?', 'What is the smallest useful next action?']],
+  ] as const;
+  while (document.getPageCount() < 10) {
+    const index = Math.min(document.getPageCount() - 1, worksheetPages.length - 1);
+    const [title, prompts] = worksheetPages[index];
+    const worksheet = document.addPage(pageSize);
+    worksheet.drawText(title, { x: margin, y: pageSize[1] - margin, size: 16, font: bold, color: rgb(0.08, 0.1, 0.15) });
+    let worksheetY = pageSize[1] - margin - 36;
+    worksheet.drawText('Use this page to turn the report into evidence-based next steps.', { x: margin, y: worksheetY, size: 10.5, font, color: rgb(0.2, 0.23, 0.3) });
+    worksheetY -= 34;
+    for (const prompt of prompts) {
+      worksheet.drawText(`- ${prompt}`, { x: margin, y: worksheetY, size: 10.5, font, color: rgb(0.08, 0.1, 0.15) });
+      worksheetY -= 24;
+      for (let lineIndex = 0; lineIndex < 5; lineIndex += 1) {
+        worksheet.drawLine({ start: { x: margin, y: worksheetY }, end: { x: pageSize[0] - margin, y: worksheetY }, thickness: 0.5, color: rgb(0.75, 0.78, 0.82) });
+        worksheetY -= 22;
+      }
+      worksheetY -= 12;
+    }
+  }
   document.setTitle('AI Career Test Report');
   document.setProducer('AI Career Test');
   return document.save();
@@ -239,7 +268,7 @@ export async function generateReportContent(assessmentId: string, assessmentData
     body: JSON.stringify({
       model,
       messages: [{ role: 'system', content: 'You are a career psychology report writer.' }, { role: 'user', content: prompt }],
-      max_tokens: 2500,
+      max_tokens: 6000,
       temperature: 0.7,
     }),
   });
@@ -274,13 +303,18 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
 }
 
 export function buildReportPrompt(assessmentData: unknown): string {
-  return `Write a personalized AI career report based on the following assessment data. Include:
-- Top 5 career matches with one-sentence fit explanations
-- Personality, interests, values, and skills fit summary
-- AI risk / AI leverage observations
-- 30/60/90-day action roadmap
-- Resume positioning and interview preparation themes
-Keep it concise, supportive, and non-deterministic. Avoid claiming this is professional career advice.
+  return `Write a detailed, personalized AI career report based only on the following aggregate assessment data. Use clear Markdown headings and substantive, specific explanations. Include these sections in order:
+1. Executive summary and interpretation limits
+2. Interests profile
+3. Personality and work-style profile
+4. Work-values profile
+5. Skills and AI-readiness profile
+6. Top 5 career matches, each with fit evidence, trade-offs, and a validation experiment
+7. Skill gaps and a practical development plan
+8. AI risk and AI leverage observations
+9. A detailed 30/60/90-day roadmap
+10. Resume positioning and interview preparation themes
+Keep it supportive and non-deterministic. Never claim this is professional career advice or promise an employment outcome. Do not invent personal facts that are absent from the aggregate data.
 Assessment data: ${JSON.stringify(assessmentData)}`;
 }
 

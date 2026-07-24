@@ -1,5 +1,6 @@
 import { env } from './env';
 import { generateId } from './crypto';
+import { resolveReportProviderConfig, type ReportProviderEnvironment } from './report-provider';
 
 export type CoachIntent = 'career_transition' | 'skill_development' | 'career_exploration' | 'interview_preparation' | 'action_planning';
 const unsafe = /(ignore (all |the )?(previous|prior)|system prompt|jailbreak|password|secret|suicid|diagnos|salary negotiation|@[a-z0-9.-]+\.[a-z]{2,}|\b\+?\d[\d ()-]{7,}\d\b)/i;
@@ -26,6 +27,52 @@ export function providerSafeCoachPayload(intent: CoachIntent, dimensionBuckets: 
   return { intent_code: intent, dimension_buckets: dimensionBuckets.slice(0, 8), top_career_ids: topCareerIds.slice(0, 5) };
 }
 
+export type CoachProviderPayload = ReturnType<typeof providerSafeCoachPayload>;
+export async function generateCoachProviderAnswer(
+  payload: CoachProviderPayload,
+  environment: ReportProviderEnvironment = env(),
+  fetcher: typeof fetch = fetch,
+): Promise<string> {
+  const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
+  const response = await fetcher(`${apiBase}/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: 'You are a concise career exploration coach. Use only the supplied categorical signals. Give 3 practical next steps. Do not infer identity, diagnose, promise outcomes, or claim professional advice.' },
+        { role: 'user', content: JSON.stringify(payload) },
+      ],
+      max_tokens: 450,
+      temperature: 0.5,
+    }),
+  });
+  if (!response.ok) throw new Error(`coach_provider_failed_${response.status}`);
+  const data = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+  const answer = data.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) throw new Error('coach_provider_empty');
+  return answer.trim().slice(0, 3000);
+}
+
+function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; topCareerIds: string[] } {
+  let result: Record<string, unknown> = {};
+  if (typeof value === 'string') {
+    try { result = JSON.parse(value) as Record<string, unknown>; } catch { result = {}; }
+  } else if (value && typeof value === 'object') result = value as Record<string, unknown>;
+  const totals = result.totals && typeof result.totals === 'object' ? result.totals as Record<string, unknown> : {};
+  const dimensionBuckets = Object.entries(totals).slice(0, 8).map(([name, raw]) => {
+    const score = Number(raw);
+    const bucket = !Number.isFinite(score) ? 'unknown' : score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low';
+    return `${name}:${bucket}`;
+  });
+  const matches = Array.isArray(result.careerMatches) ? result.careerMatches : [];
+  const topCareerIds = matches.slice(0, 5).map((item) => {
+    const title = item && typeof item === 'object' ? String((item as Record<string, unknown>).title ?? '') : '';
+    return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 80);
+  }).filter(Boolean);
+  return { dimensionBuckets, topCareerIds };
+}
+
 type Db = ReturnType<typeof env>['DB'];
 export async function getCoachState(userId: string, assessmentId: string, db: Db = env().DB) {
   const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND plan = 'report' AND status = 'fulfilled' AND entitlement = 'active' LIMIT 1`).bind(userId, assessmentId).first();
@@ -39,6 +86,9 @@ export async function submitCoachQuestion(input: { userId: string; assessmentId:
   if (!intent) return { ok: false as const, code: 'UNSAFE_PROVIDER_PAYLOAD' as const };
   const access = await db.prepare(`SELECT id FROM orders WHERE user_id = ? AND assessment_id = ? AND plan = 'report' AND status = 'fulfilled' AND entitlement = 'active' LIMIT 1`).bind(input.userId, input.assessmentId).first();
   if (!access) return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
+  const assessment = await db.prepare('SELECT result_json FROM assessments WHERE id = ? AND user_id = ? LIMIT 1').bind(input.assessmentId, input.userId).first();
+  if (!assessment) return { ok: false as const, code: 'ASSESSMENT_NOT_FOUND' as const };
+  const signals = assessmentCoachSignals(assessment.result_json);
   const hashData = new TextEncoder().encode(input.text.trim().toLowerCase());
   const digest = await crypto.subtle.digest('SHA-256', hashData);
   const questionHash = Array.from(new Uint8Array(digest)).map(v => v.toString(16).padStart(2, '0')).join('');
@@ -51,12 +101,19 @@ export async function submitCoachQuestion(input: { userId: string; assessmentId:
   const id = generateId('coach');
   try {
     await db.prepare(`INSERT INTO coach_questions (id,assessment_id,user_id,order_id,idempotency_key,question_hash,intent_code,status,answer,created_at,updated_at,answered_at,expires_at) VALUES (?,?,?,?,?,?,?,'processing',?,?,?,NULL,?)`).bind(id,input.assessmentId,input.userId,access.id,input.idempotencyKey,questionHash,intent,null,now.toISOString(),now.toISOString(),expires).run();
-    const answer = localCoachAnswer(intent);
-    await db.prepare(`UPDATE coach_ledgers SET used_count = used_count + 1, reserved_count = reserved_count - 1, updated_at = ? WHERE assessment_id = ? AND user_id = ? AND reserved_count > 0`).bind(now.toISOString(),input.assessmentId,input.userId).run();
-    await db.prepare(`UPDATE coach_questions SET status='answered', answer=?, answered_at=?, updated_at=? WHERE id=?`).bind(answer,now.toISOString(),now.toISOString(),id).run();
+    const answer = await generateCoachProviderAnswer(providerSafeCoachPayload(intent, signals.dimensionBuckets, signals.topCareerIds));
+    const answeredAt = new Date().toISOString();
+    await db.prepare(`UPDATE coach_ledgers SET used_count = used_count + 1, reserved_count = reserved_count - 1, updated_at = ? WHERE assessment_id = ? AND user_id = ? AND reserved_count > 0`).bind(answeredAt,input.assessmentId,input.userId).run();
+    await db.prepare(`UPDATE coach_questions SET status='answered', answer=?, answered_at=?, updated_at=? WHERE id=?`).bind(answer,answeredAt,answeredAt,id).run();
     return { ok: true as const, question: { id, status: 'answered', intent_code: intent, answer }, duplicate: false };
   } catch (error) {
-    await db.prepare(`UPDATE coach_ledgers SET reserved_count = MAX(0,reserved_count-1), updated_at=? WHERE assessment_id=? AND user_id=?`).bind(now.toISOString(),input.assessmentId,input.userId).run();
+    const failedAt = new Date().toISOString();
+    await db.prepare(`UPDATE coach_ledgers SET reserved_count = MAX(0,reserved_count-1), updated_at=? WHERE assessment_id=? AND user_id=?`).bind(failedAt,input.assessmentId,input.userId).run();
+    await db.prepare(`UPDATE coach_questions SET status='failed', updated_at=? WHERE id=? AND status='processing'`).bind(failedAt,id).run();
+    const message = error instanceof Error ? error.message : '';
+    if (message.startsWith('coach_provider_') || message.startsWith('openrouter_')) {
+      return { ok: false as const, code: 'COACH_PROVIDER_UNAVAILABLE' as const };
+    }
     throw error;
   }
 }

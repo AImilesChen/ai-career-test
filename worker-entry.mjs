@@ -1,5 +1,6 @@
 // Thin entrypoint around the generated OpenNext worker. Run `npm run cf:build`
 // before Wrangler so `.open-next/worker.js` exists.
+import { processRefundOutboxBatch } from './worker-jobs.ts';
 import nextWorker, {
   BucketCachePurge,
   DOQueueHandler,
@@ -53,7 +54,10 @@ async function cleanupExpiredData(env, now = new Date()) {
 const worker = {
   fetch: nextWorker.fetch.bind(nextWorker),
   scheduled(_controller, env, ctx) {
-    ctx.waitUntil(cleanupExpiredData(env));
+    ctx.waitUntil(Promise.all([
+      cleanupExpiredData(env),
+      processRefundOutboxBatch(env),
+    ]));
   },
 };
 

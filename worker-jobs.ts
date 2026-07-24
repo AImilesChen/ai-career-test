@@ -1,0 +1,90 @@
+type D1Result = { meta?: { changes?: number } };
+type D1Statement = {
+  bind(...values: unknown[]): D1Statement;
+  all(): Promise<{ results?: Array<Record<string, unknown>> }>;
+  run(): Promise<D1Result>;
+};
+type D1Database = {
+  prepare(sql: string): D1Statement;
+  batch(statements: D1Statement[]): Promise<unknown>;
+};
+type RefundEnvironment = { DB: D1Database; STRIPE_TEST_SECRET_KEY?: string };
+type RefundRow = { refund_id: string; order_id: string; payment_intent_id?: string; amount: number };
+
+export async function processRefundOutboxBatch(
+  environment: RefundEnvironment,
+  options: { fetcher?: typeof fetch; now?: Date; limit?: number } = {},
+) {
+  const fetcher = options.fetcher ?? fetch;
+  const now = options.now ?? new Date();
+  const nowIso = now.toISOString();
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
+  const staleProcessingBefore = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const result = { selected: 0, processing: 0, refunded: 0, failed: 0, manualAction: 0 };
+  const selected = await environment.DB.prepare(
+    `SELECT r.id AS refund_id, r.order_id, o.payment_intent_id, o.amount
+     FROM refund_outbox r JOIN orders o ON o.id = r.order_id
+     WHERE ((r.status IN ('pending','failed') AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= ?))
+            OR (r.status='processing' AND r.updated_at <= ?))
+       AND r.attempts < 20
+     ORDER BY r.created_at LIMIT ?`,
+  ).bind(nowIso, staleProcessingBefore, limit).all();
+  const rows = (selected.results ?? []) as unknown as RefundRow[];
+  result.selected = rows.length;
+
+  for (const row of rows) {
+    if (!environment.STRIPE_TEST_SECRET_KEY || !row.payment_intent_id) {
+      await environment.DB.prepare(
+        `UPDATE refund_outbox SET status='manual_action', attempts=attempts+1,
+         last_error_code='refund_configuration_unavailable', updated_at=? WHERE id=? AND status IN ('pending','failed','processing')`,
+      ).bind(nowIso, row.refund_id).run();
+      result.manualAction += 1;
+      continue;
+    }
+
+    const claim = await environment.DB.prepare(
+      `UPDATE refund_outbox SET status='processing', attempts=attempts+1, updated_at=?
+       WHERE id=? AND ((status IN ('pending','failed') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+                       OR (status='processing' AND updated_at <= ?))`,
+    ).bind(nowIso, row.refund_id, nowIso, staleProcessingBefore).run();
+    if (Number(claim.meta?.changes ?? 0) !== 1) continue;
+
+    try {
+      const response = await fetcher('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${environment.STRIPE_TEST_SECRET_KEY}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Idempotency-Key': `refund-outbox-${row.refund_id}`,
+        },
+        body: new URLSearchParams({ payment_intent: row.payment_intent_id, amount: String(row.amount) }),
+      });
+      if (!response.ok) throw new Error(`stripe_refund_${response.status}`);
+      const refund = await response.json() as { id?: string; status?: string };
+      if (!refund.id || !['succeeded', 'pending'].includes(refund.status ?? '')) throw new Error('stripe_refund_invalid_response');
+
+      if (refund.status === 'pending') {
+        await environment.DB.batch([
+          environment.DB.prepare("UPDATE refund_outbox SET status='processing', stripe_refund_id=?, last_error_code=NULL, updated_at=? WHERE id=?").bind(refund.id, nowIso, row.refund_id),
+          environment.DB.prepare("UPDATE orders SET entitlement='revoked', refund_status='processing', updated_at=? WHERE id=?").bind(nowIso, row.order_id),
+        ]);
+        result.processing += 1;
+      } else {
+        await environment.DB.batch([
+          environment.DB.prepare("UPDATE refund_outbox SET status='refunded', stripe_refund_id=?, last_error_code=NULL, updated_at=? WHERE id=?").bind(refund.id, nowIso, row.refund_id),
+          environment.DB.prepare("UPDATE orders SET status='refunded', entitlement='revoked', refund_status='refunded', updated_at=? WHERE id=?").bind(nowIso, row.order_id),
+        ]);
+        result.refunded += 1;
+      }
+    } catch (error) {
+      const code = error instanceof Error ? error.message.slice(0, 100) : 'stripe_refund_failed';
+      const nextAttemptAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+      await environment.DB.batch([
+        environment.DB.prepare("UPDATE refund_outbox SET status='failed', last_error_code=?, next_attempt_at=?, updated_at=? WHERE id=?").bind(code, nextAttemptAt, nowIso, row.refund_id),
+        environment.DB.prepare("UPDATE orders SET refund_status='failed', updated_at=? WHERE id=?").bind(nowIso, row.order_id),
+      ]);
+      result.failed += 1;
+    }
+  }
+  return result;
+}

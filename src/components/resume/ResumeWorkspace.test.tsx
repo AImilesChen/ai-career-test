@@ -11,7 +11,10 @@ vi.mock('@/lib/api', async (original) => {
 const mockedApi = vi.mocked(api);
 
 describe('resume workspace access states', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
 
   it('uses direct Google OAuth recovery when the verified session is anonymous', async () => {
     mockedApi.getSession.mockResolvedValue({ user: null });

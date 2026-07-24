@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from selenium import webdriver
@@ -8,7 +9,7 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
-BASE = "http://127.0.0.1:3000"
+BASE = (os.environ.get("QA_BASE_URL") or "http://127.0.0.1:3000").rstrip("/")
 OUT = Path("artifacts/stage07-qa")
 OUT.mkdir(parents=True, exist_ok=True)
 fixture = OUT / "invalid-resume.txt"

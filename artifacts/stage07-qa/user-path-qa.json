@@ -34,17 +34,17 @@
     {
       "name": "pricing CTA preserves frozen plan",
       "passed": true,
-      "evidence": "http://127.0.0.1:3000/test?plan=resume"
+      "evidence": "http://127.0.0.1:3100/test?plan=resume"
     },
     {
       "name": "pricing CTA routes to assessment",
       "passed": true,
-      "evidence": "http://127.0.0.1:3000/test?plan=resume"
+      "evidence": "http://127.0.0.1:3100/test?plan=resume"
     },
     {
       "name": "workspace uses Google OAuth recovery",
       "passed": true,
-      "evidence": "http://127.0.0.1:3000/v1/auth/google/start?return_to=%2Fworkspace"
+      "evidence": "http://127.0.0.1:3100/v1/auth/google/start?return_to=%2Fworkspace"
     },
     {
       "name": "workspace bottom cells meet 44px target",

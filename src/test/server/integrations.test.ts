@@ -127,7 +127,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENAI_API_KEY: 'legacy-mismatch', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
@@ -144,7 +144,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
@@ -159,7 +159,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
       ...providerOverride,
     });
@@ -175,7 +175,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
@@ -188,7 +188,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENROUTER_API_KEY: 'x', OPENROUTER_BASE_URL: 'https://api.openai.com/v1',
       OPENROUTER_MODEL: 'openai/gpt-4o-mini', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
@@ -200,7 +200,7 @@ describe('integration health', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
     });
     expect(readiness.status).toBe('external_gate');
@@ -211,7 +211,7 @@ describe('integration health', () => {
     const configured = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
-      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x',
+      STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
       OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(configured.status).toBe('configuration_ready');

@@ -3,7 +3,7 @@ import { generateId } from './crypto';
 
 export type OrderStatus = 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
 export type Entitlement = 'pending' | 'active' | 'revoked';
-export type Plan = 'report' | 'resume';
+export type Plan = 'report' | 'resume' | 'report_to_resume_addon';
 export type SettlementEvent = 'checkout_complete' | 'checkout_expired' | 'checkout_open' | 'refunded' | 'dispute_opened';
 
 /** Stripe delivery is unordered. Refund/dispute revocation is terminal for one order. */
@@ -20,6 +20,7 @@ export function settleOrderState(status: OrderStatus, entitlement: Entitlement, 
 export const PLAN_AMOUNTS: Readonly<Record<Plan, number>> = {
   report: 999,
   resume: 1999,
+  report_to_resume_addon: 1000,
 };
 
 export interface Order {
@@ -35,6 +36,8 @@ export interface Order {
   currency: string;
   createdAt: string;
   updatedAt: string;
+  originalOrderId: string | null;
+  fulfilledAt: string | null;
 }
 
 export async function createOrder(input: {
@@ -45,6 +48,7 @@ export async function createOrder(input: {
   assessmentId?: string;
   amount?: number;
   currency?: string;
+  originalOrderId?: string;
 }): Promise<Order> {
   const id = generateId('ord');
   const now = new Date().toISOString();
@@ -52,8 +56,8 @@ export async function createOrder(input: {
   const amount = input.amount ?? PLAN_AMOUNTS[plan]; // cents
   const currency = input.currency || 'usd';
   await env().DB.prepare(
-    `INSERT INTO orders (id, checkout_session_id, plan, session_id, user_id, assessment_id, amount, currency, status, entitlement, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'checkout_pending', 'pending', ?, ?)`,
+    `INSERT INTO orders (id, checkout_session_id, plan, session_id, user_id, assessment_id, amount, currency, original_order_id, status, entitlement, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'checkout_pending', 'pending', ?, ?)`,
   )
     .bind(
       id,
@@ -64,6 +68,7 @@ export async function createOrder(input: {
       input.assessmentId ?? null,
       amount,
       currency,
+      input.originalOrderId ?? null,
       now,
       now,
     )
@@ -81,6 +86,8 @@ export async function createOrder(input: {
     currency,
     createdAt: now,
     updatedAt: now,
+    originalOrderId: input.originalOrderId ?? null,
+    fulfilledAt: null,
   };
 }
 
@@ -96,16 +103,26 @@ export async function getOrderById(id: string): Promise<Order | null> {
   return mapOrder(row);
 }
 
+export async function bindOrderPayment(checkoutSessionId: string, paymentIntentId: string): Promise<void> {
+  await env().DB.prepare('UPDATE orders SET payment_intent_id = ?, updated_at = ? WHERE checkout_session_id = ? AND payment_intent_id IS NULL')
+    .bind(paymentIntentId, new Date().toISOString(), checkoutSessionId).run();
+}
+
+export async function getOrderByPaymentIntentId(paymentIntentId: string): Promise<Order | null> {
+  const row = await env().DB.prepare('SELECT * FROM orders WHERE payment_intent_id = ?').bind(paymentIntentId).first();
+  return row ? mapOrder(row) : null;
+}
+
 function resumeSubject(order: Pick<Order, 'sessionId' | 'userId'>): string {
   return order.userId ? `user:${order.userId}` : `session:${order.sessionId}`;
 }
 
 async function syncResumeEntitlement(order: Order): Promise<void> {
-  if (order.plan !== 'resume') return;
+  if (!['resume', 'report_to_resume_addon'].includes(order.plan)) return;
   const subjectKey = resumeSubject(order);
   const active = order.userId
-    ? await env().DB.prepare("SELECT id FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active' LIMIT 1").bind(order.userId).first()
-    : await env().DB.prepare("SELECT id FROM orders WHERE plan = 'resume' AND session_id = ? AND user_id IS NULL AND entitlement = 'active' LIMIT 1").bind(order.sessionId).first();
+    ? await env().DB.prepare("SELECT id FROM orders WHERE plan IN ('resume','report_to_resume_addon') AND user_id = ? AND entitlement = 'active' LIMIT 1").bind(order.userId).first()
+    : await env().DB.prepare("SELECT id FROM orders WHERE plan IN ('resume','report_to_resume_addon') AND session_id = ? AND user_id IS NULL AND entitlement = 'active' LIMIT 1").bind(order.sessionId).first();
   const status = active ? 'active' : 'revoked';
   await env().DB.prepare(
     "INSERT INTO resume_usage_ledger (subject_key, entitlement_status, updated_at) VALUES (?, ?, ?) ON CONFLICT(subject_key) DO UPDATE SET entitlement_status = excluded.entitlement_status, updated_at = excluded.updated_at",
@@ -140,20 +157,24 @@ export async function revokeOrderEntitlement(orderId: string): Promise<void> {
   await syncResumeEntitlement({ ...order, entitlement: 'revoked', status: 'refunded', updatedAt: now });
 }
 
-export async function createCheckoutSession(plan: Plan, assessmentId: string): Promise<{ url: string; sessionId: string }> {
+export async function createCheckoutSession(plan: Plan, assessmentId: string, originalOrderId?: string, idempotencyKey?: string): Promise<{ url: string; sessionId: string }> {
   const e = env();
   if (!e.STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
-  const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : e.STRIPE_TEST_PRICE_RESUME;
+  const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : plan === 'resume' ? e.STRIPE_TEST_PRICE_RESUME : e.STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON;
   if (!priceId) throw new Error('stripe_price_not_configured');
   const baseUrl = e.BASE_URL || 'https://ai-career-test.chenminjian08.workers.dev';
   const encodedAssessmentId = encodeURIComponent(assessmentId);
   const successUrl = `${baseUrl}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}&assessment_id=${encodedAssessmentId}`;
   const cancelUrl = `${baseUrl}/pricing?assessment_id=${encodedAssessmentId}`;
+  const idempotencyDigest = idempotencyKey
+    ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(idempotencyKey)))).map(value => value.toString(16).padStart(2, '0')).join('')
+    : null;
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}`,
       'Content-Type': 'application/x-www-form-urlencoded',
+      ...(idempotencyDigest ? { 'Idempotency-Key': `checkout-${idempotencyDigest}` } : {}),
     },
     body: new URLSearchParams({
       mode: 'payment',
@@ -164,12 +185,12 @@ export async function createCheckoutSession(plan: Plan, assessmentId: string): P
       cancel_url: cancelUrl,
       'metadata[plan]': plan,
       'metadata[assessment_id]': assessmentId,
+      ...(originalOrderId ? { 'metadata[original_order_id]': originalOrderId } : {}),
       // no subscription, no automatic renewal
     }).toString(),
   });
   if (!response.ok) {
-    const err = await response.text().catch(() => 'unknown');
-    throw new Error(`Stripe checkout failed: ${response.status} ${err}`);
+    throw new Error(`stripe_checkout_failed_${response.status}`);
   }
   const data = (await response.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
@@ -181,10 +202,11 @@ export async function findOrCreateOrderByCheckoutSessionId(
   sessionId: string,
   userId: string | null,
   assessmentId: string,
+  originalOrderId?: string,
 ): Promise<Order> {
   const existing = await getOrderByCheckoutSessionId(checkoutSessionId);
   if (existing) return existing;
-  return createOrder({ checkoutSessionId, plan, sessionId, userId, assessmentId });
+  return createOrder({ checkoutSessionId, plan, sessionId, userId, assessmentId, originalOrderId });
 }
 
 function mapOrder(row: unknown): Order {
@@ -202,6 +224,8 @@ function mapOrder(row: unknown): Order {
     currency: r.currency as string,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
+    originalOrderId: (r.original_order_id as string | null) ?? null,
+    fulfilledAt: (r.fulfilled_at as string | null) ?? null,
   };
 }
 
@@ -214,8 +238,8 @@ export async function fulfillOrder(orderId: string): Promise<void> {
     return;
   }
   const now = new Date().toISOString();
-  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', updated_at = ? WHERE id = ? AND status <> 'refunded'")
-    .bind(now, orderId)
+  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ? WHERE id = ? AND status <> 'refunded'")
+    .bind(now, now, orderId)
     .run();
   await syncResumeEntitlement({ ...order, status: 'fulfilled', entitlement: 'active', updatedAt: now });
 }

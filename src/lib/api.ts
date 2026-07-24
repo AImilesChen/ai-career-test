@@ -17,7 +17,7 @@ export type AssessmentDraft = { id: string; answers: Record<number, number>; upd
 export type ReportJob = {
   id: string;
   assessmentId: string;
-  status: 'queued' | 'generating' | 'ready' | 'failed';
+  status: 'queued' | 'generating' | 'retry_wait' | 'ready' | 'failed' | 'failed_final';
   message?: string;
 };
 export type ReportDownload = { url: string; expiresAt: string };
@@ -25,7 +25,7 @@ export type Order = {
   id: string;
   status: 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
   entitlement: 'pending' | 'active' | 'revoked';
-  plan: 'report' | 'resume';
+  plan: 'report' | 'resume' | 'report_to_resume_addon';
   assessmentId: string | null;
 };
 
@@ -196,17 +196,23 @@ export function createApiClient(
       assertObject(value);
       return value as AssessmentResult;
     },
-    async createCheckout(plan: 'report' | 'resume', assessmentId: string): Promise<{ url: string }> {
+    async createCheckout(plan: 'report' | 'resume' | 'report_to_resume_addon', assessmentId: string, originalOrderId?: string): Promise<{ url: string }> {
       if (!assessmentId) throw new ApiError('Assessment ID is required for checkout.', 400, 'assessment_id_required');
       const value = await request('/v1/checkout/sessions', {
         method: 'POST',
-        body: JSON.stringify({ plan, assessmentId }),
+        body: JSON.stringify({ plan, assessmentId, originalOrderId }),
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
       });
       assertObject(value);
       if (typeof value.url !== 'string' || !value.url.startsWith('https://')) {
         throw new ApiError('The service returned an invalid checkout link.', 502, 'invalid_response');
       }
       return { url: value.url };
+    },
+    async getAddonEligibility(assessmentId: string, originalOrderId: string): Promise<{eligible:boolean;expiresAt?:string;code?:string}> {
+      const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/addon-eligibility?originalOrderId=${encodeURIComponent(originalOrderId)}`);
+      assertObject(value);
+      return value as {eligible:boolean;expiresAt?:string;code?:string};
     },
     async getOrderByCheckoutSession(checkoutSessionId: string): Promise<Order> {
       const value = await request(`/v1/orders/by-checkout-session/${encodeURIComponent(checkoutSessionId)}`);

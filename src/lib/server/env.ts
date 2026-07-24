@@ -20,6 +20,9 @@ export interface CloudflareEnv {
   STRIPE_TEST_WEBHOOK_SECRET?: string;
   STRIPE_TEST_PRICE_REPORT?: string;
   STRIPE_TEST_PRICE_RESUME?: string;
+  STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON?: string;
+  ADZUNA_APP_ID?: string;
+  ADZUNA_APP_KEY?: string;
   OPENROUTER_API_KEY?: string;
   OPENROUTER_BASE_URL?: string;
   OPENROUTER_MODEL?: string;

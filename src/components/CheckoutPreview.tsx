@@ -24,6 +24,7 @@ export function CheckoutPreview({
   const [plan, setPlan] = useState<keyof typeof plans>(valid);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [order, setOrder] = useState<Order | null>(null);
+  const [addonEligible, setAddonEligible] = useState(false);
   const [message, setMessage] = useState(returnStatus === 'cancel' ? 'Checkout was cancelled. No entitlement was created by this page.' : '');
 
   async function refreshOrder() {
@@ -33,6 +34,10 @@ export function CheckoutPreview({
     try {
       const verified = await api.getOrderByCheckoutSession(checkoutSessionId);
       setOrder(verified);
+      if (verified.plan === 'report' && verified.status === 'fulfilled' && verified.assessmentId) {
+        const eligibility = await api.getAddonEligibility(verified.assessmentId, verified.id);
+        setAddonEligible(eligibility.eligible);
+      } else setAddonEligible(false);
       setMessage('');
       setState('idle');
     } catch (error) {
@@ -75,6 +80,19 @@ export function CheckoutPreview({
     }
   }
 
+  async function addResumeDirection() {
+    if (!order?.assessmentId) return;
+    setState('loading');
+    setMessage('');
+    try {
+      const checkout = await api.createCheckout('report_to_resume_addon', order.assessmentId, order.id);
+      window.location.assign(checkout.url);
+    } catch (error) {
+      setState('failed');
+      setMessage(error instanceof Error ? error.message : 'Add-on checkout is unavailable.');
+    }
+  }
+
   const orderCopy = order
     ? order.status === 'fulfilled'
       ? 'Payment and entitlement are confirmed. Your report is available from your result page.'
@@ -100,6 +118,13 @@ export function CheckoutPreview({
         )}
         {order?.assessmentId && order.status === 'fulfilled' && (
           <p><a className="btn btn-primary" href={`/results/${encodeURIComponent(order.assessmentId)}`}>Open your report</a></p>
+        )}
+        {addonEligible && (
+          <div className="notice">
+            <strong>Add Resume Direction for $10.00</strong>
+            <p>This one-time add-on is available for 30 days after your fulfilled Full Career Report. It does not add another Coach quota.</p>
+            <button className="btn btn-secondary" disabled={state === 'loading'} onClick={addResumeDirection}>Continue to secure add-on checkout</button>
+          </div>
         )}
         <div className="choice-list" role="radiogroup" aria-label="Report option">
           {Object.entries(plans).map(([id, selectedPlan]) => (

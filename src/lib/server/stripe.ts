@@ -6,14 +6,18 @@ import {
   getOrderByCheckoutSessionId,
   revokeOrderEntitlement,
   updateOrderFromStripeWebhook,
+  bindOrderPayment,
+  getOrderByPaymentIntentId,
 } from './orders';
 import {
   createReportJob,
-  getReportJobByAssessmentId,
+  getReportJobByOrderId,
   processReportJob,
+  retryReportJob,
   revokeReportAccess,
 } from './reports';
 import { beginWebhookEvent, finishWebhookEvent } from './webhook-events';
+import { enqueueDependentRefunds, processRefundOutbox } from './commerce-remediation';
 
 let stripeClient: Stripe | null = null;
 
@@ -57,6 +61,9 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object as Stripe.Checkout.Session;
     if (session.payment_status !== 'paid') return { status: 'ignored_unpaid', orderId: null };
+    const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+    if (!paymentIntentId) throw new Error('paid_session_missing_payment_relation');
+    await bindOrderPayment(session.id, paymentIntentId);
     const order = await updateOrderFromStripeWebhook(session.id, 'complete');
     if (order) {
       await auditOrderUpdate(order.id, 'webhook_checkout_completed', 'stripe', safeAudit);
@@ -78,17 +85,20 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
       const dispute = event.data.object as Stripe.Dispute;
       charge = typeof dispute.charge === 'string' ? await stripe.charges.retrieve(dispute.charge) : dispute.charge;
     }
-    let sessionId = charge.metadata?.checkout_session_id || null;
     const paymentIntent = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
-    if (!sessionId && paymentIntent) {
-      const sessions = await stripe.checkout.sessions.list({ payment_intent: paymentIntent, limit: 1 });
-      sessionId = sessions.data[0]?.id || null;
-    }
-    if (!sessionId) return { status: 'ignored', orderId: null };
-    const order = await getOrderByCheckoutSessionId(sessionId);
+    if (!paymentIntent) return { status: 'ignored', orderId: null };
+    const order = await getOrderByPaymentIntentId(paymentIntent);
     if (order) {
       await revokeOrderEntitlement(order.id);
-      if (order.assessmentId) await revokeReportAccess(order.assessmentId);
+      if (order.plan === 'report') {
+        await enqueueDependentRefunds(order.id);
+        if (order.assessmentId) {
+          await revokeReportAccess(order.id);
+          const now = new Date().toISOString();
+          await env().DB.prepare("UPDATE coach_ledgers SET status='frozen', reserved_count=0, updated_at=? WHERE assessment_id=?").bind(now, order.assessmentId).run();
+          await env().DB.prepare("UPDATE coach_questions SET status='cancelled', updated_at=? WHERE assessment_id=? AND status IN ('reserved','processing')").bind(now, order.assessmentId).run();
+        }
+      }
       const action = event.type === 'charge.refunded' ? 'webhook_refunded' : 'webhook_dispute_opened';
       await auditOrderUpdate(order.id, action, 'stripe', safeAudit);
     }
@@ -100,17 +110,32 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
 export async function triggerFulfillment(orderId: string, checkoutSessionId: string): Promise<void> {
   const order = await getOrderByCheckoutSessionId(checkoutSessionId);
   if (!order || order.id !== orderId || order.status !== 'paid') return;
+  if (order.plan !== 'report') {
+    await fulfillOrder(order.id);
+    return;
+  }
   if (!order.assessmentId) {
     await fulfillOrder(order.id);
     return;
   }
 
-  let job = await getReportJobByAssessmentId(order.assessmentId);
-  if (!job) job = await createReportJob(order.assessmentId);
-  try {
-    const completed = await processReportJob(job);
-    if (completed.status === 'ready') await fulfillOrder(order.id);
-  } catch {
-    // The report job stores the bounded failure reason and remains retryable.
+  let job = await getReportJobByOrderId(order.id);
+  if (!job) job = await createReportJob(order.assessmentId, order.id);
+  if (!job) return;
+  for (let attempt = job.attemptCount; attempt < 3; attempt += 1) {
+    try {
+      const completed = await processReportJob(job);
+      if (completed.status === 'ready') await fulfillOrder(order.id);
+      return;
+    } catch {
+      const latest = await getReportJobByOrderId(order.id);
+      if (!latest || latest.status === 'failed_final') {
+        await processRefundOutbox(order.id);
+        return;
+      }
+      const queued = await retryReportJob(latest.id);
+      if (!queued) return;
+      job = queued;
+    }
   }
 }

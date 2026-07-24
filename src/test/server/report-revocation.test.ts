@@ -19,7 +19,7 @@ describe('refund report revocation', () => {
       },
     };
     const bucket = { async delete(key: string) { deleted.push(key); } };
-    await revokeReportAccess('ast_1', db, bucket);
+    await revokeReportAccess('ord_1', db, bucket);
     expect(deleted).toEqual(['reports/ast_1.pdf']);
     expect(sql.some((statement) => statement.includes('r2_key = NULL'))).toBe(true);
   });

@@ -2,8 +2,9 @@ import { env } from './env';
 import { constantTimeEqual, generateId } from './crypto';
 import { resolveReportProviderConfig } from './report-provider';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { recordTerminalReportFailure } from './commerce-remediation';
 
-export type ReportJobStatus = 'queued' | 'generating' | 'ready' | 'failed';
+export type ReportJobStatus = 'queued' | 'generating' | 'retry_wait' | 'ready' | 'failed' | 'failed_final';
 
 export interface ReportJob {
   id: string;
@@ -16,15 +17,17 @@ export interface ReportJob {
   deliveredAt: string | null;
   createdAt: string;
   updatedAt: string;
+  orderId: string | null;
+  attemptCount: number;
 }
 
-export async function createReportJob(assessmentId: string): Promise<ReportJob> {
+export async function createReportJob(assessmentId: string, orderId?: string): Promise<ReportJob> {
   const id = generateId('job');
   const now = new Date().toISOString();
   await env().DB.prepare(
-    "INSERT INTO report_jobs (id, assessment_id, status, message, r2_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?)",
+    "INSERT INTO report_jobs (id, assessment_id, order_id, status, message, r2_key, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)",
   )
-    .bind(id, assessmentId, null, null, now, now)
+    .bind(id, assessmentId, orderId ?? null, null, null, now, now)
     .run();
   return {
     id,
@@ -37,6 +40,8 @@ export async function createReportJob(assessmentId: string): Promise<ReportJob> 
     deliveredAt: null,
     createdAt: now,
     updatedAt: now,
+    orderId: orderId ?? null,
+    attemptCount: 0,
   };
 }
 
@@ -52,6 +57,11 @@ export async function getReportJobByAssessmentId(assessmentId: string): Promise<
     .first();
   if (!row) return null;
   return mapReportJob(row);
+}
+
+export async function getReportJobByOrderId(orderId: string): Promise<ReportJob | null> {
+  const row = await env().DB.prepare('SELECT * FROM report_jobs WHERE order_id = ? LIMIT 1').bind(orderId).first();
+  return row ? mapReportJob(row) : null;
 }
 
 export async function updateReportJobStatus(
@@ -100,17 +110,17 @@ type ReportAccessDb = {
 type ReportAccessBucket = { delete(key: string): Promise<unknown> };
 
 export async function revokeReportAccess(
-  assessmentId: string,
+  orderId: string,
   database: ReportAccessDb = env().DB,
   bucket: ReportAccessBucket = env().REPORTS_BUCKET,
 ): Promise<void> {
   const row = await database.prepare(
-    'SELECT r2_key FROM report_jobs WHERE assessment_id = ? ORDER BY created_at DESC LIMIT 1',
-  ).bind(assessmentId).first();
+    'SELECT r2_key FROM report_jobs WHERE order_id = ? LIMIT 1',
+  ).bind(orderId).first();
   const r2Key = typeof row?.r2_key === 'string' ? row.r2_key : null;
   await database.prepare(
-    "UPDATE report_jobs SET r2_key = NULL, status = 'failed', message = 'Access revoked', updated_at = ? WHERE assessment_id = ?",
-  ).bind(new Date().toISOString(), assessmentId).run();
+    "UPDATE report_jobs SET r2_key = NULL, status = 'failed', message = 'Access revoked', updated_at = ? WHERE order_id = ?",
+  ).bind(new Date().toISOString(), orderId).run();
   if (r2Key) await bucket.delete(r2Key);
 }
 
@@ -155,7 +165,8 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
     return (await getReportJob(job.id))!;
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : 'generation_failed';
-    await updateReportJobStatus(job.id, 'failed', message);
+    if (job.orderId) await recordTerminalReportFailure(job.orderId, job.id, message);
+    else await updateReportJobStatus(job.id, 'failed', message);
     throw error;
   }
 }
@@ -164,7 +175,7 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
 export async function retryReportJob(id: string): Promise<ReportJob | null> {
   const job = await getReportJob(id);
   if (!job) return null;
-  if (job.status !== 'failed') return job;
+  if (!['failed', 'retry_wait'].includes(job.status) || job.attemptCount >= 3) return job;
   await updateReportJobStatus(id, 'queued', 'Retrying generation');
   return getReportJob(id);
 }
@@ -339,6 +350,8 @@ function mapReportJob(row: unknown): ReportJob {
     deliveredAt: (r.delivered_at as string | null) ?? null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
+    orderId: (r.order_id as string | null) ?? null,
+    attemptCount: Number(r.attempt_count || 0),
   };
 }
 

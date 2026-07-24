@@ -1,10 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
-import { hasEntitlementForAssessment, hasEntitlementForAssessmentByUser } from '@/lib/server/assessments';
 import {
   createReportDownloadResponse,
   generateSignedReportDownload,
-  getReportJobByAssessmentId,
+  getReportJobByOrderId,
   verifyDownloadToken,
 } from '@/lib/server/reports';
 import { env } from '@/lib/server/env';
@@ -22,11 +21,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!verified || verified.assessmentId !== id) {
       return errorResponse('Link expired or invalid.', 410, 'link_expired');
     }
-    const job = await getReportJobByAssessmentId(id);
-    if (!job?.r2Key || job.r2Key !== verified.r2Key) {
-      return errorResponse('Report not ready.', 404, 'report_not_ready');
-    }
-    const object = await env().REPORTS_BUCKET.get(job.r2Key);
+    const entitlement = await env().DB.prepare(
+      "SELECT j.id FROM report_jobs j JOIN orders o ON o.id=j.order_id WHERE j.assessment_id=? AND j.r2_key=? AND o.plan='report' AND o.status='fulfilled' AND o.entitlement='active' LIMIT 1",
+    ).bind(id, verified.r2Key).first();
+    if (!entitlement) return errorResponse('Report access was revoked.', 410, 'access_revoked');
+    const object = await env().REPORTS_BUCKET.get(verified.r2Key);
     if (!object) return errorResponse('Report not found.', 404, 'report_not_found');
     return createReportDownloadResponse(
       object as { body: BodyInit; httpMetadata?: { contentType?: string } },
@@ -37,12 +36,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const session = await getSession(request as unknown as Request);
   if (!session) return errorResponse('Session expired.', 401, 'session_expired');
 
-  const entitled = session.userId
-    ? await hasEntitlementForAssessmentByUser(id, session.userId)
-    : await hasEntitlementForAssessment(id, session.id);
-  if (!entitled) return errorResponse('Purchase required.', 403, 'not_entitled');
+  const order = session.userId
+    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
+    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
+  if (!order?.id) return errorResponse('Purchase required.', 403, 'not_entitled');
 
-  const job = await getReportJobByAssessmentId(id);
+  const job = await getReportJobByOrderId(String(order.id));
   if (!job || !job.r2Key) return errorResponse('Report not ready.', 404, 'report_not_ready');
   const download = await generateSignedReportDownload(id, job.r2Key);
   return jsonResponse(download, { headers: corsHeaders() });

@@ -1,0 +1,15 @@
+'use client';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+type State = { access: 'active'|'locked'; quota: { used:number; reserved:number; limit:number }; questions: Array<{id:string;status:string;answer?:string;intent_code:string}> };
+export function CoachClient({ assessmentId }: { assessmentId: string }) {
+  const [state,setState]=useState<State|null>(null); const [question,setQuestion]=useState(''); const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
+  const load = useCallback(async () => {setError(''); try{const r=await fetch(`/v1/coach?assessmentId=${encodeURIComponent(assessmentId)}`); if(!r.ok) throw new Error(r.status===401?'Sign in to use Career Coach.':'Coach access could not be verified.'); setState(await r.json());}catch(e){setError(e instanceof Error?e.message:'Coach is unavailable.')}}, [assessmentId]);
+  useEffect(()=>{void load()},[load]);
+  async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{const r=await fetch('/v1/coach',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({assessmentId,question})});const body=await r.json();if(!r.ok)throw new Error(body.message||'Question could not be submitted.');setQuestion('');await load()}catch(e){setError(e instanceof Error?e.message:'Question could not be submitted.')}finally{setBusy(false)}}
+  return <main id="main" className="section"><div className="shell prose panel"><p className="eyebrow">Private career workspace</p><h1>Career Coach</h1><p>Ask up to five structured career questions for this assessment. Your question is classified locally and is never sent to an AI provider.</p>
+    {!state&&!error&&<p role="status">Checking entitlement and quota…</p>}{error&&<div className="error" role="alert">{error} <button className="btn btn-secondary" onClick={()=>void load()}>Retry</button></div>}
+    {state?.access==='locked'&&<div className="workspace-status-card"><h2>Coach is locked</h2><p>An active fulfilled Full Report for this assessment is required.</p><Link href="/pricing" className="btn btn-primary">View report options</Link></div>}
+    {state?.access==='active'&&<><p aria-live="polite"><strong>{Math.max(0,state.quota.limit-state.quota.used-state.quota.reserved)}</strong> of 5 questions remaining</p><form onSubmit={submit}><label htmlFor="coach-question"><strong>Your career question</strong></label><textarea id="coach-question" rows={5} maxLength={2000} value={question} onChange={e=>setQuestion(e.target.value)} required/><button disabled={busy||state.quota.used+state.quota.reserved>=5} className="btn btn-primary">{busy?'Preparing local answer…':'Ask Coach'}</button></form><section aria-label="Coach answers"><h2>Your answers</h2>{!state.questions.length&&<p>No questions yet.</p>}{state.questions.map(q=><article className="workspace-status-card" key={q.id}><span className="status-chip">{q.status}</span><h3>{q.intent_code.replaceAll('_',' ')}</h3>{q.answer&&<p>{q.answer}</p>}</article>)}</section></>}
+  </div></main>;
+}

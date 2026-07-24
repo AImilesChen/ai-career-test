@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, type Session } from '@/lib/api';
 
 type Tab = 'reports' | 'resume' | 'coach' | 'jobs';
@@ -26,7 +26,13 @@ export function ResumeWorkspace() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab);
+  const activeTabRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
+  useEffect(() => {
+    if (typeof activeTabRef.current?.scrollIntoView === 'function') {
+      activeTabRef.current.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+    }
+  }, [tab]);
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
   useEffect(() => {
     api.getSession().then(async (value) => {
@@ -48,7 +54,7 @@ export function ResumeWorkspace() {
         <aside className="workspace-sidebar">
           <h2>Workspace</h2>
           <div role="tablist" aria-label="Workspace sections">
-            {tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} aria-controls={`workspace-${key}`} onClick={() => setTab(key)}><span>{label}</span><span aria-hidden="true">›</span></button>)}
+            {tabs.map(([key, label]) => <button key={key} ref={tab === key ? activeTabRef : undefined} role="tab" aria-selected={tab === key} aria-controls={`workspace-${key}`} onClick={() => setTab(key)}><span>{label}</span><span aria-hidden="true">›</span></button>)}
           </div>
           <div className="workspace-sidebar-links"><Link href="/">Return to Home</Link><a href="mailto:support@aicareertest.work">Contact Support</a></div>
         </aside>

@@ -28,6 +28,10 @@ describe('Career Growth real API interactions', () => {
     expect(screen.getByRole('button', { name: 'Create my plan' })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('I reviewed this direction, duration, and cadence.'));
     fireEvent.click(screen.getByRole('button', { name: 'Create my plan' }));
+    const confirmation = screen.getByRole('dialog', { name: 'Create this private plan?' });
+    expect(within(confirmation).getByText('The plan will be visible only in your account. It does not change your assessment, report, or career match.')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Create plan' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(fetchMock.mock.calls[1][0]).toBe('/v1/growth/plans');
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toMatchObject({ targetCareerId: 'data-analyst', durationDays: 30, cadence: 'balanced' });
@@ -65,6 +69,21 @@ describe('Career Growth real API interactions', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
+  it('traps keyboard focus inside the check-in dialog', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => response(planPayload));
+    render(<GrowthPlan planId="growth_plan_1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Record today’s check-in' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
+    const close = within(dialog).getByRole('button', { name: 'Close check-in' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    close.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(cancel).toHaveFocus();
+  });
+
   it('sends a confirmed weekly review with frozen private fields', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response(planPayload))
@@ -74,7 +93,7 @@ describe('Career Growth real API interactions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Start review' }));
     fireEvent.change(screen.getByLabelText('What did you complete this week?'), { target: { value: 'Mapped one evidence example.' } });
     fireEvent.click(screen.getByLabelText('Time'));
-    fireEvent.change(screen.getByLabelText('Private reflection (optional)'), { target: { value: 'A smaller step helped.' } });
+    fireEvent.change(screen.getByLabelText('What do you want to remember from this week? (optional)'), { target: { value: 'A smaller step helped.' } });
     fireEvent.click(screen.getByLabelText('I reviewed this private weekly record.'));
     fireEvent.click(screen.getByRole('button', { name: 'Save weekly review' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
@@ -87,22 +106,59 @@ describe('Career Growth real API interactions', () => {
       .mockImplementationOnce(() => response({ itemId: 'interview_impact', saved: true, completed: false }));
     render(<GrowthLibrary kind="interview" />);
     expect(await screen.findByRole('heading', { name: 'Interview Library' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Private Practice unavailable' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Return to Interview Library' })).toHaveAttribute('href', '/growth/interview-library');
     fireEvent.click(screen.getByRole('button', { name: 'Save privately' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({ itemId: 'interview_impact', saved: true, completed: false });
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).has('Idempotency-Key')).toBe(true);
   });
 
+  it('uses the frozen safe empty states instead of placeholder library content', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() => response({ items: [] }));
+    const { unmount } = render(<GrowthLibrary kind="career" />);
+    expect(await screen.findByText('No reviewed career guides are available yet.')).toBeInTheDocument();
+    expect(screen.getByText('We do not publish placeholder career advice. Reviewed guides will appear here after editorial and compliance approval.')).toBeInTheDocument();
+    unmount();
+    render(<GrowthLibrary kind="interview" />);
+    expect(await screen.findByText('No reviewed interview guides are available yet.')).toBeInTheDocument();
+    expect(screen.getByText('Private practice is not available yet.')).toBeInTheDocument();
+    expect(screen.getByText('No private practice record is created or stored from this screen.')).toBeInTheDocument();
+    expect(screen.queryByText(/versioned PRD\/API patch/i)).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('creates a share link only after the frozen preview confirmation', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ share: { url: '/growth/share/token-123' } }))
+      .mockImplementationOnce(() => response({ shares: [] }));
+    render(<GrowthPlan planId="growth_plan_1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose card fields' }));
+    expect(screen.getByRole('heading', { name: 'Review this share card before creating a link.' })).toBeInTheDocument();
+    const create = screen.getByRole('button', { name: 'Create share link' });
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I understand that the selected card fields will be visible to anyone who has this link.'));
+    fireEvent.click(create);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(body).toMatchObject({ confirmed: true, previewConfirmationVersion: 'growth-share-preview-v1' });
+    expect(body.fields).toEqual(['planDuration', 'achievementCode']);
+    expect(screen.getByDisplayValue('http://localhost:3000/growth/share/token-123')).toBeInTheDocument();
+  });
+
   it('renders only server-approved share-card fields and a no-details 410 state', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ card: { displayNameMode: 'anonymous', planDuration: 30, actionPhase: 'prepare', achievementCode: 'first_checkin', completionBand: 'building' }, expiresAt: '2026-08-01T00:00:00Z' }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ card: { displayNameMode: 'anonymous', planDuration: 30, achievementCode: 'first_checkin' }, expiresAt: '2026-08-01T00:00:00Z' }));
     const { unmount } = render(<GrowthShare token="valid-token-12345678901234567890123456789012" />);
     expect(await screen.findByText('first checkin')).toBeInTheDocument();
     expect(screen.getByText(/30-day plan/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'A career progress card shared by its owner.' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to AI Career Test' })).toHaveAttribute('href', '/');
     expect(screen.queryByText('My private reflection')).not.toBeInTheDocument();
     unmount();
     fetchMock.mockImplementationOnce(() => response({ error: { code: 'SHARE_REVOKED', message: 'This share link is no longer available.' } }, 410));
     render(<GrowthShare token="revoked-token-123456789012345678901234567890" />);
-    expect(await screen.findByText('This progress card is no longer available.')).toBeInTheDocument();
+    expect(await screen.findByText('This shared card is no longer available.')).toBeInTheDocument();
+    expect(screen.getByText('The link may have expired or been revoked by its owner. No private information is shown.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to AI Career Test' })).toHaveAttribute('href', '/');
   });
 });

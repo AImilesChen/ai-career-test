@@ -10,7 +10,7 @@ type PlanItem = { id: string; title: string; phase: string; status: 'not_started
 type Achievement = { badgeCode: string; earnedAt: string };
 type Review = { id: string; weekIndex: number; weekStart: string; completedActions: string; obstacleTags: string[]; privateReflection: string; nextActionId: string; version: number };
 type LibraryItem = { id: string; title: string; type: string; summary: string; sourceUrl?: string | null; sourceName?: string | null; sourceRights?: string; reviewedAt?: string; nextReviewAt?: string; intent?: string | null; structure?: string | null; example?: string | null; pitfalls?: string[]; followups?: string[]; saved: boolean; completed: boolean };
-type ShareCard = { displayNameMode: 'anonymous'; planDuration: 30 | 90; actionPhase?: string; achievementCode?: string; completionBand?: string };
+type ShareCard = { displayNameMode: 'anonymous'; planDuration: 30 | 90; achievementCode?: string; completionBand?: string };
 type OwnerShare = { id: string; planId: string; channel: string; createdAt: string; expiresAt: string; revokedAt: string | null; snapshot: ShareCard };
 
 const newIdempotencyKey = () => globalThis.crypto?.randomUUID?.() || `growth-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -41,6 +41,16 @@ function GrowthErrorState({ error }: { error: ApiError }) {
 
 function GrowthLoading() { return <div className="growth-loading" role="status">Loading your private workspace…</div>; }
 
+function trapDialogFocus(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab') return;
+  const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+
 export function GrowthHome() {
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [careers, setCareers] = useState<CareerChoice[]>([]);
@@ -53,6 +63,7 @@ export function GrowthHome() {
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<PlanSummary | null>(null);
+  const [confirmCreate, setConfirmCreate] = useState(false);
 
   useEffect(() => {
     api<{ plans: PlanSummary[]; eligibleCareers: CareerChoice[]; allowanceDays: 30 | 90 }>('/v1/growth/plans')
@@ -60,13 +71,17 @@ export function GrowthHome() {
       .catch(setError);
   }, []);
 
-  async function createPlan(event: React.FormEvent) {
+  function requestCreatePlan(event: React.FormEvent) {
     event.preventDefault();
     if (!confirmed || !career) return;
+    setConfirmCreate(true);
+  }
+
+  async function createPlan() {
     setSaving(true); setError(null);
     try {
       const result = await api<{ plan: PlanSummary }>('/v1/growth/plans', { method: 'POST', headers: { 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ targetCareerId: career, durationDays: duration, cadence, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }) });
-      setCreated(result.plan); setPlans((current) => [result.plan, ...(current || [])]); setChoosing(false); setConfirmed(false);
+      setCreated(result.plan); setPlans((current) => [result.plan, ...(current || [])]); setChoosing(false); setConfirmed(false); setConfirmCreate(false);
     } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
 
@@ -79,7 +94,7 @@ export function GrowthHome() {
     </section>
     <nav className="growth-section-links" aria-label="Career Growth resources"><Link href="/growth/library">Career Library</Link><Link href="/growth/interview-library">Interview Library</Link></nav>
     {created && <section className="growth-success" role="status"><strong>Your private plan is ready to review.</strong><Link href={`/growth/plans/${created.id}`}>Open my plan</Link></section>}
-    {choosing && <section className="growth-panel"><h2>Review your plan before you create it.</h2><form className="growth-form" onSubmit={createPlan}>
+    {choosing && <section className="growth-panel"><h2>Review your plan before you create it.</h2><form className="growth-form" onSubmit={requestCreatePlan}>
       <label>Career direction<select value={career} onChange={(event) => { setCareer(event.target.value); setConfirmed(false); }}>{careers.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label>
       <fieldset><legend>Choose a plan length</legend><label><input aria-label="30-day plan" type="radio" name="duration" checked={duration === 30} onChange={() => { setDuration(30); setConfirmed(false); }} /> 30-day plan</label>{allowance === 90 && <label><input aria-label="90-day plan" type="radio" name="duration" checked={duration === 90} onChange={() => { setDuration(90); setConfirmed(false); }} /> 90-day plan</label>}</fieldset>
       <label>Cadence<select value={cadence} onChange={(event) => { setCadence(event.target.value); setConfirmed(false); }}><option value="balanced">Balanced</option><option value="focused">Focused</option></select></label>
@@ -88,8 +103,9 @@ export function GrowthHome() {
       <div className="growth-form-actions"><button className="btn btn-primary" disabled={saving || !confirmed || !career}>{saving ? 'Creating…' : 'Create my plan'}</button><button type="button" className="btn btn-secondary" onClick={() => { setChoosing(false); setConfirmed(false); }}>Cancel</button></div>
     </form></section>}
     <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">My plans</span><h2>Your private action plans</h2></div></div>
-      {plans.length ? <div className="growth-card-grid">{plans.map((plan) => <article className="growth-card" key={plan.id}><span className={`growth-status growth-status-${plan.status}`}>{plan.status.replaceAll('_', ' ')}</span><h3>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h3><p>{plan.durationDays}-day plan · {plan.cadence}</p><Link className="growth-text-link" href={`/growth/plans/${plan.id}`}>Open plan <span aria-hidden="true">→</span></Link></article>)}</div> : <p>No plan has been created yet. Plans, check-ins, and reviews stay private by default.</p>}
+      {plans.length ? <div className="growth-card-grid">{plans.map((plan) => <article className="growth-card" key={plan.id}><span className={`growth-status growth-status-${plan.status}`}>{plan.status.replaceAll('_', ' ')}</span><h3>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h3><p>{plan.durationDays}-day plan · {plan.cadence}</p><Link className="growth-text-link" href={`/growth/plans/${plan.id}`}>Open plan <span aria-hidden="true">→</span></Link></article>)}</div> : <p>No plan has been created yet. Start from a career direction included in your Assessment result.</p>}
     </section>
+    {confirmCreate && <div className="growth-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setConfirmCreate(false); }}><section className="growth-dialog" role="dialog" aria-modal="true" aria-labelledby="growth-create-title" onKeyDown={(event) => { if (event.key === 'Escape' && !saving) setConfirmCreate(false); trapDialogFocus(event); }}><button autoFocus className="growth-dialog-close" aria-label="Close plan confirmation" disabled={saving} onClick={() => setConfirmCreate(false)}>×</button><span className="growth-eyebrow">Private plan</span><h2 id="growth-create-title">Create this private plan?</h2><p>The plan will be visible only in your account. It does not change your assessment, report, or career match.</p><div className="growth-form-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void createPlan()}>{saving ? 'Creating your private plan…' : 'Create plan'}</button><button className="btn btn-secondary" disabled={saving} onClick={() => setConfirmCreate(false)}>Cancel</button></div></section></div>}
   </main>;
 }
 
@@ -103,6 +119,7 @@ export function GrowthPlan({ planId }: { planId: string }) {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [review, setReview] = useState({ completedActions: '', obstacleTags: [] as string[], privateReflection: '', nextActionId: '', confirmed: false });
   const [sharePreview, setSharePreview] = useState(false);
+  const [shareConfirmed, setShareConfirmed] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [shares, setShares] = useState<OwnerShare[]>([]);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -131,15 +148,15 @@ export function GrowthPlan({ planId }: { planId: string }) {
     } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
   async function createShare() {
-    if (!data?.achievements.length) return;
+    if (!shareConfirmed || !data?.achievements.length) return;
     const achievement = data.plan.status === 'completed'
       ? data.achievements.find((item) => item.badgeCode === `plan_${data.plan.durationDays}_complete`)
       : data.achievements[0];
     if (!achievement) return;
     setSaving(true); setError(null);
     try {
-      const result = await api<{ share: { url: string } }>('/v1/growth/shares', { method: 'POST', headers: { 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ planId, fields: ['planDuration', 'actionPhase', 'achievementCode', 'completionBand'], achievementCode: achievement.badgeCode, channel: 'link', confirmed: true, previewConfirmationVersion: 'growth-share-preview-v1' }) });
-      setShareUrl(`${window.location.origin}${result.share.url}`); setSharePreview(false); await loadShares();
+      const result = await api<{ share: { url: string } }>('/v1/growth/shares', { method: 'POST', headers: { 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ planId, fields: ['planDuration', 'achievementCode'], achievementCode: achievement.badgeCode, channel: 'link', confirmed: true, previewConfirmationVersion: 'growth-share-preview-v1' }) });
+      setShareUrl(`${window.location.origin}${result.share.url}`); setSharePreview(false); setShareConfirmed(false); await loadShares();
     } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
   async function revokeShare(shareId: string) {
@@ -160,24 +177,24 @@ export function GrowthPlan({ planId }: { planId: string }) {
     <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Action plan</span><h2>Your next actions</h2></div><button ref={triggerRef} className="btn btn-primary" disabled={plan.status !== 'active' || !nextItem} onClick={() => { setDialogItem(nextItem || null); setCheckin({ status: nextItem?.status === 'in_progress' ? 'in_progress' : 'in_progress', obstacleCode: '', privateNote: '' }); }}>Record today’s check-in</button></div>
       <div className="growth-action-list">{items.map((item) => <article className="growth-action" key={item.id}><div><span className="growth-phase">{item.phase}</span><h3>{item.title}</h3><p>Due {item.dueLocalDate}</p></div><span className={`growth-status growth-status-${item.status}`}>{item.status.replaceAll('_', ' ')}</span></article>)}</div>
     </section>
-    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Weekly review</span><h2>Notice what moved forward.</h2><p>Record what you completed, private obstacles, and one focus action for next week.</p></div><button className="btn btn-secondary" disabled={plan.status !== 'active' || !items.length} onClick={() => setReviewOpen(true)}>Start review</button></div>
+    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Weekly review</span><h2>Review the week without judging it.</h2><p>Notice what you completed, what got in the way, and one action to carry forward.</p></div><button className="btn btn-secondary" disabled={plan.status !== 'active' || !items.length} onClick={() => setReviewOpen(true)}>Start review</button></div>
       {reviews.map((item) => <article className="growth-review" key={item.id}><strong>Week {item.weekIndex}</strong><p>{item.completedActions}</p></article>)}
       {reviewOpen && <form className="growth-review-form" onSubmit={saveReview}>
         <label>What did you complete this week?<textarea maxLength={500} required value={review.completedActions} onChange={(event) => setReview({ ...review, completedActions: event.target.value, confirmed: false })} /></label>
         <fieldset><legend>What got in the way? (optional)</legend>{[['time', 'Time'], ['clarity', 'Clarity'], ['materials', 'Materials'], ['confidence', 'Confidence'], ['other', 'Other']].map(([value, label]) => <label key={value}><input type="checkbox" checked={review.obstacleTags.includes(value)} onChange={(event) => setReview({ ...review, obstacleTags: event.target.checked ? [...review.obstacleTags, value] : review.obstacleTags.filter((tag) => tag !== value), confirmed: false })} /> {label}</label>)}</fieldset>
-        <label>Private reflection (optional)<textarea maxLength={500} value={review.privateReflection} onChange={(event) => setReview({ ...review, privateReflection: event.target.value, confirmed: false })} /></label>
+        <label>What do you want to remember from this week? (optional)<textarea maxLength={500} value={review.privateReflection} onChange={(event) => setReview({ ...review, privateReflection: event.target.value, confirmed: false })} /></label>
         <label>One focus action for next week<select required value={review.nextActionId} onChange={(event) => setReview({ ...review, nextActionId: event.target.value, confirmed: false })}>{items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
         <label className="growth-confirm"><input type="checkbox" checked={review.confirmed} onChange={(event) => setReview({ ...review, confirmed: event.target.checked })} /> I reviewed this private weekly record.</label>
         <div className="growth-form-actions"><button className="btn btn-primary" disabled={saving || !review.confirmed}>Save weekly review</button><button type="button" className="btn btn-secondary" onClick={() => setReviewOpen(false)}>Cancel</button></div>
       </form>}
     </section>
-    <section className="growth-panel"><span className="growth-eyebrow">Private achievements</span><h2>Milestones from your activity</h2><p>These are personal records of activity in your plan. They are not certificates, qualifications, rankings, or forecasts.</p>{achievements.length ? <div className="growth-achievement-row">{achievements.map((achievement) => <span className="growth-badge" key={achievement.badgeCode}>{achievement.badgeCode.replaceAll('_', ' ')}</span>)}</div> : <p>Milestones appear as you record activity in your plan.</p>}
-      <button className="btn btn-secondary" disabled={!shareAchievement || saving} onClick={() => setSharePreview(true)}>Create share link</button>
-      {sharePreview && shareAchievement && <section className="growth-share-preview" aria-label="Share preview"><h3>Review the fields in this link</h3><ul><li>Anonymous display</li><li>{plan.durationDays}-day plan</li><li>Current action phase</li><li>{shareAchievement.badgeCode.replaceAll('_', ' ')}</li><li>Completion band</li></ul><p>Reflections, notes, assessment results, reports, payment, and account data are excluded.</p><div className="growth-form-actions"><button className="btn btn-primary" disabled={saving} onClick={createShare}>Confirm and create link</button><button className="btn btn-secondary" onClick={() => setSharePreview(false)}>Cancel</button></div></section>}
+    <section className="growth-panel"><span className="growth-eyebrow">Private achievements</span><h2>Private milestones</h2><p>Milestones reflect activity in this workspace only. They are not credentials, rankings, or proof of readiness.</p>{achievements.length ? <div className="growth-achievement-row">{achievements.map((achievement) => <span className="growth-badge" key={achievement.badgeCode}>{achievement.badgeCode.replaceAll('_', ' ')}</span>)}</div> : <p>Milestones appear as you record activity in your plan.</p>}
+      <button className="btn btn-secondary" disabled={!shareAchievement || saving} onClick={() => { setShareConfirmed(false); setSharePreview(true); }}>Choose card fields</button>
+      {sharePreview && shareAchievement && <section className="growth-share-preview" aria-label="Share preview"><h3>Review this share card before creating a link.</h3><p>Anyone with the link can view only the fields shown in this preview. Your private plan, reviews, notes, assessment, report, and account information are not included.</p><ul><li>Anonymous label</li><li>{plan.durationDays}-day plan</li><li>{shareAchievement.badgeCode.replaceAll('_', ' ')}</li></ul><label className="growth-confirm"><input type="checkbox" checked={shareConfirmed} onChange={(event) => setShareConfirmed(event.target.checked)} /> I understand that the selected card fields will be visible to anyone who has this link.</label><div className="growth-form-actions"><button className="btn btn-primary" disabled={saving || !shareConfirmed} onClick={createShare}>Create share link</button><button className="btn btn-secondary" onClick={() => { setShareConfirmed(false); setSharePreview(false); }}>Cancel</button></div></section>}
       {shareUrl && <div className="growth-share-output" role="status"><label>Private share link<input readOnly value={shareUrl} /></label><p>This limited link expires in 30 days and can be revoked.</p></div>}
-      {shares.length > 0 && <div className="growth-action-list" aria-label="Your share links">{shares.map((share) => <article className="growth-action" key={share.id}><div><strong>{share.snapshot.achievementCode?.replaceAll('_', ' ') || 'Progress card'}</strong><p>Created {share.createdAt.slice(0, 10)} · expires {share.expiresAt.slice(0, 10)}</p></div>{share.revokedAt ? <span className="growth-status">revoked</span> : <button className="btn btn-secondary" disabled={saving} onClick={() => revokeShare(share.id)}>Revoke</button>}</article>)}</div>}
+      {shares.length > 0 && <div className="growth-action-list" aria-label="Your share links">{shares.map((share) => <article className="growth-action" key={share.id}><div><strong>{share.snapshot.achievementCode?.replaceAll('_', ' ') || 'Progress card'}</strong><p>Created {share.createdAt.slice(0, 10)} · expires {share.expiresAt.slice(0, 10)}</p></div>{share.revokedAt ? <span className="growth-status">revoked</span> : <button className="btn btn-secondary" disabled={saving} onClick={() => { if (window.confirm('Revoke this share link? Anyone with the link will no longer be able to view the card.')) void revokeShare(share.id); }}>Revoke</button>}</article>)}</div>}
     </section>
-    {dialogItem && <div className="growth-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}><section className="growth-dialog" role="dialog" aria-modal="true" aria-labelledby="growth-checkin-title"><button className="growth-dialog-close" aria-label="Close check-in" onClick={closeDialog}>×</button><span className="growth-eyebrow">Private record</span><h2 id="growth-checkin-title">Record today’s check-in</h2><p>One check-in is saved for each action on each local date.</p><strong>{dialogItem.title}</strong>
+    {dialogItem && <div className="growth-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}><section className="growth-dialog" role="dialog" aria-modal="true" aria-labelledby="growth-checkin-title" onKeyDown={trapDialogFocus}><button className="growth-dialog-close" aria-label="Close check-in" onClick={closeDialog}>×</button><span className="growth-eyebrow">Private record</span><h2 id="growth-checkin-title">Record today’s check-in</h2><p>One check-in is saved for each action on each local date. Saving again updates that day’s check-in.</p><strong>{dialogItem.title}</strong>
       <label>Action status<select autoFocus value={checkin.status} onChange={(event) => setCheckin({ ...checkin, status: event.target.value })}><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="done">Done</option><option value="skipped">Skipped</option></select></label>
       <label>What got in the way? (optional)<select value={checkin.obstacleCode} onChange={(event) => setCheckin({ ...checkin, obstacleCode: event.target.value })}><option value="">No obstacle selected</option><option value="time">Time</option><option value="clarity">Clarity</option><option value="materials">Materials</option><option value="confidence">Confidence</option><option value="other">Other</option></select></label>
       <label>Private note (optional)<textarea maxLength={280} value={checkin.privateNote} onChange={(event) => setCheckin({ ...checkin, privateNote: event.target.value })} /></label>
@@ -199,11 +216,11 @@ export function GrowthLibrary({ kind }: { kind: 'career' | 'interview' }) {
   if (error && !items) return <main id="main" className="growth-shell"><GrowthErrorState error={error} /></main>;
   if (!items) return <main id="main" className="growth-shell"><GrowthLoading /></main>;
   const interview = kind === 'interview';
-  return <main id="main" className="growth-shell"><section className="growth-library-hero"><Link className="growth-back" href="/growth">← Career Growth</Link><span className="growth-eyebrow">Platform curated</span><h1>{interview ? 'Interview Library' : 'Career Library'}</h1><p>{interview ? 'Explore curated questions, preparation frameworks, and self-checks. Use examples you can support.' : 'Browse platform-curated resources for career research and practical preparation. Review source and status before relying on an item.'}</p></section>
+  return <main id="main" className="growth-shell"><section className="growth-library-hero"><Link className="growth-back" href="/growth">← Career Growth</Link><span className="growth-eyebrow">Platform curated</span><h1>{interview ? 'Interview Library' : 'Career Library'}</h1><p>{interview ? 'Browse reviewed interview preparation content for your selected direction.' : 'Browse approved career guides only. Library views, bookmarks, and private notes stay inside your account.'}</p></section>
     {items.length > 0 && <nav className="growth-filter-row" aria-label="Library categories">{categories.map((category) => <button aria-pressed={filter === category} key={category} onClick={() => setFilter(category)}>{category.replaceAll('_', ' ')}</button>)}</nav>}
     {error && <div className="growth-inline-error" role="alert">{error.message}</div>}
-    {visible.length ? <section className="growth-library-grid">{visible.map((item) => <article className="growth-library-card" key={item.id}><div className="growth-card-meta"><span>{item.type.replaceAll('_', ' ')}</span>{item.reviewedAt && <span>Reviewed {item.reviewedAt}</span>}</div><h2>{item.title}</h2><p>{item.summary}</p>{interview ? <div className="growth-library-details"><p><strong>What it checks</strong>{item.intent}</p><p><strong>Answer structure</strong>{item.structure}</p><p><strong>Example</strong>{item.example}</p></div> : <><p className="growth-source">Source: {item.sourceUrl ? <a href={item.sourceUrl} rel="noreferrer" target="_blank">{item.sourceName || 'Reviewed source'}</a> : 'Platform content'}</p>{item.sourceRights && <p className="growth-helper">{item.sourceRights}</p>}</>}<div className="growth-card-actions"><button className="btn btn-secondary" onClick={() => setState(item, { saved: !item.saved, completed: item.completed })}>{item.saved ? 'Saved privately' : 'Save privately'}</button><button className="btn btn-secondary" onClick={() => setState(item, { saved: item.saved, completed: !item.completed })}>{item.completed ? 'Completed privately' : 'Mark complete'}</button></div></article>)}</section> : <section className="growth-state-card"><h2>Reviewed resources are not available yet.</h2><p>Items appear only after source, rights, owner, publication, and review metadata have been approved.</p></section>}
-    {interview && <section className="growth-private-practice"><div><span className="growth-eyebrow">Private Practice</span><h2>Private Practice is not available yet.</h2><p>No answer field or practice text is collected until a separate data and API contract is approved.</p></div><button className="btn btn-secondary" disabled>Private Practice unavailable</button></section>}
+    {visible.length ? <section className="growth-library-grid">{visible.map((item) => <article className="growth-library-card" key={item.id}><div className="growth-card-meta"><span>{item.type.replaceAll('_', ' ')}</span>{item.reviewedAt && <span>Reviewed {item.reviewedAt}</span>}</div><h2>{item.title}</h2><p>{item.summary}</p>{interview ? <div className="growth-library-details"><p><strong>What it checks</strong>{item.intent}</p><p><strong>Answer structure</strong>{item.structure}</p><p><strong>Example</strong>{item.example}</p></div> : <><p className="growth-source">Source: {item.sourceUrl ? <a href={item.sourceUrl} rel="noreferrer" target="_blank">{item.sourceName || 'Reviewed source'}</a> : 'Platform content'}</p>{item.sourceRights && <p className="growth-helper">{item.sourceRights}</p>}</>}<div className="growth-card-actions"><button className="btn btn-secondary" onClick={() => setState(item, { saved: !item.saved, completed: item.completed })}>{item.saved ? 'Saved privately' : 'Save privately'}</button><button className="btn btn-secondary" onClick={() => setState(item, { saved: item.saved, completed: !item.completed })}>{item.completed ? 'Completed privately' : 'Mark complete'}</button></div></article>)}</section> : <section className="growth-state-card"><h2>{interview ? 'No reviewed interview guides are available yet.' : 'No reviewed career guides are available yet.'}</h2><p>{interview ? 'We do not publish placeholder questions or sample answers. Reviewed guides will appear here after editorial and compliance approval.' : 'We do not publish placeholder career advice. Reviewed guides will appear here after editorial and compliance approval.'}</p></section>}
+    {interview && <section className="growth-private-practice"><div><span className="growth-eyebrow">Private Practice</span><h2>Private practice is not available yet.</h2><p>No private practice record is created or stored from this screen.</p></div><Link className="btn btn-secondary" href="/growth/interview-library">Return to Interview Library</Link></section>}
   </main>;
 }
 
@@ -212,7 +229,7 @@ export function GrowthShare({ token }: { token: string }) {
   const [error, setError] = useState<ApiError | null>(null);
   useEffect(() => { api<{ card: ShareCard; expiresAt: string }>(`/v1/growth/shares/${encodeURIComponent(token)}`).then(setShare).catch(setError); }, [token]);
   if (!share && !error) return <main id="main" className="growth-share-page"><GrowthLoading /></main>;
-  if (error) return <main id="main" className="growth-share-page"><section className="growth-share-expired"><span className="growth-eyebrow">Private progress card</span><h1>This progress card is no longer available.</h1><p>The owner may have revoked it, or the link may have expired. No plan details are shown.</p><Link className="btn btn-primary" href="/">Visit AI Career Test</Link></section></main>;
+  if (error) return <main id="main" className="growth-share-page"><section className="growth-share-expired"><span className="growth-eyebrow">Private progress card</span><h1>This shared card is no longer available.</h1><p>The link may have expired or been revoked by its owner. No private information is shown.</p><Link className="btn btn-primary" href="/">Go to AI Career Test</Link></section></main>;
   const card = share!.card;
-  return <main id="main" className="growth-share-page"><article className="growth-public-card"><span className="growth-eyebrow">Shared progress card · Anonymous</span><div className="growth-badge-mark" aria-hidden="true">✓</div><h1>{card.achievementCode?.replaceAll('_', ' ') || 'Progress milestone'}</h1><p className="growth-share-stage">{card.planDuration}-day plan{card.actionPhase ? ` · ${card.actionPhase} phase` : ''}</p>{card.completionBand && <p className="growth-share-band">{card.completionBand} progress band</p>}<p className="growth-share-safety">This limited card does not include plan details, reflections, practice notes, assessment results, reports, payment, or account information.</p><small>Link expires {share!.expiresAt.slice(0, 10)}</small></article></main>;
+  return <main id="main" className="growth-share-page"><article className="growth-public-card"><span className="growth-eyebrow">Shared progress card · Anonymous</span><h1>A career progress card shared by its owner.</h1><p>This card shows only the limited fields selected by the owner. It does not include private plan details, reflections, practice notes, assessment information, reports, payment information, or account information.</p><div className="growth-badge-mark" aria-hidden="true">✓</div><h2>{card.achievementCode?.replaceAll('_', ' ') || `${card.completionBand || 'started'} progress band`}</h2><p className="growth-share-stage">{card.planDuration}-day plan</p><p className="growth-share-safety">This link is not intended for search indexing. The owner can revoke it.</p><small>Link expires {share!.expiresAt.slice(0, 10)}</small><Link className="btn btn-primary" href="/">Go to AI Career Test</Link></article></main>;
 }

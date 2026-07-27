@@ -10,6 +10,7 @@ class Statement {
   private values: unknown[] = [];
   bind(...values: unknown[]) { this.values = values; return this; }
   async all() {
+    if (this.sql.includes("name='growth_action_plans'")) return { results: this.db.hasGrowth ? [{ name: 'growth_action_plans' }] : [] };
     if (this.sql.includes('FROM report_jobs')) return { results: [{ r2_key: 'reports/old.pdf' }] };
     if (this.sql.includes('FROM exports')) return { results: [{ id: 'export_1', r2_key: 'resume/exports/old.pdf' }] };
     if (this.sql.includes('FROM resume_documents')) return { results: [{ r2_key: 'resume/quarantine/old.pdf' }] };
@@ -23,6 +24,7 @@ class Statement {
 }
 class FakeDb {
   executed: Array<{ sql: string; values: unknown[] }> = [];
+  constructor(public hasGrowth = false) {}
   prepare(sql: string) { return new Statement(this, sql); }
 }
 
@@ -71,6 +73,16 @@ describe('retention cleanup', () => {
     expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM idempotency_keys'))).toBe(true);
     expect(result.reportObjectsDeleted).toBe(1);
     expect(result.assessmentCutoff).toBe('2026-06-15T00:00:00.000Z');
+  });
+
+  it('archives expired growth plans and purges their graph only at delete_at', async () => {
+    const db = new FakeDb(true);
+    const bucket = { delete: async () => undefined };
+    await runRetentionCleanup(db, bucket, bucket, new Date('2026-07-15T00:00:00.000Z'));
+    expect(db.executed.some((entry) => entry.sql.startsWith("UPDATE growth_action_plans SET status='archived_readonly'"))).toBe(true);
+    expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM growth_action_plans WHERE delete_at<='))).toBe(true);
+    expect(db.executed.some((entry) => entry.sql.startsWith('DELETE FROM growth_entitlement_activations WHERE delete_at<='))).toBe(true);
+    expect(db.executed.some((entry) => entry.sql.startsWith("UPDATE growth_share_events SET revoked_at="))).toBe(true);
   });
 
   it.each([

@@ -104,29 +104,44 @@ export function calculateGrowthMetrics(items: Array<{ status: GrowthItemStatus; 
 export interface SafeShareSnapshot {
   displayNameMode: 'anonymous';
   planDuration: 30 | 90;
-  actionPhase?: 'orient' | 'prepare' | 'practice' | 'apply' | 'review';
   achievementCode?: 'first_checkin' | 'first_week_review' | 'plan_30_complete' | 'plan_90_complete';
   completionBand?: 'started' | 'building' | 'steady' | 'complete';
 }
-export function safeShareSnapshot(value: unknown): SafeShareSnapshot {
-  const input = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const keys = ['displayNameMode', 'planDuration', 'actionPhase', 'achievementCode', 'completionBand'];
-  if (Object.keys(input).some((key) => !keys.includes(key))) throw contractError('UNSAFE_SHARE_FIELD');
+const shareAchievementCodes = ['first_checkin', 'first_week_review', 'plan_30_complete', 'plan_90_complete'] as const;
+const shareCompletionBands = ['started', 'building', 'steady', 'complete'] as const;
+
+function normalizeSafeShareSnapshot(input: Record<string, unknown>): SafeShareSnapshot {
   const displayNameMode = input.displayNameMode;
   const planDuration = Number(input.planDuration);
-  const actionPhase = input.actionPhase;
   const achievementCode = input.achievementCode;
   const completionBand = input.completionBand;
   if (displayNameMode !== 'anonymous' || ![30, 90].includes(planDuration)) throw contractError('UNSAFE_SHARE_FIELD');
-  if (actionPhase !== undefined && !['orient', 'prepare', 'practice', 'apply', 'review'].includes(String(actionPhase))) throw contractError('UNSAFE_SHARE_FIELD');
-  if (achievementCode !== undefined && !['first_checkin', 'first_week_review', 'plan_30_complete', 'plan_90_complete'].includes(String(achievementCode))) throw contractError('UNSAFE_SHARE_FIELD');
-  if (completionBand !== undefined && !['started', 'building', 'steady', 'complete'].includes(String(completionBand))) throw contractError('UNSAFE_SHARE_FIELD');
-  if (actionPhase === undefined && achievementCode === undefined && completionBand === undefined) throw contractError('UNSAFE_SHARE_FIELD');
+  if (achievementCode !== undefined && !shareAchievementCodes.includes(String(achievementCode) as typeof shareAchievementCodes[number])) throw contractError('UNSAFE_SHARE_FIELD');
+  if (completionBand !== undefined && !shareCompletionBands.includes(String(completionBand) as typeof shareCompletionBands[number])) throw contractError('UNSAFE_SHARE_FIELD');
+  if ((achievementCode === undefined) === (completionBand === undefined)) throw contractError('UNSAFE_SHARE_FIELD');
   return {
     displayNameMode,
     planDuration: planDuration as 30 | 90,
-    ...(actionPhase ? { actionPhase: actionPhase as SafeShareSnapshot['actionPhase'] } : {}),
     ...(achievementCode ? { achievementCode: achievementCode as SafeShareSnapshot['achievementCode'] } : {}),
     ...(completionBand ? { completionBand: completionBand as SafeShareSnapshot['completionBand'] } : {}),
   };
+}
+
+export function safeShareSnapshot(value: unknown): SafeShareSnapshot {
+  const input = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const keys = ['displayNameMode', 'planDuration', 'achievementCode', 'completionBand'];
+  if (Object.keys(input).some((key) => !keys.includes(key))) throw contractError('UNSAFE_SHARE_FIELD');
+  return normalizeSafeShareSnapshot(input);
+}
+
+// Read legacy v1 rows defensively without ever returning retired or private fields.
+export function storedSafeShareSnapshot(value: unknown): SafeShareSnapshot {
+  const input = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const achievementCode = input.achievementCode;
+  const completionBand = input.completionBand ?? (typeof input.actionPhase === 'string' ? 'started' : undefined);
+  return normalizeSafeShareSnapshot({
+    displayNameMode: input.displayNameMode,
+    planDuration: input.planDuration,
+    ...(achievementCode !== undefined ? { achievementCode } : { completionBand }),
+  });
 }

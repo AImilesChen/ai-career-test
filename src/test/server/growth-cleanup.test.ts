@@ -22,7 +22,7 @@ describe('Career Growth scheduled lifecycle cleanup', () => {
     const sql = statements.map((entry) => entry.sql).join('\n');
     expect(sql).toContain("status='revoked_locked'");
     expect(sql).toContain("status='archived_readonly'");
-    expect(sql).toContain('DELETE FROM growth_share_events');
+    expect(sql).toContain("UPDATE growth_share_events SET revoked_at=COALESCE(revoked_at,?)");
     expect(sql).toContain('DELETE FROM growth_action_plans');
     expect(sql).toContain('DELETE FROM growth_entitlement_activations');
     expect(sql).toContain('DELETE FROM growth_audit_events');

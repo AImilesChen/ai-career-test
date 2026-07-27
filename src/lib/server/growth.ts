@@ -5,6 +5,7 @@ import {
   calculateGrowthMetrics,
   normalizeGrowthPlanInput,
   safeShareSnapshot,
+  storedSafeShareSnapshot,
   validateItemTransition,
   validatePlanTransition,
   type GrowthItemStatus,
@@ -166,6 +167,7 @@ async function eligibleOrders(userId: string): Promise<EligibleOrder[]> {
     FROM orders o JOIN assessments a ON a.id=o.assessment_id
     WHERE o.user_id=? AND a.user_id=? AND o.status='fulfilled' AND o.entitlement='active'
       AND o.plan IN ('report','resume','report_to_resume_addon')
+      AND NOT EXISTS (SELECT 1 FROM growth_entitlement_consumptions gc WHERE gc.user_id=o.user_id AND gc.source_order_id=o.id)
     ORDER BY CASE WHEN o.plan IN ('resume','report_to_resume_addon') THEN 90 ELSE 30 END DESC, COALESCE(o.fulfilled_at,o.created_at) DESC`)
     .bind(userId, userId).all<EligibleOrder>();
   return result.results;
@@ -174,22 +176,39 @@ async function eligibleOrders(userId: string): Promise<EligibleOrder[]> {
 function orderDays(order: EligibleOrder): 30 | 90 { return order.plan === 'report' ? 30 : 90; }
 
 interface Activation {
-  user_id: string; source_order_id: string; source_assessment_id: string; duration_days: number; timezone: string;
-  start_local_date: string; expires_local_date: string; expiry_at: string; delete_at: string; activated_at: string;
+  user_id: string; source_order_id: string; source_assessment_id: string | null; source_snapshot_json: string; duration_days: number; timezone: string;
+  start_local_date: string; expires_local_date: string; expiry_at: string; delete_at: string; activated_at: string; plan?: string;
 }
 
-async function pickGrowthContext(userId: string, timezone?: string, activate = false): Promise<{ order: EligibleOrder; activation: Activation | null; careers: Array<{ id: string; label: string }>; allowance: 30 | 90 }> {
+function orderFromActivation(activation: Activation): EligibleOrder {
+  const snapshot = parseJson<Row>(activation.source_snapshot_json, {});
+  return {
+    id: activation.source_order_id,
+    plan: String(activation.plan || (activation.duration_days === 90 ? 'resume' : 'report')),
+    assessment_id: String(snapshot.assessmentId || activation.source_assessment_id || ''),
+    matches: JSON.stringify(snapshot.matches ?? []),
+    strongest: String(snapshot.strongest || 'balanced'),
+    algorithm_version: snapshot.algorithmVersion || 'legacy-v0',
+    data_version: snapshot.dataVersion || 'legacy-v0',
+    result_json: JSON.stringify(snapshot.result ?? null),
+  };
+}
+
+async function pickGrowthContext(userId: string, timezone?: string, activate = false): Promise<{ order: EligibleOrder; activation: Activation | null; careers: Array<{ id: string; label: string }>; allowance: 30 | 90; newActivation: boolean }> {
+  const now = nowIso();
+  const active = await database().prepare(`SELECT ga.*,o.plan FROM growth_entitlement_activations ga
+    JOIN orders o ON o.id=ga.source_order_id AND o.user_id=ga.user_id
+    WHERE ga.user_id=? AND ga.expiry_at>? AND o.status='fulfilled' AND o.entitlement='active'
+    ORDER BY ga.duration_days DESC,ga.activated_at DESC LIMIT 1`).bind(userId, now).first<Activation>();
+  if (active) {
+    const order = orderFromActivation(active);
+    return { order, activation: active, careers: careerChoices(order.matches), allowance: active.duration_days as 30 | 90, newActivation: false };
+  }
+
   const orders = await eligibleOrders(userId);
   if (!orders.length) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
-  const now = nowIso();
-  let firstUnactivated: EligibleOrder | null = null;
-  for (const order of orders) {
-    const activation = await database().prepare('SELECT * FROM growth_entitlement_activations WHERE user_id=? AND source_order_id=?').bind(userId, order.id).first<Activation>();
-    if (activation && activation.expiry_at > now) return { order, activation, careers: careerChoices(order.matches), allowance: orderDays(order) };
-    if (!activation && !firstUnactivated) firstUnactivated = order;
-  }
-  if (!firstUnactivated) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
-  if (!activate) return { order: firstUnactivated, activation: null, careers: careerChoices(firstUnactivated.matches), allowance: orderDays(firstUnactivated) };
+  const firstUnactivated = orders[0];
+  if (!activate) return { order: firstUnactivated, activation: null, careers: careerChoices(firstUnactivated.matches), allowance: orderDays(firstUnactivated), newActivation: false };
   if (!timezone) error('INVALID_PLAN_INPUT', 422);
   const allowance = orderDays(firstUnactivated);
   const start = currentLocalDate(timezone);
@@ -197,12 +216,31 @@ async function pickGrowthContext(userId: string, timezone?: string, activate = f
   const expiryAt = zonedLocalMidnightUtc(expires, timezone);
   const deleteAt = zonedLocalMidnightUtc(dueLocalDate(expires, 14), timezone);
   const activatedAt = nowIso();
-  await database().prepare(`INSERT OR IGNORE INTO growth_entitlement_activations
-    (user_id,source_order_id,source_assessment_id,duration_days,timezone,start_local_date,expires_local_date,expiry_at,delete_at,activated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(userId, firstUnactivated.id, firstUnactivated.assessment_id, allowance, timezone, start, expires, expiryAt, deleteAt, activatedAt).run();
-  const activation = await database().prepare('SELECT * FROM growth_entitlement_activations WHERE user_id=? AND source_order_id=?').bind(userId, firstUnactivated.id).first<Activation>();
-  if (!activation || activation.expiry_at <= nowIso()) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
-  return { order: firstUnactivated, activation, careers: careerChoices(firstUnactivated.matches), allowance };
+  const activationSnapshot = JSON.stringify({
+    assessmentId: firstUnactivated.assessment_id,
+    matches: parseJson(firstUnactivated.matches, []),
+    strongest: firstUnactivated.strongest || 'balanced',
+    algorithmVersion: firstUnactivated.algorithm_version || 'legacy-v0',
+    dataVersion: firstUnactivated.data_version || 'legacy-v0',
+    result: parseJson(firstUnactivated.result_json, firstUnactivated.result_json || null),
+    snapshotVersion: 'growth-activation-v1',
+  });
+  const activation: Activation = {
+    user_id: userId,
+    source_order_id: firstUnactivated.id,
+    source_assessment_id: firstUnactivated.assessment_id,
+    source_snapshot_json: activationSnapshot,
+    duration_days: allowance,
+    timezone,
+    start_local_date: start,
+    expires_local_date: expires,
+    expiry_at: expiryAt,
+    delete_at: deleteAt,
+    activated_at: activatedAt,
+    plan: firstUnactivated.plan,
+  };
+  const order = orderFromActivation(activation);
+  return { order, activation, careers: careerChoices(order.matches), allowance, newActivation: true };
 }
 
 async function requireGrowthSession(request: Request) {
@@ -399,8 +437,17 @@ export async function createGrowthPlan(request: Request) {
     const deleteAt = zonedLocalMidnightUtc(dueLocalDate(planExpires, 14), input.timezone);
     const at = nowIso();
     const response = { plan: { id: planId, ...input, targetCareerLabel: career.label, status: 'draft', templateVersion: 'growth-v1', planVersion: 1, startLocalDate: start, expiresLocalDate: planExpires } };
+    const activationStatements = context.newActivation ? [
+      database().prepare('INSERT INTO growth_entitlement_consumptions (user_id,source_order_id,consumed_at) VALUES (?,?,?)')
+        .bind(session.userId, context.activation.source_order_id, context.activation.activated_at),
+      database().prepare(`INSERT INTO growth_entitlement_activations
+        (user_id,source_order_id,source_assessment_id,source_snapshot_json,duration_days,timezone,start_local_date,expires_local_date,expiry_at,delete_at,activated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(session.userId, context.activation.source_order_id, context.activation.source_assessment_id, context.activation.source_snapshot_json, context.activation.duration_days, context.activation.timezone, context.activation.start_local_date, context.activation.expires_local_date, context.activation.expiry_at, context.activation.delete_at, context.activation.activated_at),
+    ] : [];
     const statements = [
       leaseGuard(lease, at),
+      ...activationStatements,
       database().prepare(`INSERT INTO growth_action_plans
         (id,user_id,source_order_id,source_assessment_id,source_assessment_version,source_assessment_hash,source_snapshot_json,target_career_id,target_career_label,duration_days,cadence,timezone,status,template_version,plan_version,start_local_date,expires_local_date,expiry_at,delete_at,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'draft','growth-v1',1,?,?,?,?,?,?)`)
@@ -438,7 +485,7 @@ export async function getGrowthPlan(request: Request, planId: string) {
     items: items.results.map((row) => ({ id: row.id, sequence: row.sequence, phase: row.phase, title: row.title, dueLocalDate: row.due_local_date, status: row.status, planVersion: row.plan_version })),
     reviews: reviews.results.map((row) => ({ id: row.id, weekIndex: row.week_index, weekStart: row.week_start, submittedAt: row.submitted_at, completedActions: row.completed_actions, obstacleTags: parseJson(row.obstacle_tags_json, []), privateReflection: row.private_reflection, nextActionId: row.next_action_id, version: row.version })),
     achievements: achievements.results.map((row) => ({ badgeCode: row.badge_code, earnedAt: row.earned_at })),
-    shares: shares.results.map((row) => ({ id: row.id, planId: row.plan_id, channel: row.channel, createdAt: row.created_at, expiresAt: row.expires_at, revokedAt: row.revoked_at || null, snapshot: safeShareSnapshot(parseJson(row.snapshot_json, {})) })),
+    shares: shares.results.map((row) => ({ id: row.id, planId: row.plan_id, channel: row.channel, createdAt: row.created_at, expiresAt: row.expires_at, revokedAt: row.revoked_at || null, snapshot: storedSafeShareSnapshot(parseJson(row.snapshot_json, {})) })),
     metrics: latestMetric ? { actionProgress: Number(latestMetric.action_progress), momentum: Number(latestMetric.momentum), activeDays: Number(latestMetric.active_days), eligibleMomentumDays: Number(latestMetric.eligible_momentum_days), completedItems: Number(latestMetric.completed_items), eligibleItems: Number(latestMetric.eligible_items) } : metric,
   };
 }
@@ -675,17 +722,17 @@ export async function createGrowthShare(request: Request) {
   return withIdempotency(request, session.userId, 'share-create', body, async (lease) => {
     if (body.confirmed !== true || body.previewConfirmationVersion !== 'growth-share-preview-v1') error('SHARE_CONFIRMATION_REQUIRED', 422);
     const planId = String(body.planId || '');
-    if (Array.isArray(body.fields) && body.fields.length > 4) error('UNSAFE_SHARE_FIELD', 422);
+    if (Array.isArray(body.fields) && body.fields.length > 2) error('UNSAFE_SHARE_FIELD', 422);
     const fields = Array.isArray(body.fields) ? [...new Set(body.fields.map(String))] : [];
-    const allowed = ['planDuration', 'actionPhase', 'achievementCode', 'completionBand'];
-    if (!fields.includes('planDuration') || fields.some((field) => !allowed.includes(field))) error('UNSAFE_SHARE_FIELD', 422);
+    const allowed = ['planDuration', 'achievementCode', 'completionBand'];
+    const selectedMetricCount = Number(fields.includes('achievementCode')) + Number(fields.includes('completionBand'));
+    if (!fields.includes('planDuration') || selectedMetricCount !== 1 || fields.some((field) => !allowed.includes(field))) error('UNSAFE_SHARE_FIELD', 422);
     const channel = String(body.channel || 'link');
     if (!['link', 'web_share', 'linkedin', 'x', 'facebook', 'reddit'].includes(channel)) error('UNSAFE_SHARE_FIELD', 422);
     const plan = await ownedPlan(session.userId, planId);
     await ensureOrderStillActive(session.userId, String(plan.source_order_id || ''));
     const completedPlan = String(plan.status) === 'completed';
     if (!completedPlan) assertPlanWritable(plan);
-    const item = await database().prepare("SELECT phase FROM growth_action_items WHERE plan_id=? AND plan_version=? AND status NOT IN ('done','skipped') ORDER BY due_local_date,sequence LIMIT 1").bind(planId, plan.plan_version).first<Row>();
     const achievementCode = fields.includes('achievementCode') ? String(body.achievementCode || '') : '';
     if (achievementCode) {
       const ownedBadge = await database().prepare('SELECT 1 ok FROM growth_achievements WHERE user_id=? AND plan_id=? AND badge_code=? AND revoked_at IS NULL').bind(session.userId, planId, achievementCode).first<Row>();
@@ -697,7 +744,6 @@ export async function createGrowthShare(request: Request) {
     const snapshot = safeShareSnapshot({
       displayNameMode: 'anonymous',
       planDuration: Number(plan.duration_days),
-      ...(fields.includes('actionPhase') && item ? { actionPhase: String(item.phase) } : {}),
       ...(achievementCode ? { achievementCode } : {}),
       ...(fields.includes('completionBand') ? { completionBand: completionBand(Number(metric?.action_progress || 0)) } : {}),
     });
@@ -713,6 +759,7 @@ export async function createGrowthShare(request: Request) {
       const insertResults = await database().batch([
         leaseGuard(lease, at),
         database().prepare("UPDATE growth_share_events SET revoked_at=?,purge_status='not_required' WHERE user_id=? AND revoked_at IS NULL AND expires_at<=?").bind(at, session.userId, at),
+        database().prepare('UPDATE growth_action_plans SET delete_at=CASE WHEN delete_at<? THEN ? ELSE delete_at END,updated_at=? WHERE id=? AND user_id=?').bind(expiresAt, expiresAt, at, planId, session.userId),
         database().prepare(`INSERT INTO growth_share_events (id,user_id,plan_id,share_token_hash,card_schema_version,channel,allowed_fields_json,snapshot_json,preview_confirmation_version,created_at,expires_at,share_slot,purge_status)
           SELECT ?,?,?,?,'growth-share-v1',?,?,?,'growth-share-preview-v1',?,?,slot,'not_required'
           FROM (SELECT 1 slot UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5)
@@ -722,7 +769,7 @@ export async function createGrowthShare(request: Request) {
         audit(session.userId, 'share', shareId, 'share_created', at),
         finalize(lease, storedResponse, at),
       ]);
-      if (Number(insertResults[2]?.meta?.changes || 0) !== 1) error('ACTIVE_SHARE_LIMIT_REACHED', 409);
+      if (Number(insertResults[3]?.meta?.changes || 0) !== 1) error('ACTIVE_SHARE_LIMIT_REACHED', 409);
     } catch (caught) {
       const currentLease = await database().prepare("SELECT 1 ok FROM growth_idempotency_keys WHERE scope=? AND key=? AND lease_token=? AND status='processing'").bind(lease.scope, lease.key, lease.token).first<Row>();
       if (!currentLease) error('REQUEST_IN_PROGRESS', 409);
@@ -741,18 +788,20 @@ export async function listGrowthShares(request: Request) {
     FROM growth_share_events WHERE user_id=? ORDER BY created_at DESC LIMIT 50`).bind(session.userId).all<Row>();
   return { shares: rows.results.map((row) => ({
     id: row.id, planId: row.plan_id, channel: row.channel, createdAt: row.created_at, expiresAt: row.expires_at,
-    revokedAt: row.revoked_at || null, snapshot: safeShareSnapshot(parseJson(row.snapshot_json, {})),
+    revokedAt: row.revoked_at || null, snapshot: storedSafeShareSnapshot(parseJson(row.snapshot_json, {})),
   })) };
 }
 
 export async function getGrowthShare(request: Request, token: string) {
   requireGrowthEnabled();
   if (!/^[A-Za-z0-9_-]{32,160}$/.test(token)) error('SHARE_NOT_FOUND', 404);
-  await rateLimit('public-share-global', 'share_read', 6000, 60);
   const cloudflareRequest = request as Request & { cf?: unknown };
   const clientIp = cloudflareRequest.cf ? request.headers.get('cf-connecting-ip')?.trim() : null;
   if (clientIp && clientIp.length <= 64 && /^[0-9a-fA-F:.]+$/.test(clientIp)) {
     await rateLimit(`share-ip:${(await sha256Text(clientIp)).slice(0, 24)}`, 'share_read', 120, 60);
+  } else {
+    // Fail closed to a conservative shared bucket when the trusted edge identity is unavailable.
+    await rateLimit('public-share-no-trusted-ip', 'share_read', 600, 60);
   }
   const hash = await sha256Text(token);
   const row = await database().prepare(`SELECT s.snapshot_json,s.expires_at,s.revoked_at FROM growth_share_events s
@@ -762,7 +811,7 @@ export async function getGrowthShare(request: Request, token: string) {
   if (!row) error('SHARE_NOT_FOUND', 404);
   if (row.revoked_at) error('SHARE_REVOKED', 410);
   if (String(row.expires_at) <= nowIso()) error('SHARE_EXPIRED', 410);
-  return { card: safeShareSnapshot(parseJson(row.snapshot_json, {})), expiresAt: row.expires_at };
+  return { card: storedSafeShareSnapshot(parseJson(row.snapshot_json, {})), expiresAt: row.expires_at };
 }
 
 export async function revokeGrowthShare(request: Request, shareId: string) {

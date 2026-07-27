@@ -4,6 +4,7 @@ import {
   calculateGrowthMetrics,
   normalizeGrowthPlanInput,
   safeShareSnapshot,
+  storedSafeShareSnapshot,
   validateItemTransition,
   validatePlanTransition,
 } from '@/lib/growth-contract';
@@ -59,9 +60,23 @@ describe('growth metrics and safe sharing', () => {
   });
 
   it('keeps share snapshots to the frozen allow-list', () => {
-    expect(safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 30, actionPhase: 'prepare', achievementCode: 'first_checkin', completionBand: 'building' }))
-      .toEqual({ displayNameMode: 'anonymous', planDuration: 30, actionPhase: 'prepare', achievementCode: 'first_checkin', completionBand: 'building' });
+    expect(safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 30, achievementCode: 'first_checkin' }))
+      .toEqual({ displayNameMode: 'anonymous', planDuration: 30, achievementCode: 'first_checkin' });
+    expect(safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 90, completionBand: 'building' }))
+      .toEqual({ displayNameMode: 'anonymous', planDuration: 90, completionBand: 'building' });
+    expect(() => safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 30, actionPhase: 'prepare', achievementCode: 'first_checkin' })).toThrow('UNSAFE_SHARE_FIELD');
+    expect(() => safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 30, achievementCode: 'first_checkin', completionBand: 'building' })).toThrow('UNSAFE_SHARE_FIELD');
     expect(() => safeShareSnapshot({ displayNameMode: 'first_name', planDuration: 30, achievementCode: 'first_checkin' })).toThrow('UNSAFE_SHARE_FIELD');
     expect(() => safeShareSnapshot({ displayNameMode: 'anonymous', planDuration: 30, achievementCode: 'first_checkin', reflection: 'private' })).toThrow('UNSAFE_SHARE_FIELD');
+  });
+
+  it('reads legacy stored cards through the current public allow-list', () => {
+    expect(storedSafeShareSnapshot({
+      displayNameMode: 'anonymous', planDuration: 90, actionPhase: 'apply',
+      achievementCode: 'first_week_review', completionBand: 'steady', reflection: 'private',
+    })).toEqual({ displayNameMode: 'anonymous', planDuration: 90, achievementCode: 'first_week_review' });
+    expect(storedSafeShareSnapshot({
+      displayNameMode: 'anonymous', planDuration: 30, actionPhase: 'prepare', reflection: 'private',
+    })).toEqual({ displayNameMode: 'anonymous', planDuration: 30, completionBand: 'started' });
   });
 });

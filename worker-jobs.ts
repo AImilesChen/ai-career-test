@@ -25,7 +25,7 @@ export async function cleanupGrowthData(environment: { DB: D1Database }, now = n
         (SELECT 1 FROM orders o WHERE o.id=growth_action_plans.source_order_id AND o.status='fulfilled' AND o.entitlement='active'))`).bind(nowIso),
     environment.DB.prepare(`UPDATE growth_action_plans SET status='archived_readonly',updated_at=?
       WHERE expiry_at<=? AND status IN ('draft','active','paused')`).bind(nowIso, nowIso),
-    environment.DB.prepare('DELETE FROM growth_share_events WHERE expires_at<=?').bind(nowIso),
+    environment.DB.prepare("UPDATE growth_share_events SET revoked_at=COALESCE(revoked_at,?),purge_status='not_required' WHERE expires_at<=?").bind(nowIso, nowIso),
     environment.DB.prepare('DELETE FROM growth_action_plans WHERE delete_at<=?').bind(nowIso),
     environment.DB.prepare(`DELETE FROM growth_library_status WHERE user_id IN (
       SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM growth_entitlement_activations a WHERE a.user_id=u.id AND a.delete_at>?)

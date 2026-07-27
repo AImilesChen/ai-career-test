@@ -22,6 +22,8 @@ export async function runRetentionCleanup(db: D1Like, reportBucket: BucketLike, 
 
   const nowIso = now.toISOString();
   const resumeIdempotencyCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const growthIdempotencyCutoff = resumeIdempotencyCutoff;
+  const growthRateCutoff = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
   const queuedDeletions = await db.prepare(
     "SELECT q.r2_key FROM resume_object_deletions q WHERE q.status = 'queued' AND NOT EXISTS (SELECT 1 FROM resume_audit_logs l LEFT JOIN analyses a ON q.resource_type = 'analysis' AND a.id = q.resource_id WHERE l.action = 'legal_hold' AND ((l.resource_type = q.resource_type AND l.resource_id = q.resource_id) OR (l.resource_type = 'document' AND l.resource_id = a.document_id))) ORDER BY q.created_at LIMIT 100",
   ).bind().all();
@@ -46,11 +48,23 @@ export async function runRetentionCleanup(db: D1Like, reportBucket: BucketLike, 
   await db.prepare("DELETE FROM resume_documents WHERE delete_at <= ? AND NOT EXISTS (SELECT 1 FROM resume_audit_logs l WHERE l.action = 'legal_hold' AND ((l.resource_type = 'document' AND l.resource_id = resume_documents.id) OR (l.resource_type = 'analysis' AND EXISTS (SELECT 1 FROM analyses a WHERE a.document_id = resume_documents.id AND a.id = l.resource_id))))").bind(nowIso).run();
   await db.prepare('DELETE FROM resume_idempotency_keys WHERE created_at <= ?').bind(resumeIdempotencyCutoff).run();
 
+  const growthSchema = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='growth_action_plans'").bind().all();
+  let growthPlansPurged = 0;
+  if ((growthSchema.results || []).length > 0) {
+    await db.prepare("UPDATE growth_action_plans SET status='archived_readonly',updated_at=? WHERE expiry_at<=? AND status IN ('draft','active','paused')").bind(nowIso, nowIso).run();
+    await db.prepare("UPDATE growth_share_events SET revoked_at=?,purge_status='not_required' WHERE revoked_at IS NULL AND expires_at<=?").bind(nowIso, nowIso).run();
+    const purged = await db.prepare('DELETE FROM growth_action_plans WHERE delete_at<=?').bind(nowIso).run();
+    growthPlansPurged = Number(purged.meta?.changes || 0);
+    await db.prepare('DELETE FROM growth_entitlement_activations WHERE delete_at<=?').bind(nowIso).run();
+    await db.prepare('DELETE FROM growth_idempotency_keys WHERE updated_at<=?').bind(growthIdempotencyCutoff).run();
+    await db.prepare('DELETE FROM growth_rate_limits WHERE updated_at<=?').bind(growthRateCutoff).run();
+  }
+
   await db.prepare('DELETE FROM assessments WHERE created_at < ?').bind(assessmentCutoff).run();
   await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(authCutoffEpoch).run();
   await db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(authCutoffEpoch).run();
   await db.prepare('DELETE FROM idempotency_keys WHERE created_at <= ?').bind(idempotencyCutoffEpoch).run();
   await db.prepare("DELETE FROM stripe_webhook_events WHERE updated_at < ? AND status IN ('processed', 'failed')")
     .bind(webhookCutoff).run();
-  return { assessmentCutoff, reportObjectsDeleted: keys.length };
+  return { assessmentCutoff, reportObjectsDeleted: keys.length, growthPlansPurged };
 }

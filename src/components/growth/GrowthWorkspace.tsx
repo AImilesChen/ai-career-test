@@ -30,12 +30,29 @@ function addDateDays(date: string, days: number): string {
 }
 
 function GrowthErrorState({ error }: { error: ApiError }) {
-  const unavailable = ['GROWTH_NOT_AVAILABLE', 'GROWTH_ENTITLEMENT_INACTIVE', 'AUTH_REQUIRED'].includes(error.code || '');
+  if (error.code === 'AUTH_REQUIRED') {
+    return <section className="growth-state-card" role="alert">
+      <span className="growth-eyebrow">Private workspace</span>
+      <h1>Sign in to use Career Growth.</h1>
+      <p>Your plans, check-ins, reviews, and shared progress links stay tied to your verified account.</p>
+      <div className="growth-form-actions"><Link className="btn btn-primary" href="/v1/auth/google/start?return_to=%2Fgrowth">Sign in with Google</Link><Link className="btn btn-secondary" href="/test">Take the free assessment</Link></div>
+    </section>;
+  }
+  if (error.code === 'GROWTH_ENTITLEMENT_INACTIVE') {
+    return <section className="growth-state-card" role="alert">
+      <span className="growth-eyebrow">Career Growth preview</span>
+      <h1>Career Growth is ready when you are.</h1>
+      <p>Turn an assessment direction into a private 30-day or 90-day action plan, record check-ins, review each week, and share only the progress fields you approve.</p>
+      <ul><li>Assessment-backed career directions only</li><li>Private check-ins, weekly reviews, and milestones</li><li>Revocable progress cards with no private notes</li></ul>
+      <div className="growth-form-actions"><Link className="btn btn-primary" href="/pricing">Review one-time access</Link><Link className="btn btn-secondary" href="/test">Take the free assessment</Link></div>
+    </section>;
+  }
+  const unavailable = error.code === 'GROWTH_NOT_AVAILABLE';
   return <section className="growth-state-card" role="alert">
     <span className="growth-eyebrow">Private workspace</span>
-    <h1>{unavailable ? 'Career Growth Workspace is not available for this assessment.' : 'Career Growth could not be loaded.'}</h1>
-    <p>{unavailable ? 'Return to your report to review the information currently available to your account.' : error.message}</p>
-    <Link className="btn btn-primary" href="/workspace">Return to my report</Link>
+    <h1>{unavailable ? 'Career Growth is temporarily unavailable.' : 'Career Growth could not be loaded.'}</h1>
+    <p>{unavailable ? 'Return to your workspace and try again later.' : error.message}</p>
+    <Link className="btn btn-primary" href="/workspace">Return to my workspace</Link>
   </section>;
 }
 

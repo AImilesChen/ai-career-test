@@ -10,13 +10,13 @@ const plans = [
   {
     id: 'report', name: 'Full Career Report', price: '$9.99', promise: 'Tax included · one-time purchase',
     desc: 'Add the complete fit explanation and exploration roadmap.',
-    features: ['Everything in Free', 'Full HTML/PDF report', '5 Career Coach questions per assessment', 'Job Feed access'],
+    features: ['Everything in Free', 'Full HTML/PDF report', '30-day private Career Growth plan', '5 Career Coach questions per assessment', 'Job Feed access'],
     cta: 'Get the full report', featured: true,
   },
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
     desc: 'Add evidence-led resume diagnostics and traceable role tailoring.',
-    features: ['Everything in Full Career Report', '1 role / JD slot', '3 tailoring uses total', '3 re-scans total', '5 exports total'],
+    features: ['Everything in Full Career Report', '30-day or 90-day private Career Growth plan', '1 role / JD slot', '3 tailoring uses total', '3 re-scans total', '5 exports total'],
     cta: 'Get the Resume Direction Pack', featured: false,
   },
 ] as const;

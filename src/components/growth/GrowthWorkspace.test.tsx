@@ -15,6 +15,23 @@ const planPayload = {
 };
 
 describe('Career Growth real API interactions', () => {
+  it('guides anonymous visitors to sign in instead of claiming their assessment is unsupported', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ error: { code: 'AUTH_REQUIRED', message: 'AUTH_REQUIRED' } }, 401));
+    render(<GrowthHome />);
+    expect(await screen.findByRole('heading', { name: 'Sign in to use Career Growth.' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fgrowth');
+    expect(screen.queryByText(/not available for this assessment/i)).not.toBeInTheDocument();
+  });
+
+  it('shows a safe product preview and purchase path when Growth entitlement is inactive', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ error: { code: 'GROWTH_ENTITLEMENT_INACTIVE', message: 'GROWTH_ENTITLEMENT_INACTIVE' } }, 403));
+    render(<GrowthHome />);
+    expect(await screen.findByRole('heading', { name: 'Career Growth is ready when you are.' })).toBeInTheDocument();
+    expect(screen.getByText(/30-day or 90-day action plan/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review one-time access' })).toHaveAttribute('href', '/pricing');
+    expect(screen.getByRole('link', { name: 'Take the free assessment' })).toHaveAttribute('href', '/test');
+  });
+
   it('uses only assessment-backed directions and requires review confirmation before plan creation', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response({ allowanceDays: 30, eligibleCareers: [{ id: 'data-analyst', label: 'Data Analyst' }], plans: [] }))

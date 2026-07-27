@@ -23,6 +23,8 @@ describe('PricingCards', () => {
     expect(screen.getByText(/your total stays \$19\.99/i)).toBeInTheDocument();
     expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports/i)).toBeInTheDocument();
     expect(screen.getByText(/no extra report or Career Coach quota/i)).toBeInTheDocument();
+    expect(screen.getByText('30-day private Career Growth plan')).toBeInTheDocument();
+    expect(screen.getByText('30-day or 90-day private Career Growth plan')).toBeInTheDocument();
   });
 
   it('exposes the free route only through its independent card CTA', () => {

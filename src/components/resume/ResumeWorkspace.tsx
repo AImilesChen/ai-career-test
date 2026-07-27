@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, type Session } from '@/lib/api';
 
-type Tab = 'reports' | 'resume' | 'coach' | 'jobs';
+type Tab = 'reports' | 'resume' | 'growth' | 'coach' | 'jobs';
 type WorkspaceResource = {
   orderId: string;
   assessmentId: string;
@@ -16,12 +16,12 @@ type WorkspaceResource = {
   fulfilledAt: string | null;
   createdAt: string;
 };
-const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['resume', 'Resume Direction'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
+const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['resume', 'Resume Direction'], ['growth', 'Career Growth'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
 
 export function ResumeWorkspace() {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get('tab');
-  const initialTab: Tab = requestedTab === 'resume' || requestedTab === 'coach' || requestedTab === 'jobs' ? requestedTab : 'reports';
+  const initialTab: Tab = requestedTab === 'resume' || requestedTab === 'growth' || requestedTab === 'coach' || requestedTab === 'jobs' ? requestedTab : 'reports';
   const [session, setSession] = useState<Session | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -47,6 +47,7 @@ export function ResumeWorkspace() {
     }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
   }, []);
   const activeReports = resources.filter((resource) => resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
+  const growthEligible = resources.filter((resource) => ['report', 'resume', 'report_to_resume_addon'].includes(resource.plan) && resource.status === 'fulfilled' && resource.entitlement === 'active');
 
   return (
     <main id="main" className="resume-main workspace-page">
@@ -62,7 +63,7 @@ export function ResumeWorkspace() {
           <header className="workspace-page-heading">
             <p className="eyebrow">Private account workspace</p>
             <h1>{tab === 'reports' ? 'My Reports' : tabs.find(([key]) => key === tab)?.[1]}</h1>
-            <p>{tab === 'reports' ? 'View resources only after ownership and entitlement are verified.' : tab === 'resume' ? 'Private evidence-led diagnostics and traceable resume revisions.' : tab === 'coach' ? 'Structured career questions require a verified eligible assessment.' : 'Curated opportunities require a verified eligible assessment and a live provider response.'}</p>
+            <p>{tab === 'reports' ? 'View resources only after ownership and entitlement are verified.' : tab === 'resume' ? 'Private evidence-led diagnostics and traceable resume revisions.' : tab === 'growth' ? 'Turn an assessment direction into a private action plan you can revisit.' : tab === 'coach' ? 'Structured career questions require a verified eligible assessment.' : 'Curated opportunities require a verified eligible assessment and a live provider response.'}</p>
           </header>
 
           {!loaded && <div className="workspace-status-card" aria-live="polite"><div className="resume-spinner"/><h2>Verifying your workspace…</h2><p>Checking the current server session. No resources are shown until verification completes.</p></div>}
@@ -72,6 +73,7 @@ export function ResumeWorkspace() {
           {loaded && !error && session?.user && <section className="workspace-account-strip" aria-label="Verified account"><div><span>Signed in</span><h2>Welcome back{session.user.name ? `, ${session.user.name}` : ''}</h2></div><div><span>Career Coach</span><strong>Requires verified entitlement</strong></div><div><span>Job Feed</span><strong>Requires verified entitlement</strong></div></section>}
           {loaded && !error && session?.user && tab === 'reports' && <div id="workspace-reports" role="tabpanel">{activeReports.length ? activeReports.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">{resource.reportStatus === 'terminal' ? 'Ready' : resource.reportStatus || 'Processing'}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · verified active entitlement</p></div><Link className="btn btn-primary" href={`/results/${resource.assessmentId}`}>Open result</Link></article>) : <div className="workspace-status-card"><span className="workspace-empty-icon" aria-hidden="true">◎</span><h2>No active reports yet</h2><p>Completed report purchases tied to this Google account will appear here.</p><Link className="btn btn-primary" href="/test">Start a new assessment</Link></div>}</div>}
           {loaded && !error && session?.user && tab === 'resume' && <div id="workspace-resume" role="tabpanel" className="workspace-tool-card"><div><span className="status-chip">Private processing</span><h2>ATS Resume Checker</h2><p>Upload PDF or DOCX, review an Evidence Map, and use finite Pack actions only when the service verifies access.</p><ul><li>1 anonymous scan total</li><li>1 role / JD slot</li><li>3 tailoring uses · 3 re-scans · 5 exports</li></ul></div><Link className="btn btn-primary" href="/ats-resume-checker">Open resume tools</Link></div>}
+          {loaded && !error && session?.user && tab === 'growth' && <div id="workspace-growth" role="tabpanel">{growthEligible.length ? <article className="workspace-tool-card"><div><span className="status-chip">Private workspace available</span><h2>Continue with Career Growth</h2><p>Create or continue a private 30-day or 90-day plan from an eligible assessment direction.</p><ul><li>Private check-ins and weekly reviews</li><li>Milestones and approved progress sharing</li><li>Your original assessment stays unchanged</li></ul></div><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></article> : <div className="workspace-tool-card workspace-locked"><div><span className="status-chip">Preview available</span><h2>Turn your career direction into an action plan</h2><p>Preview a 30-day or 90-day private plan with check-ins, weekly reviews, milestones, and revocable progress sharing.</p><ul><li>No subscription or automatic renewal</li><li>Plan creation requires verified one-time access</li><li>Private notes are never included in shared cards</li></ul></div><div className="growth-form-actions"><Link className="btn btn-primary" href="/growth">Preview Career Growth</Link><Link className="btn btn-secondary" href="/test">Start a free assessment</Link></div></div>}</div>}
           {loaded && !error && session?.user && tab === 'coach' && <div id="workspace-coach" role="tabpanel">{activeReports.length ? activeReports.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">5 questions per assessment</span><h2>Career Coach</h2><p>Ask AI-assisted career questions using locally mapped intent and restricted aggregate assessment signals.</p></div><Link className="btn btn-primary" href={`/coach?assessmentId=${encodeURIComponent(resource.assessmentId)}`}>Open Coach</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Career Coach requires an active report</h2><p>Purchase and generate a Full Career Report to unlock five Coach questions for that assessment.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
           {loaded && !error && session?.user && tab === 'jobs' && <div id="workspace-jobs" role="tabpanel">{activeReports.length ? activeReports.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">Provider availability applies</span><h2>Job Feed</h2><p>View live provider listings selected from this assessment&apos;s top career matches.</p></div><Link className="btn btn-primary" href={`/job-feed?assessmentId=${encodeURIComponent(resource.assessmentId)}`}>Open Job Feed</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Job Feed requires eligible access</h2><p>An active report or resume entitlement is required. Listings appear only after a verified provider response.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
         </section>

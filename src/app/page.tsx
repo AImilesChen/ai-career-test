@@ -22,7 +22,7 @@ export default function Home() {
             </div>
             <p className="muted public-v5-hero-note">No signup required to start. Self-exploration only; not a professional assessment or career advice.</p>
           </div>
-          <figure className="public-v5-visual"><SignalNavigator /><figcaption>Illustrative career-signal preview</figcaption></figure>
+          <figure className="public-v5-visual"><SignalNavigator /><figcaption>Interactive example · A qualifying report purchase unlocks your personal plan</figcaption></figure>
         </div>
       </section>
 

@@ -13,6 +13,7 @@ const plausibleSrc = process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL || 'https://pl
 export function ConsentAnalytics() {
   const [enabled, setEnabled] = useState(false);
   const pathname = usePathname();
+  const isBearerShareRoute = pathname.startsWith('/growth/share/');
 
   useEffect(() => {
     setEnabled(parseConsent(localStorage.getItem(CONSENT_STORAGE_KEY)).analytics);
@@ -22,10 +23,10 @@ export function ConsentAnalytics() {
   }, []);
 
   useEffect(() => {
-    if (enabled) trackCareerEvent('page_view', { page_path: pathname });
-  }, [enabled, pathname]);
+    if (enabled && !isBearerShareRoute) trackCareerEvent('page_view', { page_path: pathname });
+  }, [enabled, isBearerShareRoute, pathname]);
 
-  if (!enabled) return null;
+  if (!enabled || isBearerShareRoute) return null;
 
   return (
     <>

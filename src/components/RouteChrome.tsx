@@ -6,10 +6,12 @@ import { Header } from './Header';
 import { Footer } from './Footer';
 
 type Mode = 'public' | 'assessment' | 'workspace';
+const growthNavigationEnabled = process.env.NEXT_PUBLIC_GROWTH_ENABLED === 'true';
 
 function routeMode(pathname: string): Mode {
   if (pathname === '/test') return 'assessment';
-  if (pathname === '/workspace' || pathname === '/coach' || pathname === '/job-feed' || pathname.startsWith('/results/') || pathname.startsWith('/ats-resume-checker')) return 'workspace';
+  if (pathname.startsWith('/growth/share/')) return 'public';
+  if (pathname === '/workspace' || pathname === '/coach' || pathname === '/job-feed' || pathname.startsWith('/results/') || pathname.startsWith('/ats-resume-checker') || pathname.startsWith('/growth')) return 'workspace';
   return 'public';
 }
 
@@ -30,6 +32,7 @@ function WorkspaceMobileNav({ pathname, workspaceTab }: { pathname: string; work
     <Link href="/test"><span aria-hidden="true">◇</span><span>Test</span></Link>
     <Link href="/workspace?tab=coach" aria-current={pathname === '/coach' || (pathname === '/workspace' && workspaceTab === 'coach') ? 'page' : undefined}><span aria-hidden="true">○</span><span>Coach</span></Link>
     <Link href="/workspace?tab=jobs" aria-current={pathname === '/job-feed' || (pathname === '/workspace' && workspaceTab === 'jobs') ? 'page' : undefined}><span aria-hidden="true">□</span><span>Jobs</span></Link>
+    {growthNavigationEnabled && <Link href="/growth" aria-current={pathname.startsWith('/growth') ? 'page' : undefined}><span aria-hidden="true">↗</span><span>Growth</span></Link>}
     <Link href="/workspace" aria-current={pathname.startsWith('/results/') || (pathname === '/workspace' && workspaceTab !== 'coach' && workspaceTab !== 'jobs') ? 'page' : undefined}><span aria-hidden="true">▤</span><span>Results</span></Link>
   </nav>;
 }
@@ -45,6 +48,7 @@ function WorkspaceBar({ pathname, workspaceTab }: { pathname: string; workspaceT
         <Link className="brand" href="/">AI Career Test</Link>
         <nav aria-label="Workspace navigation">
           {links.map(([label, href]) => <Link key={href} className="workspace-nav-link" aria-current={(href === '/workspace' ? pathname.startsWith('/results/') || (pathname === href && workspaceTab !== 'coach' && workspaceTab !== 'jobs') : pathname.startsWith(href)) ? 'page' : undefined} href={href}>{label}</Link>)}
+          {growthNavigationEnabled && <Link className="workspace-nav-link" aria-current={pathname.startsWith('/growth') ? 'page' : undefined} href="/growth">Career Growth</Link>}
           <Link className="workspace-nav-link" aria-current={pathname === '/coach' || (pathname === '/workspace' && workspaceTab === 'coach') ? 'page' : undefined} href="/workspace?tab=coach">Career Coach</Link>
           <Link className="workspace-nav-link" aria-current={pathname === '/job-feed' || (pathname === '/workspace' && workspaceTab === 'jobs') ? 'page' : undefined} href="/workspace?tab=jobs">Job Feed</Link>
         </nav>

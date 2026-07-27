@@ -33,6 +33,8 @@ export interface CloudflareEnv {
   APP_ENV?: 'development' | 'production';
   BASE_URL?: string;
   FRONTEND_ORIGIN?: string;
+  // Career Growth is additive and fail-closed until explicitly enabled.
+  GROWTH_ENABLED?: string;
 }
 
 export function env(): CloudflareEnv {

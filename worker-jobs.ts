@@ -11,6 +11,33 @@ type D1Database = {
 type RefundEnvironment = { DB: D1Database; STRIPE_TEST_SECRET_KEY?: string };
 type RefundRow = { refund_id: string; order_id: string; payment_intent_id?: string; amount: number };
 
+export async function cleanupGrowthData(environment: { DB: D1Database }, now = new Date()) {
+  const nowIso = now.toISOString();
+  const idempotencyCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const auditCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const rateWindowCutoff = Math.floor(now.getTime() / 1000) - 24 * 60 * 60;
+  await environment.DB.batch([
+    environment.DB.prepare(`UPDATE growth_share_events SET revoked_at=COALESCE(revoked_at,?),purge_status='not_required'
+      WHERE plan_id IN (SELECT p.id FROM growth_action_plans p LEFT JOIN orders o ON o.id=p.source_order_id
+        WHERE p.source_order_id IS NULL OR o.id IS NULL OR o.status<>'fulfilled' OR o.entitlement<>'active')`).bind(nowIso),
+    environment.DB.prepare(`UPDATE growth_action_plans SET status='revoked_locked',updated_at=?
+      WHERE status IN ('draft','active','paused') AND (source_order_id IS NULL OR NOT EXISTS
+        (SELECT 1 FROM orders o WHERE o.id=growth_action_plans.source_order_id AND o.status='fulfilled' AND o.entitlement='active'))`).bind(nowIso),
+    environment.DB.prepare(`UPDATE growth_action_plans SET status='archived_readonly',updated_at=?
+      WHERE expiry_at<=? AND status IN ('draft','active','paused')`).bind(nowIso, nowIso),
+    environment.DB.prepare('DELETE FROM growth_share_events WHERE expires_at<=?').bind(nowIso),
+    environment.DB.prepare('DELETE FROM growth_action_plans WHERE delete_at<=?').bind(nowIso),
+    environment.DB.prepare(`DELETE FROM growth_library_status WHERE user_id IN (
+      SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM growth_entitlement_activations a WHERE a.user_id=u.id AND a.delete_at>?)
+    )`).bind(nowIso),
+    environment.DB.prepare('DELETE FROM growth_entitlement_activations WHERE delete_at<=?').bind(nowIso),
+    environment.DB.prepare('DELETE FROM growth_audit_events WHERE created_at<?').bind(auditCutoff),
+    environment.DB.prepare('DELETE FROM growth_idempotency_keys WHERE updated_at<?').bind(idempotencyCutoff),
+    environment.DB.prepare('DELETE FROM growth_rate_limits WHERE window_start<?').bind(rateWindowCutoff),
+  ]);
+  return { processedAt: nowIso };
+}
+
 export async function processRefundOutboxBatch(
   environment: RefundEnvironment,
   options: { fetcher?: typeof fetch; now?: Date; limit?: number } = {},

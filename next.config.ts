@@ -25,6 +25,9 @@ const nextConfig: NextConfig = {
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.stripe.com")' },
         { key: 'X-Frame-Options', value: 'DENY' },
       ],
+    }, {
+      source: '/growth/share/:path*',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
     }];
   },
   async redirects() {
@@ -56,6 +59,7 @@ const nextConfig: NextConfig = {
       { source: '/v1/assessments/:id/addon-eligibility', destination: '/api/v1/assessments/:id/addon-eligibility' },
       { source: '/v1/orders/by-checkout-session/:id', destination: '/api/v1/orders/by-checkout-session/:id' },
       { source: '/v1/report-jobs/:id', destination: '/api/v1/report-jobs/:id' },
+      { source: '/v1/growth/:path*', destination: '/api/v1/growth/:path*' },
       { source: '/v1/report-jobs/:id/retry', destination: '/api/v1/report-jobs/:id/retry' },
       { source: '/v1/webhooks/stripe', destination: '/api/v1/webhooks/stripe' },
       { source: '/v1/health/integrations', destination: '/api/v1/health/integrations' },

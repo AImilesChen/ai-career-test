@@ -5,7 +5,8 @@
   "compatibility_date": "2025-04-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "GROWTH_ENABLED": "true"
+    "GROWTH_ENABLED": "true",
+    "NEXT_PUBLIC_GROWTH_ENABLED": "true"
   },
   "workers_dev": true,
   "preview_urls": true,

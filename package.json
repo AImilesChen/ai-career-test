@@ -10,7 +10,7 @@
     "test": "vitest run",
     "preflight": "node scripts/preflight.mjs",
     "verify:routes": "node scripts/verify-route-manifest.mjs",
-    "cf:build": "opennextjs-cloudflare build"
+    "cf:build": "NEXT_PUBLIC_GROWTH_ENABLED=true opennextjs-cloudflare build"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.2",

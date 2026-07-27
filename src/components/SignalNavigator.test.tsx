@@ -16,8 +16,10 @@ describe('SignalNavigator', () => {
     expect(container.querySelectorAll('[data-career-path-step]')).toHaveLength(5);
     expect(screen.getByRole('group', { name: /Career planning stages/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Discover strengths/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('link', { name: /Start free assessment/i })).toHaveAttribute('href', '/test');
-    expect(screen.getByRole('link', { name: /Explore Career Growth/i })).toHaveAttribute('href', '/growth');
+    expect(screen.queryByRole('link', { name: /Start free assessment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Start Free Career Test/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open Career Growth Workspace/i })).toHaveAttribute('href', '/growth');
+    expect(container.querySelectorAll('.career-orbit-actions a')).toHaveLength(1);
     expect(container.querySelector('[data-signal-navigator]')).not.toHaveAttribute('aria-hidden');
   });
 

@@ -35,6 +35,15 @@ export interface CloudflareEnv {
   FRONTEND_ORIGIN?: string;
   // Career Growth is additive and fail-closed until explicitly enabled.
   GROWTH_ENABLED?: string;
+  // Career Journey R3 flags are server authorization truth and fail closed.
+  CAREER_CATALOG_PUBLIC_ENABLED?: string;
+  INTERVIEW_CATALOG_PUBLIC_ENABLED?: string;
+  PRIVATE_INTERVIEW_PRACTICE_ENABLED?: string;
+  RESUME_BUILDER_V2_ENABLED?: string;
+  COVER_LETTER_BUILDER_ENABLED?: string;
+  TEXT_MOCK_INTERVIEW_ENABLED?: string;
+  NEGOTIATION_PLANNER_ENABLED?: string;
+  JOURNEY_TASK_LINKS_ENABLED?: string;
 }
 
 export function env(): CloudflareEnv {

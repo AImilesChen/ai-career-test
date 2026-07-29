@@ -6,7 +6,15 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "GROWTH_ENABLED": "true",
-    "NEXT_PUBLIC_GROWTH_ENABLED": "true"
+    "NEXT_PUBLIC_GROWTH_ENABLED": "true",
+    "CAREER_CATALOG_PUBLIC_ENABLED": "false",
+    "INTERVIEW_CATALOG_PUBLIC_ENABLED": "false",
+    "PRIVATE_INTERVIEW_PRACTICE_ENABLED": "false",
+    "RESUME_BUILDER_V2_ENABLED": "false",
+    "COVER_LETTER_BUILDER_ENABLED": "false",
+    "TEXT_MOCK_INTERVIEW_ENABLED": "false",
+    "NEGOTIATION_PLANNER_ENABLED": "false",
+    "JOURNEY_TASK_LINKS_ENABLED": "false"
   },
   "workers_dev": true,
   "preview_urls": true,

@@ -27,7 +27,7 @@ const PRIVATE_HEADERS = {
 };
 
 export const JOURNEY_PRIVATE_TABLES = [
-  'journey_targets', 'private_interview_practices', 'resume_projects_v2', 'cover_letter_projects',
+  'journey_targets', 'private_interview_practices', 'resume_projects_v2', 'resume_exports_v2', 'cover_letter_projects',
   'mock_interview_sessions', 'negotiation_cases', 'journey_task_links',
 ] as const;
 
@@ -70,8 +70,9 @@ export async function requireJourneyAccess(request: Request, flag: JourneyFlag):
   return { ...session, userId: session.userId, planDays: planDays as 30 | 90 };
 }
 
-export async function journeyJson(request: Request, maxBytes = 32_768): Promise<Row> {
+export async function journeyJson(request: Request, maxBytes = 32_768, csrfToken?: string): Promise<Row> {
   assertJourneyMutation(request);
+  if (csrfToken && request.headers.get('x-csrf-token') !== csrfToken) throw new JourneyError('CSRF_REJECTED', 403);
   const length = request.headers.get('content-length');
   if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new JourneyError('JSON_REQUIRED', 413);
   const text = await request.text();
@@ -86,6 +87,7 @@ export function privateRetentionStatements(db: Pick<JourneyDb, 'prepare'>, at: s
     db.prepare('DELETE FROM journey_targets WHERE delete_at<=?').bind(at),
     db.prepare('DELETE FROM private_interview_practices WHERE delete_at<=?').bind(at),
     db.prepare('DELETE FROM resume_projects_v2 WHERE delete_at<=?').bind(at),
+    db.prepare('DELETE FROM resume_exports_v2 WHERE delete_at<=?').bind(at),
     db.prepare('DELETE FROM cover_letter_projects WHERE delete_at<=?').bind(at),
     db.prepare('DELETE FROM mock_interview_sessions WHERE delete_at<=?').bind(at),
     db.prepare('DELETE FROM negotiation_cases WHERE delete_at<=?').bind(at),

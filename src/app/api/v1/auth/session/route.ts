@@ -17,6 +17,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     user: session.userId
       ? { id: session.userId, email: session.email, name: session.name, image: session.picture }
       : null,
+    csrfToken: session.csrfToken,
   };
   return jsonResponse(body, { headers: corsHeaders(), cookies: cookie ? [cookie] : undefined });
 }

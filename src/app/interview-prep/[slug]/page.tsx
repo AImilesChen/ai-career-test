@@ -1,0 +1,22 @@
+import type { Metadata } from 'next';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { PublicCatalogDetail } from '@/components/journey/PublicCatalog';
+import { getPublicCatalogEntry } from '@/lib/server/journey-catalog';
+import { JourneyError } from '@/lib/journey-contract';
+
+export const dynamic = 'force-dynamic';
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  try { const value = await getPublicCatalogEntry('interview', slug); return { title: String(value.entry.title) + ' | AI Career Test', description: String(value.entry.summary || 'Browse reviewed interview preparation guides and evidence prompts.'), alternates: { canonical: '/interview-prep/' + slug } }; }
+  catch { return { title: 'Unavailable | AI Career Test', robots: { index: false, follow: false } }; }
+}
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  let value: Awaited<ReturnType<typeof getPublicCatalogEntry>>;
+  try {
+    value = await getPublicCatalogEntry('interview', slug);
+  } catch (error) { if (error instanceof JourneyError && (error.status === 404 || error.status === 503)) notFound(); throw error; }
+  if (value.availability.status === 301) permanentRedirect('/interview-prep/' + value.availability.location);
+  if (value.availability.status !== 200) notFound();
+  return <PublicCatalogDetail kind="interview" entry={value.entry} />;
+}

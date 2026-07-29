@@ -57,6 +57,7 @@ CREATE INDEX idx_interview_catalog_review ON interview_catalog_reviews(entry_id,
 CREATE TABLE private_interview_practices (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   catalog_item_id TEXT REFERENCES interview_catalog_entries(id) ON DELETE SET NULL, catalog_item_version INTEGER,
+  target_id TEXT REFERENCES journey_targets(target_id) ON DELETE SET NULL,
   status TEXT NOT NULL CHECK(status IN ('draft','active','completed','deletion_requested','deleted')),
   version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, delete_at TEXT NOT NULL
 );
@@ -108,9 +109,23 @@ CREATE TABLE journey_usage_ledger (
 CREATE INDEX idx_resume_project_owner ON resume_projects_v2(user_id, updated_at);
 CREATE INDEX idx_resume_retention ON resume_projects_v2(delete_at);
 CREATE INDEX idx_journey_ledger_owner ON journey_usage_ledger(user_id, created_at);
+CREATE TABLE journey_idempotency_keys (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL, status INTEGER NOT NULL DEFAULT 202, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, scope, idempotency_key)
+);
+CREATE INDEX idx_journey_idempotency_cleanup ON journey_idempotency_keys(updated_at);
+CREATE TABLE resume_exports_v2 (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES resume_projects_v2(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL REFERENCES resume_versions_v2(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  r2_key TEXT NOT NULL UNIQUE, download_handle TEXT NOT NULL UNIQUE, status TEXT NOT NULL CHECK(status IN ('ready','expired','revoked')),
+  download_expires_at TEXT NOT NULL, delete_at TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_resume_exports_v2_owner ON resume_exports_v2(user_id, created_at);
+CREATE INDEX idx_resume_exports_v2_cleanup ON resume_exports_v2(delete_at);
 CREATE TABLE cover_letter_projects (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, resume_version_id TEXT NOT NULL REFERENCES resume_versions_v2(id), target_id TEXT REFERENCES journey_targets(target_id) ON DELETE SET NULL,
-  title TEXT NOT NULL, tone TEXT NOT NULL CHECK(tone IN ('professional','concise','warm')), length_code TEXT NOT NULL CHECK(length_code IN ('short','standard')),
+  title TEXT NOT NULL CHECK(length(title)<=160), selected_evidence_ids_json TEXT NOT NULL, tone TEXT NOT NULL CHECK(tone IN ('professional','concise','warm')), length_code TEXT NOT NULL CHECK(length_code IN ('short','standard')),
   status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, delete_at TEXT NOT NULL
 );
 CREATE TABLE cover_letter_sections (
@@ -129,16 +144,25 @@ CREATE TABLE cover_letter_generation_jobs (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES cover_letter_projects(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, status TEXT NOT NULL, result_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id,idempotency_key)
 );
+CREATE TABLE cover_letter_exports (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES cover_letter_projects(id) ON DELETE CASCADE,
+  version_id TEXT NOT NULL REFERENCES cover_letter_versions(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  r2_key TEXT NOT NULL UNIQUE, download_handle TEXT NOT NULL UNIQUE, status TEXT NOT NULL CHECK(status IN ('ready','expired','revoked')),
+  download_expires_at TEXT NOT NULL, delete_at TEXT NOT NULL, created_at TEXT NOT NULL
+);
 CREATE INDEX idx_cover_owner ON cover_letter_projects(user_id, updated_at);
 CREATE INDEX idx_cover_retention ON cover_letter_projects(delete_at);
+CREATE INDEX idx_cover_exports_owner ON cover_letter_exports(user_id, created_at);
+CREATE INDEX idx_cover_exports_cleanup ON cover_letter_exports(delete_at);
 CREATE TABLE mock_interview_sessions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, target_id TEXT REFERENCES journey_targets(target_id) ON DELETE SET NULL,
-  interview_type TEXT NOT NULL, difficulty TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','active','paused','completed','deletion_requested','deleted')),
+  career_entry_id TEXT NOT NULL REFERENCES career_catalog_entries(id), interview_type TEXT NOT NULL CHECK(length(interview_type)<=60), difficulty TEXT NOT NULL CHECK(difficulty IN ('introductory','standard','advanced')), status TEXT NOT NULL CHECK(status IN ('draft','active','paused','completed','deletion_requested','deleted')),
   current_question INTEGER NOT NULL DEFAULT 0, question_count INTEGER NOT NULL CHECK(question_count BETWEEN 5 AND 8), version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, delete_at TEXT NOT NULL
 );
 CREATE TABLE mock_interview_questions (
-  id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES mock_interview_sessions(id) ON DELETE CASCADE, position INTEGER NOT NULL, prompt_text TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(session_id,position)
+  id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES mock_interview_sessions(id) ON DELETE CASCADE, catalog_item_id TEXT NOT NULL REFERENCES interview_catalog_entries(id), catalog_item_version INTEGER NOT NULL,
+  position INTEGER NOT NULL, prompt_text TEXT NOT NULL CHECK(length(prompt_text)<=2000), created_at TEXT NOT NULL, UNIQUE(session_id,position)
 );
 CREATE TABLE mock_interview_answers (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES mock_interview_sessions(id) ON DELETE CASCADE, question_id TEXT NOT NULL REFERENCES mock_interview_questions(id) ON DELETE CASCADE,
@@ -159,24 +183,39 @@ CREATE INDEX idx_mock_owner ON mock_interview_sessions(user_id, updated_at);
 CREATE INDEX idx_mock_retention ON mock_interview_sessions(delete_at);
 CREATE TABLE negotiation_cases (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, target_id TEXT REFERENCES journey_targets(target_id) ON DELETE SET NULL,
-  currency TEXT NOT NULL CHECK(length(currency)=3), pay_period TEXT NOT NULL, role_title TEXT NOT NULL, location TEXT, status TEXT NOT NULL,
-  version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, delete_at TEXT NOT NULL
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)),
+  pay_period TEXT NOT NULL CHECK(pay_period IN ('annual','monthly','weekly','hourly','one_time')),
+  role_title TEXT NOT NULL CHECK(length(role_title) BETWEEN 1 AND 160), level TEXT CHECK(level IS NULL OR length(level)<=120),
+  location TEXT CHECK(location IS NULL OR length(location)<=160), status TEXT NOT NULL CHECK(status IN ('active','archived','deletion_requested','deleted')),
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version>0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, delete_at TEXT NOT NULL
 );
 CREATE TABLE negotiation_offer_components (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES negotiation_cases(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  component_type TEXT NOT NULL, amount_minor INTEGER CHECK(amount_minor IS NULL OR typeof(amount_minor)='integer'), currency TEXT NOT NULL CHECK(length(currency)=3), note TEXT, created_at TEXT NOT NULL
+  component_type TEXT NOT NULL CHECK(length(component_type) BETWEEN 1 AND 60),
+  amount_minor INTEGER CHECK(amount_minor IS NULL OR (typeof(amount_minor)='integer' AND amount_minor>=0)),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)), note TEXT CHECK(note IS NULL OR length(note)<=1000), created_at TEXT NOT NULL
 );
 CREATE TABLE negotiation_priorities (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES negotiation_cases(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  label TEXT NOT NULL, rank INTEGER NOT NULL, ideal_minor INTEGER, minimum_minor INTEGER, currency TEXT NOT NULL CHECK(length(currency)=3), created_at TEXT NOT NULL
+  label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 120), rank INTEGER NOT NULL CHECK(rank>0),
+  ideal_minor INTEGER CHECK(ideal_minor IS NULL OR (typeof(ideal_minor)='integer' AND ideal_minor>=0)),
+  minimum_minor INTEGER CHECK(minimum_minor IS NULL OR (typeof(minimum_minor)='integer' AND minimum_minor>=0)),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)), created_at TEXT NOT NULL,
+  CHECK(ideal_minor IS NULL OR minimum_minor IS NULL OR minimum_minor<=ideal_minor), UNIQUE(case_id,rank)
 );
 CREATE TABLE negotiation_scenarios (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES negotiation_cases(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  scenario_type TEXT NOT NULL CHECK(scenario_type IN ('accept','counter','non_cash')), content_json TEXT NOT NULL, created_at TEXT NOT NULL
+  scenario_type TEXT NOT NULL CHECK(scenario_type IN ('accept','counter','non_cash')),
+  amount_minor INTEGER CHECK(amount_minor IS NULL OR (typeof(amount_minor)='integer' AND amount_minor>=0)),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)),
+  pay_period TEXT NOT NULL CHECK(pay_period IN ('annual','monthly','weekly','hourly','one_time')),
+  concessions TEXT CHECK(concessions IS NULL OR length(concessions)<=2000), non_cash_terms TEXT CHECK(non_cash_terms IS NULL OR length(non_cash_terms)<=2000), created_at TEXT NOT NULL
 );
 CREATE TABLE negotiation_scripts (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES negotiation_cases(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  channel TEXT NOT NULL CHECK(channel IN ('email','phone')), script_text TEXT NOT NULL, user_editable INTEGER NOT NULL DEFAULT 1 CHECK(user_editable=1), created_at TEXT NOT NULL
+  channel TEXT NOT NULL CHECK(channel IN ('email','phone')), script_text TEXT NOT NULL CHECK(length(script_text) BETWEEN 1 AND 8000),
+  user_editable INTEGER NOT NULL DEFAULT 1 CHECK(user_editable=1), version INTEGER NOT NULL CHECK(version>0), created_at TEXT NOT NULL,
+  UNIQUE(case_id,channel,version)
 );
 CREATE TABLE negotiation_generation_jobs (
   id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES negotiation_cases(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

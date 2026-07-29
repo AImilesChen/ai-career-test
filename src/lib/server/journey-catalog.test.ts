@@ -10,6 +10,7 @@ const state: {
   replacementTarget: Record<string, unknown> | null;
   targetHasSource: boolean;
   targetHasReview: boolean;
+  entryEligible: boolean;
   sql: string[];
 } = {
   flag: undefined,
@@ -19,6 +20,7 @@ const state: {
   replacementTarget: null,
   targetHasSource: true,
   targetHasReview: true,
+  entryEligible: true,
   sql: [],
 };
 
@@ -31,6 +33,7 @@ const makeStatement = (sql: string) => ({
       if (!target || target.status !== 'published' || target.offline_at || target.replacement_slug || !state.targetHasSource || !state.targetHasReview) return null;
       return target;
     }
+    if (sql.includes('SELECT 1 AS eligible')) return state.entryEligible ? { eligible: 1 } : null;
     return state.entry;
   },
   all: async () => ({ results: state.rows }),
@@ -52,6 +55,7 @@ describe('public catalog D1 publication gates', () => {
     state.replacementTarget = null;
     state.targetHasSource = true;
     state.targetHasReview = true;
+    state.entryEligible = true;
     state.sql = [];
   });
 
@@ -89,6 +93,39 @@ describe('public catalog D1 publication gates', () => {
     expect(sql).toContain('region');
     expect(sql).toContain("decision='approved'");
     expect(sql).toContain('r.version=e.version');
+  });
+
+  it.each([
+    ['career', 'e.family', 'json_valid(e.content_json)', "json_type(e.content_json)='object'", 'json_each(e.content_json)'],
+    ['interview', 'e.interview_type', 'json_valid(e.career_tags_json)', 'json_valid(e.competency_tags_json)', 'json_valid(e.evidence_prompts_json)', 'json_valid(e.pitfalls_json)', 'json_array_length'],
+  ] as const)('uses the complete fail-closed runtime publication predicate for %s corpus, list, and sitemap reads', async (kind, ...requiredSql) => {
+    state.flag = 'true';
+    state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };
+
+    await listPublicCatalog(kind, {});
+    await listSitemapCatalogSlugs(kind);
+
+    const sql = state.sql.join('\n');
+    for (const fragment of requiredSql) expect(sql).toContain(fragment);
+    expect(sql).toContain("e.slug GLOB '[a-z0-9]*'");
+    expect(sql).toContain('e.version >= 1');
+    expect(sql).toContain('placeholder');
+    expect(sql).toContain('reviewer_id');
+  });
+
+  it.each([
+    ['career', { id: 'career_bad', slug: 'bad-career', title: 'Secret body', family: '', summary: 'Secret summary', content_json: '{bad', status: 'published', reviewed_at: '2026-07-20', published_at: '2026-07-21', offline_at: null, replacement_slug: null, version: 1 }],
+    ['interview', { id: 'interview_bad', slug: 'bad-interview', title: 'Secret prompt', interview_type: 'behavioral', career_tags_json: '[]', competency_tags_json: '[]', intent: 'Secret intent', structure: 'TBD', evidence_prompts_json: '{bad', pitfalls_json: '[]', status: 'published', reviewed_at: '2026-07-20', published_at: '2026-07-21', offline_at: null, replacement_slug: null, version: 1 }],
+  ] as const)('returns a redacted 503 result for a published but runtime-incomplete %s detail', async (kind, entry) => {
+    state.flag = 'true';
+    state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };
+    state.entry = entry;
+    state.entryEligible = false;
+
+    const result = await getPublicCatalogEntry(kind, String(entry.slug));
+
+    expect(result).toEqual(expect.objectContaining({ entry: {}, sources: [], reviews: [], relations: [], availability: { status: 503 } }));
+    expect(JSON.stringify(result)).not.toContain('Secret');
   });
 
   it('applies the 60/4 corpus gate to the interview library', async () => {

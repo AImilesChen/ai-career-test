@@ -84,12 +84,26 @@ describe("public catalog page replacement status bridge", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
-  it('passes through unrelated content-readiness failures', async () => {
+  it('returns fail-closed 503 with noindex for an incomplete published catalog page', async () => {
+    mocks.getPublicCatalogEntry.mockResolvedValue({
+      entry: {}, sources: [], reviews: [], relations: [], availability: { status: 503 },
+    });
+
+    const response = await middleware(new NextRequest("https://aicareertest.work/careers/incomplete", { headers: { "x-forwarded-proto": "https" } }));
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).not.toContain('incomplete');
+  });
+
+  it('returns fail-closed 503 with noindex for corpus readiness failures', async () => {
     mocks.getPublicCatalogEntry.mockRejectedValue({ status: 503 });
 
     const response = await middleware(new NextRequest("https://aicareertest.work/careers/entry", { headers: { "x-forwarded-proto": "https" } }));
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(response.headers.get("location")).toBeNull();
   });
 });

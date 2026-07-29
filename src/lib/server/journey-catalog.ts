@@ -26,11 +26,74 @@ function assertPublicEnabled(kind: CatalogKind, current: CloudflareEnv): void {
   if (!isPublicCatalogEnabled(kind, current)) throw new JourneyError('FEATURE_DISABLED', 404);
 }
 
-function eligibleSql(kind: CatalogKind): string {
+const PLACEHOLDERS = ['tbd', 'todo', 'placeholder', 'coming soon', 'lorem ipsum', 'sample content'] as const;
+
+function nonPlaceholderSql(expression: string): string {
+  return `trim(${expression})<>'' AND ${PLACEHOLDERS.map((value) => `lower(${expression}) NOT LIKE '%${value}%'`).join(' AND ')}`;
+}
+
+function validIsoDateSql(expression: string): string {
+  return `CASE
+    WHEN length(${expression})=10 THEN strftime('%Y-%m-%d',${expression})=${expression}
+    WHEN length(${expression})=20 THEN strftime('%Y-%m-%dT%H:%M:%SZ',${expression})=${expression}
+    WHEN length(${expression})=24 THEN strftime('%Y-%m-%dT%H:%M:%fZ',${expression})=${expression}
+    ELSE 0 END`;
+}
+
+function validHttpsUrlSql(expression: string): string {
+  const tail = `substr(${expression},9)`;
+  const hostEnd = `min(instr(${tail}||'/','/'),instr(${tail}||'?','?'),instr(${tail}||'#','#'))`;
+  const host = `substr(${tail},1,${hostEnd}-1)`;
+  const invalidLabel = `NOT EXISTS (WITH RECURSIVE labels(rest,label) AS (
+      SELECT ${host}||'.',NULL
+      UNION ALL
+      SELECT substr(rest,instr(rest,'.')+1),substr(rest,1,instr(rest,'.')-1) FROM labels WHERE rest<>''
+    ) SELECT 1 FROM labels WHERE label IS NOT NULL AND (length(label) NOT BETWEEN 1 AND 63
+      OR substr(label,1,1) NOT GLOB '[A-Za-z0-9]' OR substr(label,-1,1) NOT GLOB '[A-Za-z0-9]'))`;
+  const disallowedCodePoints = [
+    ...Array.from({ length: 33 }, (_, code) => code), 127, 160, 5760,
+    ...Array.from({ length: 11 }, (_, offset) => 8192 + offset),
+    8232, 8233, 8239, 8287, 12288, 65279,
+  ];
+  const controls = disallowedCodePoints
+    .map((code) => `instr(${expression},char(${code}))=0`).join(' AND ');
+  return `${expression} LIKE 'https://%' AND trim(${expression})=${expression}
+    AND ${controls}
+    AND length(${host}) BETWEEN 3 AND 253 AND ${host} NOT GLOB '*[^A-Za-z0-9.-]*' AND instr(${host},'.')>1
+    AND ${invalidLabel}`;
+}
+
+function validJsonStringArraySql(expression: string): string {
+  return `CASE WHEN json_valid(${expression}) THEN json_type(${expression})='array' AND json_array_length(${expression})>0
+    AND NOT EXISTS (SELECT 1 FROM json_each(${expression}) j WHERE j.type<>'text' OR NOT (${nonPlaceholderSql('j.value')})) ELSE 0 END`;
+}
+
+/** The single runtime public-publication predicate reused by corpus, list, detail, sitemap, relations, and replacements. */
+export function catalogPublicationEligibilitySql(kind: CatalogKind, alias = 'e'): string {
   const { sourceTable, reviewTable } = config[kind];
-  return `e.status='published' AND e.reviewed_at IS NOT NULL AND e.published_at IS NOT NULL AND e.offline_at IS NULL
-    AND EXISTS (SELECT 1 FROM ${sourceTable} s WHERE s.entry_id=e.id AND s.source_url LIKE 'https://%' AND trim(s.source_title)<>'' AND trim(s.license)<>'' AND trim(s.source_date)<>'' AND trim(s.region)<>'')
-    AND EXISTS (SELECT 1 FROM ${reviewTable} r WHERE r.entry_id=e.id AND r.decision='approved' AND r.version=e.version)`;
+  const common = `${alias}.slug GLOB '[a-z0-9]*' AND ${alias}.slug NOT GLOB '*[^a-z0-9-]*' AND length(${alias}.slug)<=80
+    AND ${nonPlaceholderSql(`${alias}.title`)} AND ${alias}.status='published' AND typeof(${alias}.version)='integer' AND ${alias}.version >= 1
+    AND ${validIsoDateSql(`${alias}.reviewed_at`)} AND ${validIsoDateSql(`${alias}.published_at`)} AND ${alias}.offline_at IS NULL
+    AND EXISTS (SELECT 1 FROM ${sourceTable} s WHERE s.entry_id=${alias}.id AND ${validHttpsUrlSql('s.source_url')}
+      AND ${nonPlaceholderSql('s.source_url')}
+      AND ${nonPlaceholderSql('s.source_title')} AND ${nonPlaceholderSql('s.license')}
+      AND ${validIsoDateSql('s.source_date')} AND ${nonPlaceholderSql('s.region')})
+    AND EXISTS (SELECT 1 FROM ${reviewTable} r WHERE r.entry_id=${alias}.id AND r.decision='approved'
+      AND ${nonPlaceholderSql('r.reviewer_id')} AND ${validIsoDateSql('r.reviewed_at')} AND r.version=${alias}.version)`;
+  if (kind === 'career') {
+    return `${common} AND ${nonPlaceholderSql(`${alias}.family`)} AND ${nonPlaceholderSql(`${alias}.summary`)}
+      AND CASE WHEN json_valid(${alias}.content_json) THEN json_type(${alias}.content_json)='object'
+        AND EXISTS (SELECT 1 FROM json_each(${alias}.content_json))
+        AND ${PLACEHOLDERS.map((value) => `lower(${alias}.content_json) NOT LIKE '%${value}%'`).join(' AND ')} ELSE 0 END`;
+  }
+  return `${common} AND ${alias}.interview_type IN ('behavioral','situational','role-specific','self-check')
+    AND ${validJsonStringArraySql(`${alias}.career_tags_json`)} AND ${validJsonStringArraySql(`${alias}.competency_tags_json`)}
+    AND ${nonPlaceholderSql(`${alias}.intent`)} AND ${nonPlaceholderSql(`${alias}.structure`)}
+    AND ${validJsonStringArraySql(`${alias}.evidence_prompts_json`)} AND ${validJsonStringArraySql(`${alias}.pitfalls_json`)}`;
+}
+
+function eligibleSql(kind: CatalogKind): string {
+  return catalogPublicationEligibilitySql(kind);
 }
 
 async function assertCorpusReady(kind: CatalogKind, db: JourneyDb) {
@@ -88,6 +151,11 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
     publishedAt: entry.published_at ? String(entry.published_at) : null, offlineAt: entry.offline_at ? String(entry.offline_at) : null,
     replacementSlug: entry.replacement_slug ? String(entry.replacement_slug) : null,
   });
+  if (availability.status === 200) {
+    const eligible = await db.prepare(`SELECT 1 AS eligible FROM ${table} e WHERE e.id=? AND ${eligibleSql(kind)} LIMIT 1`)
+      .bind(entry.id).first<{ eligible: number }>();
+    if (!eligible) availability = { status: 503 };
+  }
   if (availability.status === 301) {
     const replacementSlug = availability.location || '';
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(replacementSlug) || replacementSlug === slug) {
@@ -98,6 +166,9 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
       availability = replacement ? { status: 301, location: replacement.slug } : { status: 410 };
     }
   }
+  if (availability.status === 503) {
+    return { entry: {}, sources: [], reviews: [], relations: [], availability, launch };
+  }
   const publicEntry = { ...entry };
   delete publicEntry.id;
   delete publicEntry.replacement_slug;
@@ -105,15 +176,20 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
     return { entry: publicEntry, sources: [], reviews: [], relations: [], availability, launch };
   }
   const sources = await db.prepare(`SELECT source_url,source_title,license,source_date,region FROM ${sourceTable}
-    WHERE entry_id=? AND source_url LIKE 'https://%' AND trim(source_title)<>'' AND trim(license)<>'' AND trim(source_date)<>'' AND trim(region)<>'' ORDER BY source_title`)
+    WHERE entry_id=? AND ${validHttpsUrlSql('source_url')} AND ${nonPlaceholderSql('source_url')}
+      AND ${nonPlaceholderSql('source_title')} AND ${nonPlaceholderSql('license')} AND ${validIsoDateSql('source_date')}
+      AND ${nonPlaceholderSql('region')} ORDER BY source_title`)
     .bind(entry.id).all<Row>();
-  const reviews = await db.prepare(`SELECT decision,reviewed_at,version FROM ${reviewTable} WHERE entry_id=? AND decision='approved' AND version=? ORDER BY reviewed_at DESC`)
+  const reviews = await db.prepare(`SELECT decision,reviewed_at,version FROM ${reviewTable}
+    WHERE entry_id=? AND decision='approved' AND version=? AND ${nonPlaceholderSql('reviewer_id')}
+      AND ${validIsoDateSql('reviewed_at')} ORDER BY reviewed_at DESC`)
     .bind(entry.id, entry.version).all<Row>();
   if (!sources.results.length || !reviews.results.length) availability = { status: 503 };
   const relations = availability.status === 200
     ? await db.prepare(`SELECT related.slug,related.title FROM ${relationTable} rel JOIN ${table} related ON related.id=rel.related_entry_id
         WHERE rel.entry_id=? AND ${eligibleSql(kind).replaceAll('e.', 'related.')}`).bind(entry.id).all<Row>()
     : { results: [] as Row[] };
+  if (availability.status !== 200) return { entry: {}, sources: [], reviews: [], relations: [], availability, launch };
   return { entry: publicEntry, sources: sources.results, reviews: reviews.results, relations: relations.results, availability, launch };
 }
 

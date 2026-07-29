@@ -7,6 +7,18 @@ import {
   validateCatalogImport,
 } from './journey-catalog';
 
+function completeInterview(overrides: Record<string, unknown> = {}) {
+  return {
+    slug: 'behavioral-impact', title: 'Describe a measurable impact', interviewType: 'behavioral',
+    careerTags: ['product'], competencyTags: ['impact'], intent: 'Assess evidence and ownership.',
+    structure: 'Situation, action, result, reflection.', evidencePrompts: ['What changed?'], pitfalls: ['Unsupported claims'],
+    version: 2, status: 'published', reviewedAt: '2026-07-29', publishedAt: '2026-07-29',
+    sources: [{ url: 'https://example.org/guide', title: 'Interview guide', license: 'CC BY 4.0', date: '2026-07-01', region: 'US' }],
+    reviews: [{ reviewerId: 'reviewer-1', decision: 'approved', reviewedAt: '2026-07-29', version: 2 }],
+    ...overrides,
+  };
+}
+
 describe('R3 public catalog contract', () => {
   it('requires 24 careers across 6 families before launch', () => {
     expect(catalogLaunchDecision('career', 24, 6)).toEqual({ ready: true, minimumEntries: 24, minimumGroups: 6 });
@@ -45,15 +57,38 @@ describe('R3 public catalog contract', () => {
   });
 
   it('accepts only complete reviewed, rights-cleared, matching-version entries', () => {
-    const result = validateCatalogImport('interview', [{
-      slug: 'behavioral-impact', title: 'Describe a measurable impact', interviewType: 'behavioral',
-      careerTags: ['product'], competencyTags: ['impact'], intent: 'Assess evidence and ownership.',
-      structure: 'Situation, action, result, reflection.', evidencePrompts: ['What changed?'], pitfalls: ['Unsupported claims'],
-      version: 2, status: 'published', reviewedAt: '2026-07-29', publishedAt: '2026-07-29',
-      sources: [{ url: 'https://example.org/guide', title: 'Interview guide', license: 'CC BY 4.0', date: '2026-07-01', region: 'US' }],
-      reviews: [{ reviewerId: 'reviewer-1', decision: 'approved', reviewedAt: '2026-07-29', version: 2 }],
-    }]);
-    expect(result).toEqual({ valid: true, errors: [] });
+    expect(validateCatalogImport('interview', [completeInterview()])).toEqual({ valid: true, errors: [] });
+  });
+
+  it('accepts an entry when at least one source is complete and rejects offline or placeholder array content', () => {
+    const sources = [
+      { url: 'http://invalid.example', title: '', license: '', date: '', region: '' },
+      { url: 'https://example.org/guide', title: 'Interview guide', license: 'CC BY 4.0', date: '2026-07-01', region: 'US' },
+    ];
+    expect(validateCatalogImport('interview', [completeInterview({ sources })]).valid).toBe(true);
+    expect(validateCatalogImport('interview', [completeInterview({ offlineAt: '2026-07-30' })]).valid).toBe(false);
+    expect(validateCatalogImport('interview', [completeInterview({ careerTags: ['product', 'TBD'] })]).valid).toBe(false);
+    expect(validateCatalogImport('interview', [completeInterview({ pitfalls: ['valid', 7] })]).valid).toBe(false);
+  });
+
+  it.each([
+    ['reviewedAt', '2026-02-30'],
+    ['reviewedAt', '2026-01-01garbage'],
+    ['publishedAt', '2026-01-01T25:99:99Z'],
+    ['publishedAt', 'not-a-date'],
+    ['sources', [{ url: 'https://example.org/guide', title: 'Guide', license: 'CC BY', date: '2026-99-01', region: 'US' }]],
+    ['sources', [{ url: 'https://placeholder.example/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: 'https://?', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: 'https://-bad.example/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: ' https://example.org/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: 'https://example.org/guide\u00a0', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+  ] as const)('rejects invalid or placeholder import field %s', (field, value) => {
+    expect(validateCatalogImport('interview', [completeInterview({ [field]: value })]).valid).toBe(false);
+  });
+
+  it('accepts a valid HTTPS source URL with a query and no explicit path', () => {
+    const sources = [{ url: 'https://example.org?edition=1', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }];
+    expect(validateCatalogImport('interview', [completeInterview({ sources })]).valid).toBe(true);
   });
 
   it('includes public catalogs in sitemap only when both flag and corpus gates pass', () => {

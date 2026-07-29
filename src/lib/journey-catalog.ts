@@ -53,27 +53,57 @@ export function sanitizeCatalogFilters(input: Record<string, string | undefined>
 
 type CatalogRecord = Record<string, unknown>;
 const PLACEHOLDER = /\b(?:tbd|todo|placeholder|coming soon|lorem ipsum|sample content)\b/i;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T.*)?$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+const PUBLIC_HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function validIsoDate(value: unknown): boolean {
+  const candidate = text(value);
+  if (ISO_DATE.test(candidate)) {
+    const parsed = new Date(`${candidate}T00:00:00Z`);
+    return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === candidate;
+  }
+  if (!ISO_UTC_TIMESTAMP.test(candidate)) return false;
+  const parsed = new Date(candidate);
+  const normalized = candidate.includes('.') ? candidate : candidate.replace(/Z$/, '.000Z');
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString() === normalized;
+}
+
+export function validHttpsUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || value !== value.trim()) return false;
+  const candidate = value;
+  if (PLACEHOLDER.test(candidate)) return false;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'https:' && PUBLIC_HOSTNAME.test(parsed.hostname)
+      && !parsed.username && !parsed.password && !parsed.port
+      && !/[\s\u0000-\u001f\u007f]/.test(candidate);
+  } catch { return false; }
+}
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : ''; }
-function textArray(value: unknown): string[] { return Array.isArray(value) ? value.map(text).filter(Boolean) : []; }
+function completeTextArray(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0
+    && value.every((item) => typeof item === 'string' && Boolean(item.trim()) && !PLACEHOLDER.test(item));
+}
 function objectArray(value: unknown): CatalogRecord[] {
   return Array.isArray(value) ? value.filter((item): item is CatalogRecord => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : [];
 }
 function field(record: CatalogRecord, camel: string, snake: string): unknown { return record[camel] ?? record[snake]; }
 function completeSource(source: CatalogRecord): boolean {
-  const url = text(source.url ?? source.source_url);
-  return /^https:\/\/[^\s]+$/i.test(url)
+  const url = source.url ?? source.source_url;
+  return validHttpsUrl(url)
     && Boolean(text(source.title ?? source.source_title))
     && Boolean(text(source.license))
-    && ISO_DATE.test(text(source.date ?? source.source_date))
+    && validIsoDate(source.date ?? source.source_date)
     && Boolean(text(source.region))
-    && !PLACEHOLDER.test([source.title, source.license, source.region].map(text).join(' '));
+    && !PLACEHOLDER.test([url, source.title, source.license, source.region].map(text).join(' '));
 }
 function matchingReview(review: CatalogRecord, version: number): boolean {
+  const reviewer = text(review.reviewerId ?? review.reviewer_id);
   return text(review.decision) === 'approved'
-    && Boolean(text(review.reviewerId ?? review.reviewer_id))
-    && ISO_DATE.test(text(review.reviewedAt ?? review.reviewed_at))
+    && Boolean(reviewer) && !PLACEHOLDER.test(reviewer)
+    && validIsoDate(review.reviewedAt ?? review.reviewed_at)
     && Number(review.version) === version;
 }
 
@@ -96,24 +126,27 @@ export function validateCatalogImport(kind: CatalogKind, records: unknown[]): { 
     if (!title || PLACEHOLDER.test(title)) errors.push(`${prefix}: title is missing or placeholder`);
     if (text(record.status) !== 'published') errors.push(`${prefix}: status must be published`);
     if (!Number.isSafeInteger(version) || version < 1) errors.push(`${prefix}: version must be a positive integer`);
-    if (!ISO_DATE.test(text(field(record, 'reviewedAt', 'reviewed_at')))) errors.push(`${prefix}: reviewed date is required`);
-    if (!ISO_DATE.test(text(field(record, 'publishedAt', 'published_at')))) errors.push(`${prefix}: published date is required`);
+    if (!validIsoDate(field(record, 'reviewedAt', 'reviewed_at'))) errors.push(`${prefix}: reviewed date is required`);
+    if (!validIsoDate(field(record, 'publishedAt', 'published_at'))) errors.push(`${prefix}: published date is required`);
+    if (text(field(record, 'offlineAt', 'offline_at'))) errors.push(`${prefix}: offline entries are not publishable`);
     const sources = objectArray(record.sources);
-    if (!sources.length || sources.some((source) => !completeSource(source))) errors.push(`${prefix}: complete HTTPS source, license, date, and region are required`);
+    if (!sources.some(completeSource)) errors.push(`${prefix}: complete HTTPS source, license, date, and region are required`);
     if (!objectArray(record.reviews).some((review) => matchingReview(review, version))) errors.push(`${prefix}: approved matching-version review is required`);
     if (kind === 'career') {
       const serialized = JSON.stringify(record.content ?? '');
-      if (!text(record.family) || !text(record.summary) || !record.content || typeof record.content !== 'object' || Array.isArray(record.content) || serialized === '{}' || PLACEHOLDER.test(`${text(record.summary)} ${serialized}`)) {
+      if (!text(record.family) || PLACEHOLDER.test(text(record.family)) || !text(record.summary)
+        || !record.content || typeof record.content !== 'object' || Array.isArray(record.content)
+        || !Object.keys(record.content as CatalogRecord).length || PLACEHOLDER.test(`${text(record.summary)} ${serialized}`)) {
         errors.push(`${prefix}: complete non-placeholder career family, summary, and content are required`);
       }
     } else {
       const requiredText = [record.intent, record.structure].map(text);
       if (!['behavioral', 'situational', 'role-specific', 'self-check'].includes(text(field(record, 'interviewType', 'interview_type')))
-        || !textArray(field(record, 'careerTags', 'career_tags')).length
-        || !textArray(field(record, 'competencyTags', 'competency_tags')).length
+        || !completeTextArray(field(record, 'careerTags', 'career_tags'))
+        || !completeTextArray(field(record, 'competencyTags', 'competency_tags'))
         || requiredText.some((value) => !value || PLACEHOLDER.test(value))
-        || !textArray(field(record, 'evidencePrompts', 'evidence_prompts')).length
-        || !textArray(record.pitfalls).length) {
+        || !completeTextArray(field(record, 'evidencePrompts', 'evidence_prompts'))
+        || !completeTextArray(record.pitfalls)) {
         errors.push(`${prefix}: complete interview type, tags, intent, structure, prompts, and pitfalls are required`);
       }
     }

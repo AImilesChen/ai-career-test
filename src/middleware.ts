@@ -25,6 +25,13 @@ function notFoundResponse(): Response {
   });
 }
 
+function unavailableResponse(): Response {
+  return new Response("Content Unavailable", {
+    status: 503,
+    headers: { "Cache-Control": "no-store", "Retry-After": "3600", "X-Robots-Tag": "noindex, nofollow" },
+  });
+}
+
 async function catalogReplacementResponse(request: NextRequest): Promise<Response | null> {
   const detail = catalogDetail(request.nextUrl.pathname);
   if (!detail) return null;
@@ -32,6 +39,7 @@ async function catalogReplacementResponse(request: NextRequest): Promise<Respons
   try {
     const result = await getPublicCatalogEntry(detail.kind, detail.slug);
     if (result.availability.status === 410) return goneResponse();
+    if (result.availability.status === 503) return unavailableResponse();
     if (result.availability.status !== 301) return null;
 
     const replacementSlug = result.availability.location || "";
@@ -39,6 +47,7 @@ async function catalogReplacementResponse(request: NextRequest): Promise<Respons
     return NextResponse.redirect(new URL(`${detail.basePath}/${replacementSlug}`, request.url), 301);
   } catch (error) {
     if (error && typeof error === "object" && "status" in error && error.status === 404) return notFoundResponse();
+    if (error && typeof error === "object" && "status" in error && error.status === 503) return unavailableResponse();
     return null;
   }
 }

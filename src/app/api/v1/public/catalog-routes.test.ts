@@ -40,10 +40,24 @@ describe('four public catalog APIs', () => {
     expect(mocks.getPublicCatalogEntry).toHaveBeenCalledWith(kind, 'guide');
   });
 
-  it('returns an explicit permanent replacement redirect for offline content', async () => {
+  it.each([
+    ['career', getCareer, '/careers/replacement'],
+    ['interview', getInterview, '/interview-prep/replacement'],
+  ] as const)('returns an explicit permanent replacement redirect for offline %s content', async (_kind, handler, location) => {
     mocks.getPublicCatalogEntry.mockResolvedValue({ availability: { status: 301, location: 'replacement' } });
-    const response = await getCareer(new Request('https://example.test'), { params: Promise.resolve({ slug: 'old' }) });
+    const response = await handler(new Request('https://example.test'), { params: Promise.resolve({ slug: 'old' }) });
     expect(response.status).toBe(301);
-    expect(response.headers.get('location')).toBe('/careers/replacement');
+    expect(response.headers.get('location')).toBe(location);
+  });
+
+  it.each([
+    ['career', getCareer],
+    ['interview', getInterview],
+  ] as const)('returns 410 without a Location header for an invalid %s replacement', async (_kind, handler) => {
+    mocks.getPublicCatalogEntry.mockResolvedValue({ availability: { status: 410 } });
+    const response = await handler(new Request('https://example.test'), { params: Promise.resolve({ slug: 'old' }) });
+    expect(response.status).toBe(410);
+    expect(response.headers.get('location')).toBeNull();
+    expect(await response.json()).toEqual({ error: { code: 'CONTENT_GONE' } });
   });
 });

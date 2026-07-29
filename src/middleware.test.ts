@@ -1,15 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+
+const mocks = vi.hoisted(() => ({ getPublicCatalogEntry: vi.fn() }));
+vi.mock("@/lib/server/journey-catalog", () => mocks);
 
 import { middleware } from "./middleware";
 
+afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.clearAllMocks());
+
 describe("HTTPS redirect middleware", () => {
-  it("permanently redirects HTTP requests while preserving the path and query", () => {
+  it("permanently redirects HTTP requests while preserving the path and query", async () => {
     const request = new NextRequest("http://aicareertest.work/pricing?plan=full", {
       headers: { "x-forwarded-proto": "http" },
     });
 
-    const response = middleware(request);
+    const response = await middleware(request);
 
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe(
@@ -17,23 +23,71 @@ describe("HTTPS redirect middleware", () => {
     );
   });
 
-  it("passes local HTTP development requests through", () => {
+  it("passes local HTTP development requests through", async () => {
     const request = new NextRequest("http://localhost:3107/ats-resume-checker", {
       headers: { "x-forwarded-proto": "http", host: "localhost:3107" },
     });
 
-    const response = middleware(request);
+    const response = await middleware(request);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it("passes HTTPS requests through", () => {
+  it("passes HTTPS requests through", async () => {
     const request = new NextRequest("https://aicareertest.work/pricing", {
       headers: { "x-forwarded-proto": "https" },
     });
 
-    const response = middleware(request);
+    const response = await middleware(request);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+});
+
+describe("public catalog page replacement status bridge", () => {
+  it.each([
+    ["career", "/careers/old-career", "/careers/new-career"],
+    ["interview", "/interview-prep/old-question", "/interview-prep/new-question"],
+  ] as const)("returns the API's safe 301 for %s pages", async (kind, pagePath, location) => {
+    mocks.getPublicCatalogEntry.mockResolvedValue({ availability: { status: 301, location: location.split("/").at(-1) } });
+
+    const response = await middleware(new NextRequest(`https://aicareertest.work${pagePath}`, { headers: { "x-forwarded-proto": "https" } }));
+
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe(`https://aicareertest.work${location}`);
+    expect(mocks.getPublicCatalogEntry).toHaveBeenCalledWith(kind, pagePath.split("/").at(-1));
+  });
+
+  it.each([
+    ["career", "/careers/unsafe"],
+    ["interview", "/interview-prep/unsafe"],
+  ] as const)("returns 410 without Location or target data for %s pages", async (kind, pagePath) => {
+    mocks.getPublicCatalogEntry.mockResolvedValue({ availability: { status: 410 } });
+
+    const response = await middleware(new NextRequest(`https://aicareertest.work${pagePath}`, { headers: { "x-forwarded-proto": "https" } }));
+
+    expect(response.status).toBe(410);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).toBe("Gone");
+    expect(mocks.getPublicCatalogEntry).toHaveBeenCalledWith(kind, "unsafe");
+  });
+
+  it('preserves fail-closed 404 semantics when the catalog flag is off', async () => {
+    mocks.getPublicCatalogEntry.mockRejectedValue({ status: 404 });
+
+    const response = await middleware(new NextRequest("https://aicareertest.work/careers/entry", { headers: { "x-forwarded-proto": "https" } }));
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  });
+
+  it('passes through unrelated content-readiness failures', async () => {
+    mocks.getPublicCatalogEntry.mockRejectedValue({ status: 503 });
+
+    const response = await middleware(new NextRequest("https://aicareertest.work/careers/entry", { headers: { "x-forwarded-proto": "https" } }));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");

@@ -88,18 +88,32 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
     publishedAt: entry.published_at ? String(entry.published_at) : null, offlineAt: entry.offline_at ? String(entry.offline_at) : null,
     replacementSlug: entry.replacement_slug ? String(entry.replacement_slug) : null,
   });
+  if (availability.status === 301) {
+    const replacementSlug = availability.location || '';
+    if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(replacementSlug) || replacementSlug === slug) {
+      availability = { status: 410 };
+    } else {
+      const replacement = await db.prepare(`SELECT e.slug FROM ${table} e WHERE e.slug=? AND ${eligibleSql(kind)}
+        AND (e.replacement_slug IS NULL OR trim(e.replacement_slug)='') LIMIT 1`).bind(replacementSlug).first<{ slug: string }>();
+      availability = replacement ? { status: 301, location: replacement.slug } : { status: 410 };
+    }
+  }
+  const publicEntry = { ...entry };
+  delete publicEntry.id;
+  delete publicEntry.replacement_slug;
+  if (availability.status !== 200) {
+    return { entry: publicEntry, sources: [], reviews: [], relations: [], availability, launch };
+  }
   const sources = await db.prepare(`SELECT source_url,source_title,license,source_date,region FROM ${sourceTable}
     WHERE entry_id=? AND source_url LIKE 'https://%' AND trim(source_title)<>'' AND trim(license)<>'' AND trim(source_date)<>'' AND trim(region)<>'' ORDER BY source_title`)
     .bind(entry.id).all<Row>();
   const reviews = await db.prepare(`SELECT decision,reviewed_at,version FROM ${reviewTable} WHERE entry_id=? AND decision='approved' AND version=? ORDER BY reviewed_at DESC`)
     .bind(entry.id, entry.version).all<Row>();
-  if (availability.status === 200 && (!sources.results.length || !reviews.results.length)) availability = { status: 503 };
+  if (!sources.results.length || !reviews.results.length) availability = { status: 503 };
   const relations = availability.status === 200
     ? await db.prepare(`SELECT related.slug,related.title FROM ${relationTable} rel JOIN ${table} related ON related.id=rel.related_entry_id
         WHERE rel.entry_id=? AND ${eligibleSql(kind).replaceAll('e.', 'related.')}`).bind(entry.id).all<Row>()
     : { results: [] as Row[] };
-  const publicEntry = { ...entry };
-  delete publicEntry.id;
   return { entry: publicEntry, sources: sources.results, reviews: reviews.results, relations: relations.results, availability, launch };
 }
 

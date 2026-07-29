@@ -10,6 +10,7 @@
     "test": "vitest run",
     "preflight": "node scripts/preflight.mjs",
     "verify:routes": "node scripts/verify-route-manifest.mjs",
+    "validate:catalog": "vite-node scripts/validate-journey-catalog-import.mts",
     "cf:build": "NEXT_PUBLIC_GROWTH_ENABLED=true opennextjs-cloudflare build"
   },
   "dependencies": {

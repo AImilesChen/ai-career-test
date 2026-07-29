@@ -25,6 +25,10 @@ const EXPECTED_EXTERNAL = new Set([
   '/v1/report-jobs/:id/retry',
   '/v1/webhooks/stripe',
   '/v1/health/integrations',
+  '/v1/public/careers',
+  '/v1/public/careers/:id',
+  '/v1/public/interview-prep',
+  '/v1/public/interview-prep/:id',
 ]);
 
 async function collectRouteFiles(dir, prefix = '') {

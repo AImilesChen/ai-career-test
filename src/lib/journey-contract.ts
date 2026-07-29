@@ -11,13 +11,13 @@ export const JOURNEY_FLAGS = [
 
 export type JourneyFlag = (typeof JOURNEY_FLAGS)[number];
 export type JourneyErrorCode =
-  | 'FEATURE_DISABLED' | 'AUTH_REQUIRED' | 'FEATURE_NOT_INCLUDED' | 'ACTIVE_PLAN_REQUIRED'
+  | 'FEATURE_DISABLED' | 'CONTENT_NOT_READY' | 'AUTH_REQUIRED' | 'FEATURE_NOT_INCLUDED' | 'ACTIVE_PLAN_REQUIRED'
   | 'RESOURCE_NOT_FOUND' | 'CSRF_REJECTED' | 'JSON_REQUIRED' | 'IDEMPOTENCY_KEY_REQUIRED'
   | 'INVALID_CURRENCY' | 'INVALID_MINOR_UNITS' | 'INVALID_LINK' | 'INVALID_LINK_LABEL'
   | 'SENSITIVE_AUDIT_FIELD' | 'VERSION_CONFLICT' | 'INVALID_STATE_TRANSITION';
 
 export class JourneyError extends Error {
-  constructor(public code: JourneyErrorCode, public status: number, message = code) {
+  constructor(public code: JourneyErrorCode, public status: number, message: string = code) {
     super(message);
     this.name = 'JourneyError';
   }

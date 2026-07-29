@@ -1,0 +1,73 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { PublicCatalogDetail, PublicCatalogLoading, PublicCatalogPage } from './PublicCatalog';
+
+const entry = {
+  id: 'interview_1',
+  slug: 'behavioral-example',
+  title: 'Behavioral Interview Example',
+  intent: 'Prepare evidence from your own experience.',
+  structure: 'Use situation, task, action, and result.',
+  evidence_prompts_json: 'Choose evidence you can personally confirm.',
+  version: 2,
+  reviewed_at: '2026-07-20',
+  published_at: '2026-07-21',
+};
+
+const sources = [{
+  source_url: 'https://example.test/reviewed-source',
+  source_title: 'Reviewed source',
+  license: 'CC BY 4.0',
+  region: 'US',
+}];
+
+describe('R3 Batch 2 public catalog copy and disclosure', () => {
+  it('renders the frozen public catalog headings and empty states', () => {
+    const career = renderToStaticMarkup(<PublicCatalogPage kind="career" items={[]} />);
+    const interview = renderToStaticMarkup(<PublicCatalogPage kind="interview" items={[]} />);
+
+    expect(career).toContain('Explore Career Paths');
+    expect(career).toContain('Browse career paths at your own pace.');
+    expect(career).toContain('No career paths match these filters.');
+    expect(interview).toContain('Interview Preparation Library');
+    expect(interview).toContain('Use these guides to understand what a question may explore');
+    expect(interview).toContain('No preparation guides match these filters.');
+  });
+
+  it('shows public source and review data without linking to private Batch 3 actions', () => {
+    const html = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={entry} sources={sources} />);
+
+    expect(html).toContain('Reviewed source');
+    expect(html).toContain('CC BY 4.0');
+    expect(html).toContain('Sources and review');
+    expect(html).toContain('application/ld+json');
+    expect(html).toContain('Article');
+    expect(html).toContain('BreadcrumbList');
+    expect(html).not.toContain('/workspace/');
+    expect(html).not.toContain('Practice privately');
+  });
+
+  it('renders an accessible loading state for public catalog navigation', () => {
+    const html = renderToStaticMarkup(<PublicCatalogLoading />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Loading reviewed guides');
+  });
+
+  it('provides accessible pagination so the full launch corpus is discoverable', () => {
+    const first = renderToStaticMarkup(<PublicCatalogPage kind="interview" items={[]} page={1} hasNext />);
+    const second = renderToStaticMarkup(<PublicCatalogPage kind="interview" items={[]} page={2} hasNext />);
+    expect(first).toContain('aria-label="Catalog pages"');
+    expect(first).toContain('href="/interview-prep?page=2"');
+    expect(second).toContain('href="/interview-prep"');
+    expect(second).toContain('href="/interview-prep?page=3"');
+  });
+
+  it('marks catalog headings for narrow-viewport wrapping', () => {
+    const longTitle = 'A'.repeat(120);
+    const list = renderToStaticMarkup(<PublicCatalogPage kind="career" items={[]} />);
+    const detail = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={{ ...entry, title: longTitle }} sources={sources} />);
+
+    expect(list).toContain('<h1 class="journey-title">Explore Career Paths</h1>');
+    expect(detail).toContain(`<h1 class="journey-title">${longTitle}</h1>`);
+  });
+});

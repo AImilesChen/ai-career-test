@@ -1,0 +1,140 @@
+import Link from 'next/link';
+import { siteUrl } from '@/lib/content';
+import type { CatalogFilters } from '@/lib/journey-catalog';
+
+type Item = Record<string, unknown>;
+
+type DetailProps = {
+  kind: 'career' | 'interview';
+  entry: Item;
+  sources: Item[];
+  reviews?: Item[];
+  relations?: Item[];
+};
+
+function asText(value: unknown): string { return typeof value === 'string' ? value : ''; }
+function asList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(asText).filter(Boolean);
+  if (typeof value !== 'string') return [];
+  try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.map(asText).filter(Boolean) : []; } catch { return value ? [value] : []; }
+}
+function safeObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  if (typeof value !== 'string') return {};
+  try { const parsed = JSON.parse(value); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}; } catch { return {}; }
+}
+function contentList(content: Item, ...keys: string[]): string[] {
+  for (const key of keys) { const values = asList(content[key]); if (values.length) return values; }
+  return [];
+}
+
+function catalogPageHref(kind: 'career' | 'interview', filters: CatalogFilters, page: number): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (key !== 'page' && value) params.set(key, String(value));
+  }
+  if (page > 1) params.set('page', String(page));
+  const query = params.toString();
+  return `/${kind === 'career' ? 'careers' : 'interview-prep'}${query ? `?${query}` : ''}`;
+}
+
+export function PublicCatalogPage({ kind, items, filters = emptyFilters, page = 1, hasNext = false }: { kind: 'career' | 'interview'; items: Item[]; filters?: CatalogFilters; page?: number; hasNext?: boolean }) {
+  const career = kind === 'career';
+  return <main className="journey-public">
+    <section className="journey-public-hero">
+      <div className="shell">
+        <p className="eyebrow">Career Journey</p>
+        <h1 className="journey-title">{career ? 'Explore Career Paths' : 'Interview Preparation Library'}</h1>
+        <p>{career
+          ? 'Browse career paths at your own pace. Compare the day-to-day work, common entry paths, transferable skills, and practical considerations for each path.'
+          : 'Use these guides to understand what a question may explore, choose evidence from your experience, and prepare an answer structure in your own words.'}</p>
+        <form className="journey-filter" role="search" action={career ? '/careers' : '/interview-prep'}>
+          <label><span>{career ? 'Search career paths' : 'Search interview topics'}</span><input name="q" maxLength={100} defaultValue={filters.q} placeholder={career ? 'Title, skill, or work interest' : 'Role, competency, or topic'} /></label>
+          {career ? <>
+            <label><span>Career family</span><input name="family" maxLength={80} defaultValue={filters.family} /></label>
+            <label><span>Work context</span><input name="context" maxLength={80} defaultValue={filters.context} /></label>
+            <label><span>Entry path</span><input name="entry" maxLength={80} defaultValue={filters.entry} /></label>
+          </> : <>
+            <label><span>Role</span><input name="career" maxLength={80} defaultValue={filters.career} /></label>
+            <label><span>Competency</span><input name="competency" maxLength={80} defaultValue={filters.competency} /></label>
+            <label><span>Question type</span><select name="type" defaultValue={filters.type}><option value="">All types</option><option value="behavioral">Behavioral</option><option value="situational">Situational</option><option value="role-specific">Role-specific</option><option value="self-check">Self-check</option></select></label>
+          </>}
+          <button className="btn btn-primary" type="submit">Apply filters</button>
+        </form>
+        <p><Link href={career ? '/careers' : '/interview-prep'}>Clear filters</Link></p>
+      </div>
+    </section>
+    <section className="section"><div className="shell">
+      <div className="journey-card-grid">
+        {items.map((item) => <article className="journey-card" key={String(item.slug)}>
+          <p className="eyebrow">{String(item.group_name || 'Reviewed')}</p>
+          <h2>{String(item.title)}</h2>
+          <p>{String(item.summary || 'Open this reviewed guide for structured details and sources.')}</p>
+          <p>Review date: {String(item.reviewed_at || 'Not available')}</p>
+          <Link className="btn btn-secondary" href={`/${career ? 'careers' : 'interview-prep'}/${String(item.slug)}`}>{career ? 'View career details' : 'View preparation guide'}</Link>
+        </article>)}
+      </div>
+      {!items.length && <div className="journey-empty" role="status"><h2>{career ? 'No career paths match these filters. Try removing a filter or searching a broader term.' : 'No preparation guides match these filters. Try a different career, competency, or interview type.'}</h2></div>}
+      {(page > 1 || hasNext) && <nav className="journey-pagination" aria-label="Catalog pages">
+        {page > 1 ? <Link className="btn btn-secondary" href={catalogPageHref(kind, filters, page - 1)}>Previous page</Link> : <span />}
+        <span aria-current="page">Page {page}</span>
+        {hasNext ? <Link className="btn btn-secondary" href={catalogPageHref(kind, filters, page + 1)}>Next page</Link> : <span />}
+      </nav>}
+      <p className="journey-source-note">Content is published only with source, license, and matching-version review records. It may be updated or removed when it no longer meets review requirements.</p>
+    </div></section>
+  </main>;
+}
+
+export function PublicCatalogLoading() {
+  return <main className="journey-public">
+    <section className="journey-public-hero">
+      <div className="shell journey-empty" role="status" aria-live="polite">
+        <p className="eyebrow">Career Journey</p>
+        <h1 className="journey-title">Loading reviewed guides</h1>
+        <p>Please wait while the public catalog is prepared.</p>
+      </div>
+    </section>
+  </main>;
+}
+
+export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relations = [] }: DetailProps) {
+  const career = kind === 'career';
+  const content = safeObject(entry.content_json);
+  const slug = String(entry.slug);
+  const base = career ? '/careers' : '/interview-prep';
+  const summary = String(entry.summary || entry.intent || '');
+  const sections = career ? [
+    ['Common tasks', contentList(content, 'common_tasks', 'commonTasks', 'tasks')],
+    ['Work context', contentList(content, 'work_context', 'workContext')],
+    ['Ways people enter this path', contentList(content, 'entry_paths', 'entryPaths')],
+    ['Transferable skills', contentList(content, 'transferable_skills', 'transferableSkills')],
+    ['Education and preparation note', contentList(content, 'education', 'preparation')],
+    ['Things to consider', contentList(content, 'considerations')],
+  ] : [
+    ['What the interviewer is assessing', [String(entry.intent || '')].filter(Boolean)],
+    ['A useful response structure', [String(entry.structure || '')].filter(Boolean)],
+    ['Evidence prompts', asList(entry.evidence_prompts_json)],
+    ['Common pitfalls', asList(entry.pitfalls_json)],
+  ];
+  const schema = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': career ? 'DefinedTerm' : 'Article', name: String(entry.title), description: summary, url: `${siteUrl}${base}/${slug}`, datePublished: entry.published_at, dateModified: entry.reviewed_at, citation: sources.map((source) => source.source_url) },
+      { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: career ? 'Careers' : 'Interview Prep', item: `${siteUrl}${base}` }, { '@type': 'ListItem', position: 2, name: String(entry.title), item: `${siteUrl}${base}/${slug}` }] },
+    ],
+  };
+  return <main className="journey-public"><article className="shell journey-detail">
+    <script type="application/ld+json">{JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>
+    <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
+    <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
+    <p className="journey-lead">{summary}</p>
+    {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
+    <section><h2>Sources and review</h2>
+      <ul className="journey-source-list">{sources.map((source) => <li key={String(source.source_url)}><a href={String(source.source_url)} rel="noreferrer">{String(source.source_title)}</a><br /><span>{String(source.license)} · {String(source.source_date)} · {String(source.region)}</span></li>)}</ul>
+      {reviews.map((review) => <p key={`${String(review.reviewed_at)}-${String(review.version)}`}>Version {String(review.version)} approved on {String(review.reviewed_at)}.</p>)}
+    </section>
+    {relations.length > 0 && <section><h2>Related guides</h2><ul>{relations.map((related) => <li key={String(related.slug)}><Link href={`${base}/${String(related.slug)}`}>{String(related.title)}</Link></li>)}</ul></section>}
+  </article></main>;
+}
+
+const emptyFilters: CatalogFilters = { q: '', family: '', context: '', entry: '', career: '', competency: '', type: '', page: 1 };

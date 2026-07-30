@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCatalogSitemapPaths,
+  CATALOG_MAX_PAGE,
+  CATALOG_PAGE_SIZE,
   catalogLaunchDecision,
   resolveCatalogAvailability,
   sanitizeCatalogFilters,
@@ -44,6 +46,22 @@ describe('R3 public catalog contract', () => {
       .toEqual({ q: 'product manager', family: 'tech', context: 'hybrid', entry: 'degree', career: '', competency: '', type: '', page: 2 });
     expect(sanitizeCatalogFilters({ q: 'x'.repeat(101), competency: 'x'.repeat(81), page: '-1' }))
       .toEqual({ q: '', family: '', context: '', entry: '', career: '', competency: '', type: '', page: 1 });
+  });
+
+  it.each([
+    [undefined, 1], ['', 1], ['1', 1], ['2', 2], [String(CATALOG_MAX_PAGE), CATALOG_MAX_PAGE],
+    ['0', 1], ['-1', 1], ['1.5', 1], ['NaN', 1], ['Infinity', 1], ['1e3', 1], ['0x10', 1],
+    ['+1', 1], [' 1', 1], ['1 ', 1], ['letters', 1], ['9007199254740991', 1],
+    ['9007199254740992', 1], ['9'.repeat(200), 1], [String(CATALOG_MAX_PAGE + 1), 1],
+  ] as const)('accepts only bounded canonical decimal catalog page %s', (page, expected) => {
+    expect(sanitizeCatalogFilters({ page }).page).toBe(expected);
+  });
+
+  it('keeps the maximum catalog OFFSET finite, safe, and centrally derived from the 24-item page size', () => {
+    const maximumOffset = (CATALOG_MAX_PAGE - 1) * CATALOG_PAGE_SIZE;
+    expect(CATALOG_PAGE_SIZE).toBe(24);
+    expect(Number.isSafeInteger(maximumOffset)).toBe(true);
+    expect(maximumOffset).toBeLessThanOrEqual(24_000);
   });
 
   it('rejects incomplete or placeholder public content before import', () => {

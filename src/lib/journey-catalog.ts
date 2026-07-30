@@ -1,5 +1,13 @@
 export type CatalogKind = 'career' | 'interview';
 
+export const CATALOG_PAGE_SIZE = 24;
+/**
+ * Public catalogs are intentionally capped at 1,000 pages (24,000 records).
+ * This is well above the launch corpora while bounding every SQLite OFFSET to
+ * 23,976, preventing attacker-controlled safe integers from becoming huge scans.
+ */
+export const CATALOG_MAX_PAGE = 1_000;
+
 export function catalogLaunchDecision(kind: CatalogKind, entryCount: number, groupCount: number) {
   const minimumEntries = kind === 'career' ? 24 : 60;
   const minimumGroups = kind === 'career' ? 6 : 4;
@@ -38,7 +46,8 @@ function bounded(value: string | undefined, maximum: number): string {
 
 export function sanitizeCatalogFilters(input: Record<string, string | undefined>): CatalogFilters {
   const query = bounded(input.q, 100);
-  const page = Number(input.page);
+  const rawPage = input.page;
+  const page = rawPage && /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1;
   return {
     q: query,
     family: bounded(input.family || input.group, 80),
@@ -47,7 +56,7 @@ export function sanitizeCatalogFilters(input: Record<string, string | undefined>
     career: bounded(input.career, 80),
     competency: bounded(input.competency, 80),
     type: bounded(input.type || (input.group && !input.family ? input.group : undefined), 80),
-    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    page: Number.isSafeInteger(page) && page <= CATALOG_MAX_PAGE ? page : 1,
   };
 }
 

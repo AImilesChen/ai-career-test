@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { sanitizeCatalogFilters } from '@/lib/journey-catalog';
 
 const mocks = vi.hoisted(() => ({ listPublicCatalog: vi.fn(), getPublicCatalogEntry: vi.fn() }));
 vi.mock('@/lib/server/journey-catalog', () => mocks);
@@ -27,6 +28,24 @@ describe('four public catalog APIs', () => {
     mocks.listPublicCatalog.mockResolvedValue({ items: [], filters: {}, launch: { ready: true } });
     await listInterview(new Request('https://example.test/v1/public/interview-prep?q=impact&career=product&competency=leadership&type=behavioral'));
     expect(mocks.listPublicCatalog).toHaveBeenCalledWith('interview', expect.objectContaining({ q: 'impact', career: 'product', competency: 'leadership', type: 'behavioral' }));
+  });
+
+  it.each([
+    ['career', listCareers, '/api/v1/public/careers', '/v1/public/careers'],
+    ['interview', listInterview, '/api/v1/public/interview-prep', '/v1/public/interview-prep'],
+  ] as const)('keeps abnormal pages safe for the internal and rewritten public %s route', async (_kind, handler, internalPath, publicPath) => {
+    mocks.listPublicCatalog.mockImplementation(async (_catalogKind: string, input: Record<string, string | undefined>) => {
+      const filters = sanitizeCatalogFilters(input);
+      return { items: [], page: filters.page, filters, launch: { ready: true } };
+    });
+
+    for (const path of [internalPath, publicPath]) {
+      for (const page of ['1e3', '0x10', '+1', ' 1', '9007199254740991', '1001']) {
+        const response = await handler(new Request(`https://example.test${path}?page=${encodeURIComponent(page)}`));
+        expect(response.status).toBe(200);
+        expect((await response.json()).page).toBe(1);
+      }
+    }
   });
 
   it.each([

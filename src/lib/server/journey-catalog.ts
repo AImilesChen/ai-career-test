@@ -1,6 +1,6 @@
 import { env, type CloudflareEnv } from './env';
 import { type JourneyDb } from './journey';
-import { catalogLaunchDecision, resolveCatalogAvailability, sanitizeCatalogFilters, type CatalogKind } from '@/lib/journey-catalog';
+import { CATALOG_PAGE_SIZE, catalogLaunchDecision, resolveCatalogAvailability, sanitizeCatalogFilters, type CatalogKind } from '@/lib/journey-catalog';
 import { featureEnabled, JourneyError } from '@/lib/journey-contract';
 
 type Row = Record<string, unknown>;
@@ -118,7 +118,7 @@ export async function listPublicCatalog(kind: CatalogKind, input: Record<string,
   const launch = await assertCorpusReady(kind, db);
   const filters = sanitizeCatalogFilters(input);
   const like = `%${filters.q}%`;
-  const offset = (filters.page - 1) * 24;
+  const offset = (filters.page - 1) * CATALOG_PAGE_SIZE;
   const { table, group } = config[kind];
   const kindFilters = kind === 'career'
     ? `AND (?='' OR e.family=?) AND (?='' OR e.content_json LIKE ?) AND (?='' OR e.content_json LIKE ?)`
@@ -131,7 +131,13 @@ export async function listPublicCatalog(kind: CatalogKind, input: Record<string,
     FROM ${table} e WHERE ${eligibleSql(kind)} AND (?='' OR e.title LIKE ? OR ${summary} LIKE ?) ${kindFilters}
     ORDER BY e.title LIMIT 25 OFFSET ?`)
     .bind(filters.q, like, like, ...binds, offset).all<Row>();
-  return { items: rows.results.slice(0, 24), page: filters.page, hasNext: rows.results.length > 24, launch, filters };
+  return {
+    items: rows.results.slice(0, CATALOG_PAGE_SIZE),
+    page: filters.page,
+    hasNext: rows.results.length > CATALOG_PAGE_SIZE,
+    launch,
+    filters,
+  };
 }
 
 export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {

@@ -12,6 +12,7 @@ const state: {
   targetHasReview: boolean;
   entryEligible: boolean;
   sql: string[];
+  binds: unknown[][];
 } = {
   flag: undefined,
   counts: { entries: 24, groups: 6 },
@@ -22,10 +23,11 @@ const state: {
   targetHasReview: true,
   entryEligible: true,
   sql: [],
+  binds: [],
 };
 
 const makeStatement = (sql: string) => ({
-  bind: (...values: unknown[]) => { void values; return makeStatement(sql); },
+  bind: (...values: unknown[]) => { state.binds.push(values); return makeStatement(sql); },
   first: async () => {
     if (sql.includes('COUNT(*)')) return state.counts;
     if (sql.includes('SELECT e.slug')) {
@@ -57,6 +59,7 @@ describe('public catalog D1 publication gates', () => {
     state.targetHasReview = true;
     state.entryEligible = true;
     state.sql = [];
+    state.binds = [];
   });
 
   it('uses explicit public projections and hides reviewer identities', () => {
@@ -64,7 +67,7 @@ describe('public catalog D1 publication gates', () => {
     expect(source).not.toContain('SELECT *');
     expect(source).not.toContain('SELECT reviewer_id');
     expect(source).toContain('LIMIT 25 OFFSET');
-    expect(source).toContain('hasNext: rows.results.length > 24');
+    expect(source).toContain('hasNext: rows.results.length > CATALOG_PAGE_SIZE');
   });
 
   it('fails closed as 404 while the server flag is off without querying D1', async () => {
@@ -134,6 +137,19 @@ describe('public catalog D1 publication gates', () => {
     const result = await listPublicCatalog('interview', { type: 'behavioral' });
     expect(result.launch.ready).toBe(true);
     expect(state.sql.join('\n')).toContain('interview_catalog_sources');
+  });
+
+  it.each(['career', 'interview'] as const)('bounds the %s catalog OFFSET for invalid and maximum pages', async (kind) => {
+    state.flag = 'true';
+    state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };
+
+    const invalid = await listPublicCatalog(kind, { page: '9007199254740991' });
+    expect(invalid.page).toBe(1);
+    expect(state.binds.at(-1)?.at(-1)).toBe(0);
+
+    const maximum = await listPublicCatalog(kind, { page: '1000' });
+    expect(maximum.page).toBe(1000);
+    expect(state.binds.at(-1)?.at(-1)).toBe(23_976);
   });
 
   it('applies corpus gate to details and returns source/review/relation records', async () => {

@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { catalogPublicationEligibilitySql } from './journey-catalog';
-import type { CatalogKind } from '@/lib/journey-catalog';
+import { CATALOG_PAGE_SIZE, sanitizeCatalogFilters, type CatalogKind } from '@/lib/journey-catalog';
 
 type Mutation = { sql: string; value?: string | number | null };
 
@@ -75,6 +75,20 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('runtime catalog publication predicate against real SQLite JSON/date semantics', () => {
+  it('executes only bounded OFFSET values against real SQLite', () => {
+    const query = db.prepare(`WITH RECURSIVE numbers(value) AS (
+      SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 24001
+    ) SELECT value FROM numbers ORDER BY value LIMIT 1 OFFSET ?`);
+
+    for (const [rawPage, expectedValue] of [['9007199254740991', 1], ['1001', 1], ['1000', 23_977]] as const) {
+      const page = sanitizeCatalogFilters({ page: rawPage }).page;
+      const offset = (page - 1) * CATALOG_PAGE_SIZE;
+      expect(Number.isSafeInteger(offset)).toBe(true);
+      expect(offset).toBeLessThanOrEqual(23_976);
+      expect((query.get(offset) as { value: number }).value).toBe(expectedValue);
+    }
+  });
+
   it.each(['career', 'interview'] as const)('accepts one fully complete %s entry', (kind) => {
     seed(kind);
     expect(eligible(kind)).toBe(1);

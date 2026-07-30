@@ -27,9 +27,11 @@ function assertPublicEnabled(kind: CatalogKind, current: CloudflareEnv): void {
 }
 
 const PLACEHOLDERS = ['tbd', 'todo', 'placeholder', 'coming soon', 'lorem ipsum', 'sample content'] as const;
+const PLACEHOLDERS_JSON = JSON.stringify(PLACEHOLDERS);
 
 function nonPlaceholderSql(expression: string): string {
-  return `trim(${expression})<>'' AND ${PLACEHOLDERS.map((value) => `lower(${expression}) NOT LIKE '%${value}%'`).join(' AND ')}`;
+  return `trim(${expression})<>'' AND NOT EXISTS (SELECT 1 FROM json_each('${PLACEHOLDERS_JSON}') placeholder
+    WHERE lower(${expression}) LIKE '%'||placeholder.value||'%')`;
 }
 
 function validIsoDateSql(expression: string): string {
@@ -55,8 +57,8 @@ function validHttpsUrlSql(expression: string): string {
     ...Array.from({ length: 11 }, (_, offset) => 8192 + offset),
     8232, 8233, 8239, 8287, 12288, 65279,
   ];
-  const controls = disallowedCodePoints
-    .map((code) => `instr(${expression},char(${code}))=0`).join(' AND ');
+  const controls = `NOT EXISTS (SELECT 1 FROM json_each('[${disallowedCodePoints.join(',')}]') codepoint
+    WHERE instr(${expression},char(codepoint.value))>0)`;
   return `${expression} LIKE 'https://%' AND trim(${expression})=${expression}
     AND ${controls}
     AND length(${host}) BETWEEN 3 AND 253 AND ${host} NOT GLOB '*[^A-Za-z0-9.-]*' AND instr(${host},'.')>1
@@ -84,7 +86,8 @@ export function catalogPublicationEligibilitySql(kind: CatalogKind, alias = 'e')
     return `${common} AND ${nonPlaceholderSql(`${alias}.family`)} AND ${nonPlaceholderSql(`${alias}.summary`)}
       AND CASE WHEN json_valid(${alias}.content_json) THEN json_type(${alias}.content_json)='object'
         AND EXISTS (SELECT 1 FROM json_each(${alias}.content_json))
-        AND ${PLACEHOLDERS.map((value) => `lower(${alias}.content_json) NOT LIKE '%${value}%'`).join(' AND ')} ELSE 0 END`;
+        AND NOT EXISTS (SELECT 1 FROM json_each('${PLACEHOLDERS_JSON}') placeholder
+          WHERE lower(${alias}.content_json) LIKE '%'||placeholder.value||'%') ELSE 0 END`;
   }
   return `${common} AND ${alias}.interview_type IN ('behavioral','situational','role-specific','self-check')
     AND ${validJsonStringArraySql(`${alias}.career_tags_json`)} AND ${validJsonStringArraySql(`${alias}.competency_tags_json`)}

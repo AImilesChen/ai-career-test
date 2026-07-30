@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { catalogPublicationEligibilitySql } from './journey-catalog';
@@ -68,6 +72,74 @@ function mutate({ sql, value }: Mutation) {
   else db.prepare(sql).run(value);
 }
 
+function sqlString(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+function launchCorpusSql(): string {
+  const statements = [
+    `CREATE TABLE career_catalog_entries (id TEXT, slug TEXT, title TEXT, family TEXT, summary TEXT, content_json TEXT, region TEXT, status TEXT, reviewed_at TEXT, published_at TEXT, offline_at TEXT, replacement_slug TEXT, version INTEGER)`,
+    `CREATE TABLE career_catalog_sources (id TEXT, entry_id TEXT, source_url TEXT, source_title TEXT, license TEXT, source_date TEXT, region TEXT)`,
+    `CREATE TABLE career_catalog_reviews (id TEXT, entry_id TEXT, reviewer_id TEXT, decision TEXT, reviewed_at TEXT, version INTEGER)`,
+    `CREATE TABLE career_catalog_relations (id TEXT, entry_id TEXT, related_entry_id TEXT, relation_type TEXT)`,
+    `CREATE TABLE interview_catalog_entries (id TEXT, slug TEXT, title TEXT, interview_type TEXT, career_tags_json TEXT, competency_tags_json TEXT, intent TEXT, structure TEXT, evidence_prompts_json TEXT, pitfalls_json TEXT, status TEXT, reviewed_at TEXT, published_at TEXT, offline_at TEXT, replacement_slug TEXT, version INTEGER)`,
+    `CREATE TABLE interview_catalog_sources (id TEXT, entry_id TEXT, source_url TEXT, source_title TEXT, license TEXT, source_date TEXT, region TEXT)`,
+    `CREATE TABLE interview_catalog_reviews (id TEXT, entry_id TEXT, reviewer_id TEXT, decision TEXT, reviewed_at TEXT, version INTEGER)`,
+  ];
+  for (let index = 0; index < 24; index += 1) {
+    const id = `career_${index}`;
+    statements.push(
+      `INSERT INTO career_catalog_entries VALUES (${sqlString(id)},${sqlString(`career-${index}`)},${sqlString(`Career ${index}`)},${sqlString(`Family ${index % 6}`)},'Build useful products.',${sqlString(JSON.stringify({ tasks: ['Discovery'], skills: ['Communication'] }))},'US','published','2026-07-20','2026-07-21T10:00:00Z',NULL,NULL,2)`,
+      `INSERT INTO career_catalog_sources VALUES (${sqlString(`${id}_source`)},${sqlString(id)},'https://example.org/guide','Public guide','CC BY 4.0','2026-07-01','US')`,
+      `INSERT INTO career_catalog_reviews VALUES (${sqlString(`${id}_review`)},${sqlString(id)},'reviewer-1','approved','2026-07-20',2)`,
+    );
+  }
+  const interviewTypes = ['behavioral', 'situational', 'role-specific', 'self-check'];
+  for (let index = 0; index < 60; index += 1) {
+    const id = `interview_${index}`;
+    statements.push(
+      `INSERT INTO interview_catalog_entries VALUES (${sqlString(id)},${sqlString(`interview-${index}`)},${sqlString(`Interview ${index}`)},${sqlString(interviewTypes[index % interviewTypes.length])},'["product"]','["impact"]','Assess evidence and ownership.','Situation, action, result, reflection.','["What changed?"]','["Unsupported claims"]','published','2026-07-20','2026-07-21T10:00:00Z',NULL,NULL,2)`,
+      `INSERT INTO interview_catalog_sources VALUES (${sqlString(`${id}_source`)},${sqlString(id)},'https://example.org/guide','Public guide','CC BY 4.0','2026-07-01','US')`,
+      `INSERT INTO interview_catalog_reviews VALUES (${sqlString(`${id}_review`)},${sqlString(id)},'reviewer-1','approved','2026-07-20',2)`,
+    );
+  }
+  const careerPredicate = catalogPublicationEligibilitySql('career');
+  const interviewPredicate = catalogPublicationEligibilitySql('interview');
+  statements.push(`INSERT INTO career_catalog_relations VALUES ('relation_0','career_0','career_1','related')`);
+  statements.push(
+    `SELECT 'career_readiness' AS check_name, COUNT(*) AS entries, COUNT(DISTINCT e.family) AS groups_count FROM career_catalog_entries e WHERE ${careerPredicate}`,
+    `SELECT 'career_list' AS check_name, COUNT(*) AS visible FROM (SELECT e.slug FROM career_catalog_entries e WHERE ${careerPredicate} ORDER BY e.title LIMIT 25)`,
+    `SELECT 'interview_readiness' AS check_name, COUNT(*) AS entries, COUNT(DISTINCT e.interview_type) AS groups_count FROM interview_catalog_entries e WHERE ${interviewPredicate}`,
+    `SELECT 'interview_list' AS check_name, COUNT(*) AS visible FROM (SELECT e.slug FROM interview_catalog_entries e WHERE ${interviewPredicate} ORDER BY e.title LIMIT 25)`,
+    `SELECT 'career_detail' AS check_name, COUNT(*) AS visible FROM career_catalog_entries e WHERE e.id='career_0' AND ${careerPredicate}`,
+    `SELECT 'interview_detail' AS check_name, COUNT(*) AS visible FROM interview_catalog_entries e WHERE e.id='interview_0' AND ${interviewPredicate}`,
+    `SELECT 'career_replacement' AS check_name, COUNT(*) AS visible FROM career_catalog_entries e WHERE e.slug='career-0' AND ${careerPredicate}`,
+    `SELECT 'career_relations' AS check_name, COUNT(*) AS visible FROM career_catalog_relations rel JOIN career_catalog_entries related ON related.id=rel.related_entry_id WHERE rel.entry_id='career_0' AND ${careerPredicate.replaceAll('e.', 'related.')}`,
+    `SELECT 'career_sitemap' AS check_name, COUNT(*) AS visible FROM career_catalog_entries e WHERE ${careerPredicate}`,
+    `SELECT 'interview_sitemap' AS check_name, COUNT(*) AS visible FROM interview_catalog_entries e WHERE ${interviewPredicate}`,
+  );
+  return `${statements.join(';\n')};\n`;
+}
+
+function executeLaunchCorpusInWranglerD1(): unknown[] {
+  const directory = mkdtempSync(join(tmpdir(), 'career-catalog-d1-depth-'));
+  const sqlPath = join(directory, 'launch-corpus.sql');
+  const persistPath = join(directory, 'state');
+  try {
+    writeFileSync(sqlPath, launchCorpusSql());
+    const execution = spawnSync('npx', [
+      '--yes', 'wrangler@4.115.0', 'd1', 'execute', 'ai_career_test', '--local',
+      '--persist-to', persistPath, '--file', sqlPath, '--json',
+    ], { cwd: process.cwd(), encoding: 'utf8' });
+    if (execution.status !== 0) {
+      throw new Error(`Wrangler D1 execution failed (${execution.status}):\n${execution.stderr || execution.stdout}`);
+    }
+    return JSON.parse(execution.stdout) as unknown[];
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
   createCatalogTables();
@@ -94,11 +166,42 @@ describe('runtime catalog publication predicate against real SQLite JSON/date se
     expect(eligible(kind)).toBe(1);
   });
 
+  it('executes launch-sized publication consumers in Wrangler 4.115.0 D1', () => {
+    const executions = executeLaunchCorpusInWranglerD1() as Array<{ results?: Array<Record<string, unknown>> }>;
+    const rows = executions.flatMap((execution) => execution.results || []);
+    expect(rows).toEqual(expect.arrayContaining([
+      { check_name: 'career_readiness', entries: 24, groups_count: 6 },
+      { check_name: 'career_list', visible: 24 },
+      { check_name: 'interview_readiness', entries: 60, groups_count: 4 },
+      { check_name: 'interview_list', visible: 25 },
+      { check_name: 'career_detail', visible: 1 },
+      { check_name: 'interview_detail', visible: 1 },
+      { check_name: 'career_replacement', visible: 1 },
+      { check_name: 'career_relations', visible: 1 },
+      { check_name: 'career_sitemap', visible: 24 },
+      { check_name: 'interview_sitemap', visible: 60 },
+    ]));
+  }, 30_000);
+
   it.each(['career', 'interview'] as const)('accepts a valid HTTPS source URL with a query and no explicit path for %s', (kind) => {
     seed(kind);
     db.prepare(`UPDATE ${kind}_catalog_sources SET source_url=? WHERE entry_id=?`)
       .run('https://example.org?edition=1', `${kind}_valid`);
     expect(eligible(kind)).toBe(1);
+  });
+
+  it('preserves rejection of every disallowed URL code point after depth-safe SQL rewrite', () => {
+    const disallowedCodePoints = [
+      ...Array.from({ length: 33 }, (_, code) => code), 127, 160, 5760,
+      ...Array.from({ length: 11 }, (_, offset) => 8192 + offset),
+      8232, 8233, 8239, 8287, 12288, 65279,
+    ];
+    seed('career');
+    for (const codePoint of disallowedCodePoints) {
+      db.prepare(`UPDATE career_catalog_sources SET source_url=? WHERE entry_id='career_valid'`)
+        .run(`https://example.org/guide${String.fromCodePoint(codePoint)}suffix`);
+      expect(eligible('career'), `U+${codePoint.toString(16).padStart(4, '0')}`).toBe(0);
+    }
   });
 
   it.each(['career', 'interview'] as const)('rejects every incomplete shared public field, source, and review for %s', (kind) => {

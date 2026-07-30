@@ -3,7 +3,7 @@ import { env } from './env';
 import { journeyJson, publicJourneyEnabled, requireJourneyAccess, type JourneyDb } from './journey';
 
 type Row = Record<string, unknown>;
-type PracticeInput = { catalogItemId: string; catalogItemVersion: number };
+type PracticeInput = { catalogItemId: string; catalogItemVersion: number; targetId: string };
 type VersionInput = { answer: string; reflection: string };
 
 const db = () => env().DB as JourneyDb;
@@ -37,8 +37,9 @@ async function rateLimit(userId: string, action: string, limit = 120): Promise<v
 function practiceInput(body: Row): PracticeInput {
   const catalogItemId = typeof body.catalogItemId === 'string' ? body.catalogItemId.trim() : '';
   const catalogItemVersion = Number(body.catalogItemVersion);
-  if (!/^[A-Za-z0-9_:-]{1,160}$/.test(catalogItemId) || !Number.isInteger(catalogItemVersion) || catalogItemVersion < 1) fail('JSON_REQUIRED', 400);
-  return { catalogItemId, catalogItemVersion };
+  const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+  if (!/^[A-Za-z0-9_:-]{1,160}$/.test(catalogItemId) || !Number.isInteger(catalogItemVersion) || catalogItemVersion < 1 || !/^[A-Za-z0-9_:-]{1,160}$/.test(targetId)) fail('JSON_REQUIRED', 400);
+  return { catalogItemId, catalogItemVersion, targetId };
 }
 function versionInput(body: Row): VersionInput {
   const answer = typeof body.answer === 'string' ? body.answer : '';
@@ -65,11 +66,22 @@ async function completeIdempotency(userId: string, scope: string, key: string, r
     .bind(JSON.stringify(response), now(), `${userId}:${scope}`, key).run();
 }
 
+export async function listJourneyTargets(request: Request): Promise<Row> {
+  requireFlag('PRIVATE_INTERVIEW_PRACTICE_ENABLED');
+  const session = await requireJourneyAccess(request, 'PRIVATE_INTERVIEW_PRACTICE_ENABLED');
+  await rateLimit(session.userId, 'practice_targets');
+  const rows = await db().prepare(`SELECT target_id,target_type,career_entry_id,role_title,company_name,version,updated_at
+    FROM journey_targets WHERE user_id=? AND delete_at>? ORDER BY updated_at DESC LIMIT 100`).bind(session.userId, now()).all<Row>();
+  return { targets: rows.results.map((row) => ({ targetId: row.target_id, targetType: row.target_type, careerEntryId: row.career_entry_id || null, roleTitle: row.role_title, companyName: row.company_name || null, version: Number(row.version), updatedAt: row.updated_at })) };
+}
+
+export const listPracticeTargets = listJourneyTargets;
+
 export async function listInterviewPractices(request: Request): Promise<Row> {
   requireFlag('PRIVATE_INTERVIEW_PRACTICE_ENABLED');
   const session = await requireJourneyAccess(request, 'PRIVATE_INTERVIEW_PRACTICE_ENABLED');
   await rateLimit(session.userId, 'practice_list');
-  const rows = await db().prepare(`SELECT p.id,p.catalog_item_id,p.catalog_item_version,p.status,p.version,p.created_at,p.updated_at,
+  const rows = await db().prepare(`SELECT p.id,p.catalog_item_id,p.catalog_item_version,p.target_id,p.status,p.version,p.created_at,p.updated_at,
       v.answer_text,v.reflection_text
     FROM private_interview_practices p
     LEFT JOIN private_interview_practice_versions v ON v.practice_id=p.id AND v.version=p.version
@@ -86,6 +98,9 @@ export async function createInterviewPractice(request: Request): Promise<Row> {
   const input = practiceInput(await journeyJson(request));
   const replay = await replayOrReserve(session.userId, 'practice-create', key, input);
   if (replay) return replay;
+  const target = await db().prepare(`SELECT target_id,target_type,career_entry_id,role_title,company_name,version FROM journey_targets
+    WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1`).bind(input.targetId, session.userId, now()).first<Row>();
+  if (!target) fail('RESOURCE_NOT_FOUND', 404);
   const catalog = await db().prepare(`SELECT id,version FROM interview_catalog_entries
     WHERE id=? AND version=? AND status='published' LIMIT 1`).bind(input.catalogItemId, input.catalogItemVersion).first<Row>();
   if (!catalog) fail('RESOURCE_NOT_FOUND', 404);
@@ -93,8 +108,8 @@ export async function createInterviewPractice(request: Request): Promise<Row> {
   const at = now();
   const deleteAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
   await db().prepare(`INSERT INTO private_interview_practices
-    (id,user_id,catalog_item_id,catalog_item_version,status,version,created_at,updated_at,delete_at)
-    VALUES (?,?,?,?,'active',1,?,?,?)`).bind(id, session.userId, input.catalogItemId, input.catalogItemVersion, at, at, deleteAt).run();
+    (id,user_id,catalog_item_id,catalog_item_version,target_id,status,version,created_at,updated_at,delete_at)
+    VALUES (?,?,?,?,?,'active',1,?,?,?)`).bind(id, session.userId, input.catalogItemId, input.catalogItemVersion, input.targetId, at, at, deleteAt).run();
   await db().prepare(`INSERT INTO private_interview_practice_versions
     (id,practice_id,user_id,answer_text,reflection_text,version,created_at) VALUES (?,?,?,'','',1,?)`)
     .bind(opaqueId('practice_version'), id, session.userId, at).run();
@@ -104,7 +119,7 @@ export async function createInterviewPractice(request: Request): Promise<Row> {
 }
 
 function practiceDto(row: Row): Row {
-  return { id: row.id, catalogItemId: row.catalog_item_id, catalogItemVersion: Number(row.catalog_item_version), status: row.status, version: Number(row.version), answer: row.answer_text || '', reflection: row.reflection_text || '', createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, catalogItemId: row.catalog_item_id, catalogItemVersion: Number(row.catalog_item_version), targetId: row.target_id || null, status: row.status, version: Number(row.version), answer: row.answer_text || '', reflection: row.reflection_text || '', createdAt: row.created_at, updatedAt: row.updated_at };
 }
 async function ownedPractice(userId: string, practiceId: string): Promise<Row> {
   const row = await (await db().prepare(`SELECT p.*,v.answer_text,v.reflection_text FROM private_interview_practices p
@@ -211,13 +226,21 @@ export async function createJourneyTaskLink(request: Request): Promise<Row> {
     WHERE i.id=? AND i.plan_id=? AND p.id=? AND p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') LIMIT 1`)
     .bind(input.growthActionId, input.growthPlanId, input.growthPlanId, session.userId).first<Row>();
   if (!action) fail('RESOURCE_NOT_FOUND', 404);
-  const existing = await db().prepare(`SELECT id,created_at FROM journey_task_links WHERE user_id=? AND source_type=? AND source_id=? AND growth_action_id=? AND deleted_at IS NULL`)
+  const existing = await db().prepare(`SELECT id,growth_plan_id,label,created_at,deleted_at FROM journey_task_links WHERE user_id=? AND source_type=? AND source_id=? AND growth_action_id=?`)
     .bind(session.userId, input.sourceType, input.sourceId, input.growthActionId).first<Row>();
   const id = existing?.id ? String(existing.id) : opaqueId('journey_link');
   const at = existing?.created_at ? String(existing.created_at) : now();
-  if (!existing) await db().prepare(`INSERT INTO journey_task_links (id,user_id,source_type,source_id,growth_plan_id,growth_action_id,label,created_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,NULL)`)
-    .bind(id, session.userId, input.sourceType, input.sourceId, input.growthPlanId, input.growthActionId, input.label, at).run();
-  const response = { link: { id, ...input, createdAt: at } };
+  let storedLabel = input.label;
+  if (!existing) {
+    await db().prepare(`INSERT INTO journey_task_links (id,user_id,source_type,source_id,growth_plan_id,growth_action_id,label,created_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,NULL)`)
+      .bind(id, session.userId, input.sourceType, input.sourceId, input.growthPlanId, input.growthActionId, input.label, at).run();
+  } else if (existing.deleted_at) {
+    await db().prepare(`UPDATE journey_task_links SET growth_plan_id=?,label=?,deleted_at=NULL WHERE id=? AND user_id=? AND deleted_at IS NOT NULL`)
+      .bind(input.growthPlanId, input.label, id, session.userId).run();
+  } else {
+    storedLabel = String(existing.label);
+  }
+  const response = { link: { id, ...input, label: storedLabel, createdAt: at } };
   await completeIdempotency(session.userId, 'journey-link-create', key, response);
   return response;
 }

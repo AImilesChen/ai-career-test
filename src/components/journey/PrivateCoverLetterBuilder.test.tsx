@@ -1,0 +1,55 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CoverLetterEditor, NewCoverLetterProject } from './PrivateCoverLetterBuilder';
+
+const json = (body: unknown, status = 200, etag?: string) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } }));
+afterEach(() => vi.restoreAllMocks());
+
+describe('Batch5 private Cover Letter UI', () => {
+  it('requires a confirmed resume and at least two confirmed evidence facts before generation', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({
+      resumeVersions: [{ id: 'resume_1', title: 'Confirmed Product Resume', version: 2, evidence: [
+        { id: 'fact_1', factText: 'Led a confirmed launch', confirmed: true },
+        { id: 'fact_2', factText: 'Improved conversion by 12%', confirmed: true },
+        { id: 'fact_3', factText: 'Managed a five-person team', confirmed: true },
+      ] }],
+      targets: [{ targetId: 'target_1', roleTitle: 'Product Manager', companyName: 'Acme', version: 1 }],
+    }));
+    render(<NewCoverLetterProject />);
+    const resume = await screen.findByLabelText('Confirmed resume version');
+    expect(within(resume).getByRole('option', { name: 'Confirmed Product Resume · version 2' })).toBeInTheDocument();
+    fireEvent.change(resume, { target: { value: 'resume_1' } });
+    fireEvent.change(screen.getByLabelText('Target job with JD'), { target: { value: 'target_1' } });
+    fireEvent.click(screen.getByLabelText('Led a confirmed launch'));
+    expect(screen.getByText('1/3 selected; minimum 2.')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Improved conversion by 12%'));
+    expect(screen.getByText('2/3 selected; minimum 2.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create private draft' })).toBeEnabled();
+    expect(screen.getByText(/Resume and JD text are not sent to external AI/i)).toBeVisible();
+  });
+
+  it('renders paragraph-level lineage and fences draft saves with CSRF, ETag, and idempotency', async () => {
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
+    const project = {
+      project: { id: 'cover_1', title: 'Acme Product Manager', tone: 'professional', lengthCode: 'standard', status: 'draft', version: 3, updatedAt: '2026-07-30T00:00:00Z' },
+      target: { id: 'target_1', roleTitle: 'Product Manager', companyName: 'Acme' },
+      evidence: [{ id: 'fact_1', factText: 'Led a confirmed launch', confirmed: true }],
+      sections: [{ id: 'section_1', position: 0, sectionText: 'I am applying for the role.', evidenceIds: ['fact_1'], decision: 'accepted', version: 1 }],
+      suggestions: [{ id: 'suggestion_1', sectionId: 'section_1', suggestionText: 'I am applying for the role.', evidenceIds: ['fact_1'], decision: 'accepted', version: 1, etag: '"suggestion:suggestion_1:1"' }],
+      versions: [], exports: [], etag: '"cover:cover_1:3"',
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json(project, 200, '"cover:cover_1:3"'))
+      .mockImplementationOnce(() => json({ saved: true }))
+      .mockImplementationOnce(() => json({ ...project, project: { ...project.project, version: 4 }, etag: '"cover:cover_1:4"' }, 200, '"cover:cover_1:4"'));
+    render(<CoverLetterEditor projectId="cover_1" />);
+    expect(await screen.findByText('Led a confirmed launch')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Paragraph 1'), { target: { value: 'Edited evidence-backed opening.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save edits' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const request = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(request.method).toBe('POST');
+    expect(request.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-token', 'If-Match': '"cover:cover_1:3"' });
+    expect((request.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+});

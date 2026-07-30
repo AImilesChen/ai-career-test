@@ -75,9 +75,11 @@ export async function middleware(request: NextRequest) {
   const privatePracticeWorkspace = request.nextUrl.pathname.startsWith('/workspace/interview-practice');
   const actionLinksWorkspace = request.nextUrl.pathname.startsWith('/workspace/action-links');
   const resumeBuilderWorkspace = request.nextUrl.pathname.startsWith('/workspace/resumes');
+  const coverLetterWorkspace = request.nextUrl.pathname.startsWith('/workspace/cover-letters');
   if (privatePracticeWorkspace && !publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED')) return notFoundResponse();
   if (actionLinksWorkspace && (!publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED') || !publicJourneyEnabled('JOURNEY_TASK_LINKS_ENABLED'))) return notFoundResponse();
   if (resumeBuilderWorkspace && !publicJourneyEnabled('RESUME_BUILDER_V2_ENABLED')) return notFoundResponse();
+  if (coverLetterWorkspace && !publicJourneyEnabled('COVER_LETTER_BUILDER_ENABLED')) return notFoundResponse();
   if (privatePracticeWorkspace || actionLinksWorkspace) {
     const response = NextResponse.next();
     response.headers.set('cache-control', 'private, no-store');

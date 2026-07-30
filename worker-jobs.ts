@@ -49,9 +49,14 @@ export async function cleanupResumeBuilderData(environment: ResumeBuilderEnviron
   const nowIso = now.toISOString();
   const generationCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const idempotencyCutoff = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  const coverIdempotencyCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   await environment.DB.prepare("UPDATE resume_exports_v2 SET status='expired',download_token_hash=NULL,updated_at=? WHERE status='ready' AND download_expires_at<=?")
     .bind(nowIso, nowIso).run();
+  await environment.DB.prepare("UPDATE cover_letter_exports SET status='expired',updated_at=? WHERE status='ready' AND download_expires_at<=?")
+    .bind(nowIso, nowIso).run();
   const expired = await environment.DB.prepare('SELECT id,r2_key FROM resume_exports_v2 WHERE object_delete_at<=? ORDER BY created_at LIMIT 100')
+    .bind(nowIso).all();
+  const expiredCoverLetters = await environment.DB.prepare('SELECT id,r2_key FROM cover_letter_exports WHERE object_delete_at<=? ORDER BY created_at LIMIT 100')
     .bind(nowIso).all();
   let deletedObjects = 0;
   let failedObjects = 0;
@@ -65,10 +70,22 @@ export async function cleanupResumeBuilderData(environment: ResumeBuilderEnviron
       failedObjects += 1;
     }
   }
+  for (const value of expiredCoverLetters.results || []) {
+    const row = value as ExpiredResumeExport;
+    try {
+      await environment.RESUME_BUCKET.delete(row.r2_key);
+      await environment.DB.prepare('DELETE FROM cover_letter_exports WHERE id=? AND object_delete_at<=?').bind(row.id, nowIso).run();
+      deletedObjects += 1;
+    } catch {
+      failedObjects += 1;
+    }
+  }
   await environment.DB.batch([
     environment.DB.prepare('DELETE FROM resume_projects_v2 WHERE delete_at<=? AND NOT EXISTS (SELECT 1 FROM resume_exports_v2 e WHERE e.project_id=resume_projects_v2.id)').bind(nowIso),
+    environment.DB.prepare('DELETE FROM cover_letter_projects WHERE delete_at<=? AND NOT EXISTS (SELECT 1 FROM cover_letter_exports e WHERE e.project_id=cover_letter_projects.id)').bind(nowIso),
     environment.DB.prepare('DELETE FROM resume_generation_jobs_v2 WHERE updated_at<=?').bind(generationCutoff),
     environment.DB.prepare('DELETE FROM resume_idempotency_v2 WHERE updated_at<=?').bind(idempotencyCutoff),
+    environment.DB.prepare('DELETE FROM cover_letter_idempotency WHERE updated_at<=?').bind(coverIdempotencyCutoff),
     environment.DB.prepare('DELETE FROM resume_lease_fences WHERE delete_at<=?').bind(nowIso),
   ]);
   return { processedAt: nowIso, deletedObjects, failedObjects };

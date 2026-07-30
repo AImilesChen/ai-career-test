@@ -74,7 +74,7 @@ export function normalizeMoney(currency: string, minorUnits: number): { currency
   return { currency: normalized, minorUnits };
 }
 
-const SOURCE_TYPES = new Set(['practice', 'resume', 'cover_letter', 'mock_interview', 'negotiation']);
+const SOURCE_TYPES = new Set(['private_interview_practice']);
 export interface JourneyLinkInput { sourceType: string; sourceId: string; growthPlanId: string; growthActionId: string; label: string }
 export function validateJourneyLink(input: JourneyLinkInput): JourneyLinkInput {
   if (!SOURCE_TYPES.has(input.sourceType) || !input.sourceId || !input.growthPlanId || !input.growthActionId) fail('INVALID_LINK', 422);

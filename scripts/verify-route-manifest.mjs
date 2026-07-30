@@ -29,6 +29,11 @@ const EXPECTED_EXTERNAL = new Set([
   '/v1/public/careers/:id',
   '/v1/public/interview-prep',
   '/v1/public/interview-prep/:id',
+  '/v1/interview-practices',
+  '/v1/interview-practices/:id',
+  '/v1/interview-practices/:id/versions',
+  '/v1/journey-task-links',
+  '/v1/journey-task-links/:id',
 ]);
 
 async function collectRouteFiles(dir, prefix = '') {

@@ -28,6 +28,13 @@ const nextConfig: NextConfig = {
     }, {
       source: '/growth/share/:path*',
       headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }, {
+      source: '/workspace/:path*',
+      headers: [
+        { key: 'Cache-Control', value: 'private, no-store' },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+      ],
     }];
   },
   async redirects() {
@@ -60,6 +67,11 @@ const nextConfig: NextConfig = {
       { source: '/v1/orders/by-checkout-session/:id', destination: '/api/v1/orders/by-checkout-session/:id' },
       { source: '/v1/report-jobs/:id', destination: '/api/v1/report-jobs/:id' },
       { source: '/v1/growth/:path*', destination: '/api/v1/growth/:path*' },
+      { source: '/v1/interview-practices', destination: '/api/v1/interview-practices' },
+      { source: '/v1/interview-practices/:id', destination: '/api/v1/interview-practices/:id' },
+      { source: '/v1/interview-practices/:id/versions', destination: '/api/v1/interview-practices/:id/versions' },
+      { source: '/v1/journey-task-links', destination: '/api/v1/journey-task-links' },
+      { source: '/v1/journey-task-links/:id', destination: '/api/v1/journey-task-links/:id' },
       { source: '/v1/public/careers', destination: '/api/v1/public/careers' },
       { source: '/v1/public/careers/:id', destination: '/api/v1/public/careers/:id' },
       { source: '/v1/public/interview-prep', destination: '/api/v1/public/interview-prep' },

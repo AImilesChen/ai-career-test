@@ -4,8 +4,10 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   getPublicCatalogEntry: vi.fn(),
   isPublicCatalogEnabled: vi.fn(() => true),
+  publicJourneyEnabled: vi.fn((_flag: string) => false),
 }));
 vi.mock("@/lib/server/journey-catalog", () => mocks);
+vi.mock("@/lib/server/journey", () => ({ publicJourneyEnabled: mocks.publicJourneyEnabled }));
 
 import { middleware } from "./middleware";
 
@@ -13,6 +15,7 @@ afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isPublicCatalogEnabled.mockReturnValue(true);
+  mocks.publicJourneyEnabled.mockReturnValue(false);
 });
 
 describe("HTTPS redirect middleware", () => {
@@ -69,6 +72,42 @@ describe("public catalog list feature-flag status bridge", () => {
     expect(await response.text()).toBe("Not Found");
     expect(mocks.isPublicCatalogEnabled).toHaveBeenCalledWith(kind);
     expect(mocks.getPublicCatalogEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe("private workspace feature flags", () => {
+  it("fails closed with private anti-cache/index/referrer headers when private practice is off", async () => {
+    const response = await middleware(new NextRequest("https://aicareertest.work/workspace/interview-practice/practice_1", {
+      headers: { "x-forwarded-proto": "https" },
+    }));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(mocks.publicJourneyEnabled).toHaveBeenCalledWith("PRIVATE_INTERVIEW_PRACTICE_ENABLED");
+  });
+
+  it("requires both private-practice and task-link flags for action links", async () => {
+    mocks.publicJourneyEnabled.mockImplementation((flag: string) => flag === "PRIVATE_INTERVIEW_PRACTICE_ENABLED");
+    const response = await middleware(new NextRequest("https://aicareertest.work/workspace/action-links", {
+      headers: { "x-forwarded-proto": "https" },
+    }));
+    expect(response.status).toBe(404);
+    expect(mocks.publicJourneyEnabled).toHaveBeenCalledWith("JOURNEY_TASK_LINKS_ENABLED");
+  });
+
+  it("allows each private workspace only when its full flag contract is on", async () => {
+    mocks.publicJourneyEnabled.mockReturnValue(true);
+    for (const path of ["/workspace/interview-practice", "/workspace/action-links"]) {
+      const response = await middleware(new NextRequest(`https://aicareertest.work${path}`, {
+        headers: { "x-forwarded-proto": "https" },
+      }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    }
   });
 });
 

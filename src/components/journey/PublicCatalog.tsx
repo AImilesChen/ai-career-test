@@ -128,6 +128,7 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
     <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
     <p className="journey-lead">{summary}</p>
+    {!career && <p><Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link></p>}
     {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
     <section><h2>Sources and review</h2>
       <ul className="journey-source-list">{sources.map((source) => <li key={String(source.source_url)}><a href={String(source.source_url)} rel="noreferrer">{String(source.source_title)}</a><br /><span>{String(source.license)} · {String(source.source_date)} · {String(source.region)}</span></li>)}</ul>

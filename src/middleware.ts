@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicCatalogEntry, isPublicCatalogEnabled } from "@/lib/server/journey-catalog";
 import type { CatalogKind } from "@/lib/journey-catalog";
+import { publicJourneyEnabled } from "@/lib/server/journey";
 
 const PUBLIC_CATALOG_DETAIL = /^\/(careers|interview-prep)\/([a-z0-9][a-z0-9-]{0,79})$/;
 
@@ -21,7 +22,7 @@ function goneResponse(): Response {
 function notFoundResponse(): Response {
   return new Response("Not Found", {
     status: 404,
-    headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" },
+    headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" },
   });
 }
 
@@ -70,6 +71,18 @@ export async function middleware(request: NextRequest) {
       ? "interview"
       : null;
   if (catalogListKind && !isPublicCatalogEnabled(catalogListKind)) return notFoundResponse();
+
+  const privatePracticeWorkspace = request.nextUrl.pathname.startsWith('/workspace/interview-practice');
+  const actionLinksWorkspace = request.nextUrl.pathname.startsWith('/workspace/action-links');
+  if (privatePracticeWorkspace && !publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED')) return notFoundResponse();
+  if (actionLinksWorkspace && (!publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED') || !publicJourneyEnabled('JOURNEY_TASK_LINKS_ENABLED'))) return notFoundResponse();
+  if (privatePracticeWorkspace || actionLinksWorkspace) {
+    const response = NextResponse.next();
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return response;
+  }
 
   const replacement = await catalogReplacementResponse(request);
   return replacement || NextResponse.next();

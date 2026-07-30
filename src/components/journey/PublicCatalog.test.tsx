@@ -34,7 +34,7 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(interview).toContain('No preparation guides match these filters.');
   });
 
-  it('shows public source and review data without linking to private Batch 3 actions', () => {
+  it('keeps public disclosure intact and exposes only an ID/version private-practice action', () => {
     const html = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={entry} sources={sources} />);
 
     expect(html).toContain('Reviewed source');
@@ -43,8 +43,10 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(html).toContain('application/ld+json');
     expect(html).toContain('Article');
     expect(html).toContain('BreadcrumbList');
-    expect(html).not.toContain('/workspace/');
-    expect(html).not.toContain('Practice privately');
+    expect(html).toContain('Practice privately');
+    expect(html).toContain('/workspace/interview-practice/new?item=interview_1&amp;version=2');
+    expect(html).not.toContain('answer=');
+    expect(html).not.toContain('reflection=');
   });
 
   it('renders an accessible loading state for public catalog navigation', () => {

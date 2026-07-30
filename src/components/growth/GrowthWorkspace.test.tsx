@@ -58,6 +58,7 @@ describe('Career Growth real API interactions', () => {
   it('records only frozen check-in statuses plus optional obstacle and private note', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ links: [] }))
       .mockImplementationOnce(() => response({ checkin: { status: 'in_progress' } }))
       .mockImplementationOnce(() => response({ ...planPayload, items: [{ ...planPayload.items[0], status: 'in_progress' }] }));
     render(<GrowthPlan planId="growth_plan_1" />);
@@ -71,8 +72,8 @@ describe('Career Growth real API interactions', () => {
     fireEvent.change(within(dialog).getByLabelText('What got in the way? (optional)'), { target: { value: 'time' } });
     fireEvent.change(within(dialog).getByLabelText('Private note (optional)'), { target: { value: 'Blocked by schedule.' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save check-in' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({ status: 'in_progress', obstacleCode: 'time', privateNote: 'Blocked by schedule.' });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toEqual({ status: 'in_progress', obstacleCode: 'time', privateNote: 'Blocked by schedule.' });
   });
 
   it('closes the check-in dialog on Escape and restores trigger focus', async () => {
@@ -104,6 +105,7 @@ describe('Career Growth real API interactions', () => {
   it('sends a confirmed weekly review with frozen private fields', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ links: [] }))
       .mockImplementationOnce(() => response({ review: { id: 'review_1' } }))
       .mockImplementationOnce(() => response(planPayload));
     render(<GrowthPlan planId="growth_plan_1" />);
@@ -113,8 +115,8 @@ describe('Career Growth real API interactions', () => {
     fireEvent.change(screen.getByLabelText('What do you want to remember from this week? (optional)'), { target: { value: 'A smaller step helped.' } });
     fireEvent.click(screen.getByLabelText('I reviewed this private weekly record.'));
     fireEvent.click(screen.getByRole('button', { name: 'Save weekly review' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toMatchObject({ weekStart: '2026-07-01', completedActions: 'Mapped one evidence example.', obstacleTags: ['time'], privateReflection: 'A smaller step helped.', nextActionId: 'growth_item_1', confirmed: true });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toMatchObject({ weekStart: '2026-07-01', completedActions: 'Mapped one evidence example.', obstacleTags: ['time'], privateReflection: 'A smaller step helped.', nextActionId: 'growth_item_1', confirmed: true });
   });
 
   it('persists library state with an idempotency key and keeps practice unavailable', async () => {
@@ -147,6 +149,7 @@ describe('Career Growth real API interactions', () => {
   it('creates a share link only after the frozen preview confirmation', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ links: [] }))
       .mockImplementationOnce(() => response({ share: { url: '/growth/share/token-123' } }))
       .mockImplementationOnce(() => response({ shares: [] }));
     render(<GrowthPlan planId="growth_plan_1" />);
@@ -156,11 +159,24 @@ describe('Career Growth real API interactions', () => {
     expect(create).toBeDisabled();
     fireEvent.click(screen.getByLabelText('I understand that the selected card fields will be visible to anyone who has this link.'));
     fireEvent.click(create);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    const body = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
     expect(body).toMatchObject({ confirmed: true, previewConfirmationVersion: 'growth-share-preview-v1' });
     expect(body.fields).toEqual(['planDuration', 'achievementCode']);
     expect(screen.getByDisplayValue('http://localhost:3000/growth/share/token-123')).toBeInTheDocument();
+  });
+
+  it('shows only a dismissible low-intrusion action-link summary without private body text', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ links: [{ id: 'link_1', sourceId: 'practice_1', growthPlanId: 'growth_plan_1', growthActionId: 'growth_item_1', label: 'Practice concise impact answer', actionTitle: 'Map your strongest evidence', answer: 'must never render', reflection: 'must never render' }] }));
+    render(<GrowthPlan planId="growth_plan_1" />);
+    const summary = await screen.findByRole('region', { name: 'Linked private practices' });
+    expect(within(summary).getByText('Practice concise impact answer')).toBeInTheDocument();
+    expect(within(summary).getByRole('link', { name: 'Open private practice' })).toHaveAttribute('href', '/workspace/interview-practice/practice_1');
+    expect(screen.queryByText('must never render')).not.toBeInTheDocument();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Linked private practices' })).not.toBeInTheDocument();
   });
 
   it('renders only server-approved share-card fields and a no-details 410 state', async () => {

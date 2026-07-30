@@ -55,9 +55,12 @@ describe('Career Journey R3 foundation contract', () => {
     expect(() => normalizeMoney('USD', 1.5)).toThrowError(/INVALID_MINOR_UNITS/);
   });
 
-  it('prevents task links from copying private text', () => {
-    expect(validateJourneyLink({ sourceType: 'resume', sourceId: 'r1', growthPlanId: 'p1', growthActionId: 'a1', label: 'Update summary' }).label).toBe('Update summary');
-    expect(() => validateJourneyLink({ sourceType: 'resume', sourceId: 'r1', growthPlanId: 'p1', growthActionId: 'a1', label: 'x'.repeat(121) })).toThrowError(/INVALID_LINK_LABEL/);
+  it('limits Batch3 action links to private interview practice references and short labels', () => {
+    expect(validateJourneyLink({ sourceType: 'private_interview_practice', sourceId: 'practice_1', growthPlanId: 'p1', growthActionId: 'a1', label: '  Rehearse STAR answer  ' })).toEqual({
+      sourceType: 'private_interview_practice', sourceId: 'practice_1', growthPlanId: 'p1', growthActionId: 'a1', label: 'Rehearse STAR answer',
+    });
+    expect(() => validateJourneyLink({ sourceType: 'resume', sourceId: 'r1', growthPlanId: 'p1', growthActionId: 'a1', label: 'Update summary' })).toThrowError(/INVALID_LINK/);
+    expect(() => validateJourneyLink({ sourceType: 'private_interview_practice', sourceId: 'practice_1', growthPlanId: 'p1', growthActionId: 'a1', label: 'x'.repeat(121) })).toThrowError(/INVALID_LINK_LABEL/);
   });
 
   it('allows only opaque audit fields', () => {

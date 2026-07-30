@@ -1,0 +1,107 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+type ApiError = Error & { code?: string; status?: number };
+type Project = { id: string; title: string; status: string; version: number; updatedAt: string };
+type Candidate = { id: string; factText: string; confirmedAt?: string };
+type Target = { targetId: string; targetType: 'career' | 'job'; roleTitle: string; companyName?: string | null };
+type Evidence = { id: string; evidenceType: string; factText: string; sourceType: string; userAsserted: boolean; confirmed: boolean };
+type Section = { id: string; sectionType: string; evidenceIds: string[]; position: number };
+type Suggestion = { id: string; suggestionText: string; evidenceIds: string[]; decision: string; version: number };
+type Version = { id: string; version: number; createdAt: string };
+type ExportItem = { id: string; versionId: string; status: string; objectDeleteAt: string; createdAt: string };
+type ProjectPayload = { project: Project; evidence: Evidence[]; sections: Section[]; suggestions: Suggestion[]; versions: Version[]; exports: ExportItem[] };
+
+const requestKey = () => crypto.randomUUID();
+const evidenceId = () => `resume_evidence_${crypto.randomUUID().replaceAll('-', '')}`;
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: 'same-origin', ...init, headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
+  const payload = await response.json().catch(() => ({})) as { error?: { code?: string; message?: string } };
+  if (!response.ok) throw Object.assign(new Error(payload.error?.message || 'Resume Builder request failed.'), { code: payload.error?.code, status: response.status });
+  return payload as T;
+}
+function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string }) {
+  if (error.code === 'AUTH_REQUIRED') return <section className="resume-state" role="alert"><h1>Sign in to use your private Resume Builder.</h1><p>Drafts, evidence, versions, and exports stay private to your account.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
+  return <section className="resume-state" role="alert"><h1>Resume Builder v2 is unavailable.</h1><p>{error.message}</p><Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></section>;
+}
+
+export function ResumeProjectList() {
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  useEffect(() => { void api<{ projects: Project[] }>('/v1/resume-projects').then((value) => setProjects(value.projects)).catch(setError); }, []);
+  if (error && !projects) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo="/workspace/resumes" /></main>;
+  if (!projects) return <main id="main" className="resume-shell"><p role="status">Loading private resume projects…</p></main>;
+  return <main id="main" className="resume-shell"><header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href="/workspace/resumes/new">New resume</Link></header><div className="resume-trust"><strong>Evidence-first</strong><span>No upload or parsing is added here.</span><span>Private drafts expire after 30 days.</span></div>{projects.length ? <section className="resume-grid" aria-label="Resume projects">{projects.map((project) => <article className="resume-card" key={project.id}><span>{project.status} · Version {project.version}</span><h2>{project.title}</h2><p>Updated {project.updatedAt.slice(0, 10)}</p><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}`}>Continue editing</Link></article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href="/workspace/resumes/new">Create a resume</Link></section>}</main>;
+}
+
+export function NewResumeProject() {
+  const [title, setTitle] = useState('');
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [targets, setTargets] = useState<Target[]>([]);
+  const [targetCareerId, setTargetCareerId] = useState('');
+  const [targetJobId, setTargetJobId] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  useEffect(() => { void api<{ candidates: Candidate[]; targets: Target[] }>('/v1/resume-projects?include=ats-candidates').then((value) => { setCandidates(value.candidates); setTargets(value.targets); }).catch(setError); }, []);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault(); setSaving(true); setError(null);
+    try {
+      const value = await api<{ project: Project }>('/v1/resume-projects', { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: JSON.stringify({ title, targetCareerId: targetCareerId || null, targetJobId: targetJobId || null, atsCandidateIds: selected }) });
+      location.assign(`/workspace/resumes/${value.project.id}`);
+    } catch (caught) { setError(caught as ApiError); setSaving(false); }
+  }
+  if (error?.code === 'AUTH_REQUIRED') return <main id="main" className="resume-shell"><ResumeError error={error} returnTo="/workspace/resumes/new" /></main>;
+  return <main id="main" className="resume-shell"><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><section className="resume-panel"><span className="growth-eyebrow">New private resume</span><h1>Start with facts you control.</h1><p>This flow does not upload or parse a file. Copying ATS facts is optional and always requires your explicit selection.</p>{error && <p className="growth-inline-error" role="alert">{error.message}</p>}<form className="resume-form" onSubmit={submit}><label>Resume name<input required maxLength={160} placeholder="Product manager resume" value={title} onChange={(event) => setTitle(event.target.value)} /></label><div className="resume-targets"><label>Target career<select value={targetCareerId} onChange={(event) => setTargetCareerId(event.target.value)}><option value="">No career target yet</option>{targets.filter((item) => item.targetType === 'career').map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}</option>)}</select></label><label>Target job (optional)<select value={targetJobId} onChange={(event) => setTargetJobId(event.target.value)}><option value="">No job target</option>{targets.filter((item) => item.targetType === 'job').map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}{item.companyName ? ` · ${item.companyName}` : ''}</option>)}</select></label></div><fieldset><legend>Optional confirmed ATS facts</legend><p>Nothing is copied automatically. Select only facts you want in this new private project.</p>{candidates === null ? <p role="status">Loading confirmed facts…</p> : candidates.length ? <div className="resume-candidates">{candidates.map((item) => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /><span>{item.factText}</span></label>)}</div> : <p>No confirmed ATS facts are available. You can add facts in the editor.</p>}</fieldset><button className="btn btn-primary" disabled={saving}>{saving ? 'Creating…' : 'Create private resume'}</button></form></section></main>;
+}
+
+export function ResumeEditor({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<ProjectPayload | null>(null);
+  const [evidence, setEvidence] = useState<Evidence[]>([]);
+  const [sectionType, setSectionType] = useState('experience');
+  const [saving, setSaving] = useState(false);
+  const [state, setState] = useState('Saved');
+  const [error, setError] = useState<ApiError | null>(null);
+  const load = useCallback(async () => {
+    try { const value = await api<ProjectPayload>(`/v1/resume-projects/${encodeURIComponent(projectId)}`); setData(value); setEvidence(value.evidence); }
+    catch (caught) { setError(caught as ApiError); }
+  }, [projectId]);
+  useEffect(() => { void load(); }, [load]);
+  const unconfirmed = useMemo(() => evidence.filter((item) => item.userAsserted && !item.confirmed).length, [evidence]);
+  function addFact() { setEvidence((current) => [...current, { id: evidenceId(), evidenceType: sectionType, factText: '', sourceType: 'user_asserted', userAsserted: true, confirmed: false }]); setState('Unsaved changes'); }
+  async function saveDraft() {
+    if (!data) return; setSaving(true); setError(null); setState('Saving…');
+    const complete = evidence.filter((item) => item.factText.trim());
+    const grouped = Array.from(new Set(complete.map((item) => item.evidenceType))).map((type, position) => ({ id: `resume_section_${type}_${projectId}`, sectionType: type, evidenceIds: complete.filter((item) => item.evidenceType === type).map((item) => item.id), position }));
+    try {
+      await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/drafts`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': String(data.project.version) }, body: JSON.stringify({ evidence: complete, sections: grouped }) });
+      await load(); setState('Saved');
+    } catch (caught) { setError(caught as ApiError); setState('Not saved'); } finally { setSaving(false); }
+  }
+  async function decide(suggestion: Suggestion, decision: 'accepted' | 'rejected') {
+    try { await api(`/v1/resume-suggestions/${encodeURIComponent(suggestion.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': String(suggestion.version) }, body: JSON.stringify({ decision }) }); await load(); }
+    catch (caught) { setError(caught as ApiError); }
+  }
+  async function createVersion() {
+    if (!data || unconfirmed) return; setSaving(true); setError(null);
+    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/versions`, { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: '{}' }); await load(); setState('Version created'); }
+    catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
+  }
+  async function exportPdf() {
+    const latest = data?.versions[0]; if (!latest) return; setSaving(true); setError(null);
+    try {
+      const result = await api<{ export: { downloadUrl: string } }>(`/v1/resume-versions/${encodeURIComponent(latest.id)}/exports`, { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: JSON.stringify({ template: 'modern' }) });
+      location.assign(result.export.downloadUrl);
+    } catch (caught) { setError(caught as ApiError); setSaving(false); }
+  }
+  async function remove() {
+    if (!confirm('Delete this private resume project and revoke its downloads?')) return;
+    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': requestKey() }, body: '{}' }); location.assign('/workspace/resumes'); }
+    catch (caught) { setError(caught as ApiError); }
+  }
+  if (error && !data) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes/${projectId}`} /></main>;
+  if (!data) return <main id="main" className="resume-shell"><p role="status">Loading private resume…</p></main>;
+  return <main id="main" className="resume-shell"><header className="resume-editor-head"><div><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><span className="growth-eyebrow">Private · evidence-first</span><h1>{data.project.title}</h1></div><strong className="resume-save-state" role="status">{state}</strong></header>{error && <p className="growth-inline-error" role="alert">{error.message}</p>}<div className="resume-editor-grid"><section className="resume-writing"><div className="resume-section-head"><div><h2>Your facts</h2><p>Add only facts you can stand behind. The system does not verify user-entered claims.</p></div><label>Section<select value={sectionType} onChange={(event) => setSectionType(event.target.value)}><option value="summary">Summary</option><option value="experience">Experience</option><option value="education">Education</option><option value="skills">Skills</option><option value="projects">Projects</option></select></label></div>{evidence.map((item, index) => <article className="resume-fact" key={item.id}><label>{item.evidenceType.replaceAll('_', ' ')} fact<textarea maxLength={4000} value={item.factText} onChange={(event) => { const factText = event.target.value; setEvidence((current) => current.map((candidate, i) => i === index ? { ...candidate, factText, confirmed: false } : candidate)); setState('Unsaved changes'); }} /></label>{item.userAsserted && <label className="resume-confirm"><input type="checkbox" checked={item.confirmed} onChange={(event) => { const confirmed = event.target.checked; setEvidence((current) => current.map((candidate, i) => i === index ? { ...candidate, confirmed } : candidate)); setState('Unsaved changes'); }} />I confirm this user-entered fact is accurate to the best of my knowledge.</label>}<button className="resume-remove" onClick={() => { setEvidence((current) => current.filter((_, i) => i !== index)); setState('Unsaved changes'); }}>Remove fact</button></article>)}<button className="btn btn-secondary" onClick={addFact}>Add {sectionType} fact</button><div className="resume-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void saveDraft()}>Save draft</button><button className="btn btn-secondary" disabled={saving || Boolean(unconfirmed) || !evidence.length} onClick={() => void createVersion()}>Create version</button><button className="btn btn-secondary" disabled={saving || !data.versions.length} onClick={() => void exportPdf()}>Export latest PDF</button></div>{unconfirmed > 0 && <p className="resume-warning" role="status">Confirm {unconfirmed} user-entered {unconfirmed === 1 ? 'fact' : 'facts'} before creating a version.</p>}</section><aside className="resume-sidebar"><section><h2>Suggestions</h2><p>Every suggestion shows its evidence link. You decide before it can enter a version.</p>{data.suggestions.length ? data.suggestions.map((item) => <article className="resume-suggestion" key={item.id}><p>{item.suggestionText}</p><small>Evidence: {item.evidenceIds.join(', ') || 'None'}</small><strong>{item.decision}</strong>{item.decision === 'pending' && <div><button onClick={() => void decide(item, 'accepted')}>Accept</button><button onClick={() => void decide(item, 'rejected')}>Reject</button></div>}</article>) : <p>No suggestions yet. Save a draft to create evidence-backed wording candidates.</p>}</section><section><h2>Versions</h2><ol>{data.versions.map((item) => <li key={item.id}>Version {item.version} · {item.createdAt.slice(0, 10)}</li>)}</ol></section><section><h2>Private retention</h2><p>Project data: 30 days. Export objects: 7 days. Download handles: 15 minutes.</p><button className="practice-danger" onClick={() => void remove()}>Delete project</button></section></aside></div></main>;
+}

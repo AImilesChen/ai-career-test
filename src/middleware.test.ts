@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mocks = vi.hoisted(() => ({ getPublicCatalogEntry: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getPublicCatalogEntry: vi.fn(),
+  isPublicCatalogEnabled: vi.fn(() => true),
+}));
 vi.mock("@/lib/server/journey-catalog", () => mocks);
 
 import { middleware } from "./middleware";
 
 afterEach(() => vi.unstubAllGlobals());
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.isPublicCatalogEnabled.mockReturnValue(true);
+});
 
 describe("HTTPS redirect middleware", () => {
   it("permanently redirects HTTP requests while preserving the path and query", async () => {
@@ -43,6 +49,26 @@ describe("HTTPS redirect middleware", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+});
+
+describe("public catalog list feature-flag status bridge", () => {
+  it.each([
+    ["career", "/careers"],
+    ["interview", "/interview-prep"],
+  ] as const)("returns a real 404 without a catalog read when the %s flag is off", async (kind, pagePath) => {
+    mocks.isPublicCatalogEnabled.mockReturnValue(false);
+
+    const response = await middleware(new NextRequest(`https://aicareertest.work${pagePath}`, {
+      headers: { "x-forwarded-proto": "https" },
+    }));
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("Not Found");
+    expect(mocks.isPublicCatalogEnabled).toHaveBeenCalledWith(kind);
+    expect(mocks.getPublicCatalogEntry).not.toHaveBeenCalled();
   });
 });
 

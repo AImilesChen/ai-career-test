@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPublicCatalogEntry } from "@/lib/server/journey-catalog";
+import { getPublicCatalogEntry, isPublicCatalogEnabled } from "@/lib/server/journey-catalog";
 import type { CatalogKind } from "@/lib/journey-catalog";
 
 const PUBLIC_CATALOG_DETAIL = /^\/(careers|interview-prep)\/([a-z0-9][a-z0-9-]{0,79})$/;
@@ -63,6 +63,13 @@ export async function middleware(request: NextRequest) {
     secureUrl.protocol = "https:";
     return NextResponse.redirect(secureUrl, 308);
   }
+
+  const catalogListKind: CatalogKind | null = request.nextUrl.pathname === "/careers"
+    ? "career"
+    : request.nextUrl.pathname === "/interview-prep"
+      ? "interview"
+      : null;
+  if (catalogListKind && !isPublicCatalogEnabled(catalogListKind)) return notFoundResponse();
 
   const replacement = await catalogReplacementResponse(request);
   return replacement || NextResponse.next();

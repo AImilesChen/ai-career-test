@@ -7,19 +7,58 @@ type ApiError = Error & { code?: string; status?: number };
 type Project = { id: string; title: string; status: string; version: number; updatedAt: string };
 type Candidate = { id: string; factText: string; confirmedAt?: string };
 type Target = { targetId: string; targetType: 'career' | 'job'; roleTitle: string; companyName?: string | null };
-type Evidence = { id: string; evidenceType: string; factText: string; sourceType: string; userAsserted: boolean; confirmed: boolean };
+type Evidence = { id: string; evidenceType: string; factText: string; sourceType: string; userAsserted: boolean; confirmed: boolean; version?: number; etag?: string };
 type Section = { id: string; sectionType: string; evidenceIds: string[]; position: number };
-type Suggestion = { id: string; suggestionText: string; evidenceIds: string[]; decision: string; version: number };
+type Suggestion = { id: string; suggestionText: string; evidenceIds: string[]; decision: string; version: number; etag: string };
 type Version = { id: string; version: number; createdAt: string };
 type ExportItem = { id: string; versionId: string; status: string; objectDeleteAt: string; createdAt: string };
-type ProjectPayload = { project: Project; evidence: Evidence[]; sections: Section[]; suggestions: Suggestion[]; versions: Version[]; exports: ExportItem[] };
+type ProjectPayload = { etag?: string; project: Project; evidence: Evidence[]; sections: Section[]; suggestions: Suggestion[]; versions: Version[]; exports: ExportItem[] };
+type WritableEvidence = Pick<Evidence, 'id' | 'evidenceType' | 'factText' | 'sourceType' | 'userAsserted' | 'confirmed'>;
+type ResumeDraftPayload = { evidence: WritableEvidence[]; sections: Section[] };
+
+export function serializeResumeDraft(evidence: Evidence[], projectId: string): ResumeDraftPayload {
+  const complete = evidence.filter((item) => item.factText.trim()).map((item) => ({
+    id: item.id,
+    evidenceType: item.evidenceType,
+    factText: item.factText,
+    sourceType: item.sourceType,
+    userAsserted: item.userAsserted,
+    confirmed: item.confirmed,
+  }));
+  const sections = Array.from(new Set(complete.map((item) => item.evidenceType))).map((type, position) => ({
+    id: `resume_section_${type}_${projectId}`,
+    sectionType: type,
+    evidenceIds: complete.filter((item) => item.evidenceType === type).map((item) => item.id),
+    position,
+  }));
+  return { evidence: complete, sections };
+}
+
+export function markResumeEvidenceDirty(item: Evidence, factText: string): Evidence {
+  return {
+    id: item.id,
+    evidenceType: item.evidenceType,
+    factText,
+    sourceType: item.sourceType,
+    userAsserted: item.userAsserted,
+    confirmed: false,
+  };
+}
 
 const requestKey = () => crypto.randomUUID();
 const evidenceId = () => `resume_evidence_${crypto.randomUUID().replaceAll('-', '')}`;
+function csrfToken(): string {
+  const entry = document.cookie.split(';').map((item) => item.trim()).find((item) => item.startsWith('__aict_csrf='));
+  return entry ? decodeURIComponent(entry.slice('__aict_csrf='.length)) : '';
+}
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init, headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } });
-  const payload = await response.json().catch(() => ({})) as { error?: { code?: string; message?: string } };
+  const method = (init?.method || 'GET').toUpperCase();
+  const csrf = !['GET', 'HEAD', 'OPTIONS'].includes(method) ? csrfToken() : '';
+  const response = await fetch(path, { credentials: 'same-origin', ...init, headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...init?.headers } });
+  const payload = await response.json().catch(() => ({})) as { error?: { code?: string; message?: string }; etag?: string };
   if (!response.ok) throw Object.assign(new Error(payload.error?.message || 'Resume Builder request failed.'), { code: payload.error?.code, status: response.status });
+  const etag = response.headers.get('etag');
+  if (etag && payload && typeof payload === 'object') payload.etag = etag;
   return payload as T;
 }
 function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string }) {
@@ -70,23 +109,32 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
   const unconfirmed = useMemo(() => evidence.filter((item) => item.userAsserted && !item.confirmed).length, [evidence]);
+  const pendingSuggestions = useMemo(() => data?.suggestions.filter((item) => item.decision === 'pending').length || 0, [data]);
   function addFact() { setEvidence((current) => [...current, { id: evidenceId(), evidenceType: sectionType, factText: '', sourceType: 'user_asserted', userAsserted: true, confirmed: false }]); setState('Unsaved changes'); }
   async function saveDraft() {
     if (!data) return; setSaving(true); setError(null); setState('Saving…');
-    const complete = evidence.filter((item) => item.factText.trim());
-    const grouped = Array.from(new Set(complete.map((item) => item.evidenceType))).map((type, position) => ({ id: `resume_section_${type}_${projectId}`, sectionType: type, evidenceIds: complete.filter((item) => item.evidenceType === type).map((item) => item.id), position }));
+    const draft = serializeResumeDraft(evidence, projectId);
     try {
-      await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/drafts`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': String(data.project.version) }, body: JSON.stringify({ evidence: complete, sections: grouped }) });
+      const saved = await api<{ etag?: string }>(`/v1/resume-projects/${encodeURIComponent(projectId)}/drafts`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': data.etag || `"${data.project.version}"` }, body: JSON.stringify(draft) });
+      if (saved.etag) setData((current) => current ? { ...current, etag: saved.etag } : current);
       await load(); setState('Saved');
     } catch (caught) { setError(caught as ApiError); setState('Not saved'); } finally { setSaving(false); }
   }
+  async function confirmEvidence(item: Evidence) {
+    if (!item.etag) return;
+    setSaving(true); setError(null);
+    try {
+      await api(`/v1/resume-evidence/${encodeURIComponent(item.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': item.etag }, body: JSON.stringify({ confirmed: true }) });
+      await load(); setState('Fact confirmed');
+    } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
+  }
   async function decide(suggestion: Suggestion, decision: 'accepted' | 'rejected') {
-    try { await api(`/v1/resume-suggestions/${encodeURIComponent(suggestion.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': String(suggestion.version) }, body: JSON.stringify({ decision }) }); await load(); }
+    try { await api(`/v1/resume-suggestions/${encodeURIComponent(suggestion.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': suggestion.etag }, body: JSON.stringify({ decision }) }); await load(); }
     catch (caught) { setError(caught as ApiError); }
   }
   async function createVersion() {
-    if (!data || unconfirmed) return; setSaving(true); setError(null);
-    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/versions`, { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: '{}' }); await load(); setState('Version created'); }
+    if (!data || unconfirmed || pendingSuggestions) return; setSaving(true); setError(null);
+    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/versions`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': data.etag || `"${data.project.version}"` }, body: '{}' }); await load(); setState('Version created'); }
     catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
   async function exportPdf() {
@@ -103,5 +151,5 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   }
   if (error && !data) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes/${projectId}`} /></main>;
   if (!data) return <main id="main" className="resume-shell"><p role="status">Loading private resume…</p></main>;
-  return <main id="main" className="resume-shell"><header className="resume-editor-head"><div><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><span className="growth-eyebrow">Private · evidence-first</span><h1>{data.project.title}</h1></div><strong className="resume-save-state" role="status">{state}</strong></header>{error && <p className="growth-inline-error" role="alert">{error.message}</p>}<div className="resume-editor-grid"><section className="resume-writing"><div className="resume-section-head"><div><h2>Your facts</h2><p>Add only facts you can stand behind. The system does not verify user-entered claims.</p></div><label>Section<select value={sectionType} onChange={(event) => setSectionType(event.target.value)}><option value="summary">Summary</option><option value="experience">Experience</option><option value="education">Education</option><option value="skills">Skills</option><option value="projects">Projects</option></select></label></div>{evidence.map((item, index) => <article className="resume-fact" key={item.id}><label>{item.evidenceType.replaceAll('_', ' ')} fact<textarea maxLength={4000} value={item.factText} onChange={(event) => { const factText = event.target.value; setEvidence((current) => current.map((candidate, i) => i === index ? { ...candidate, factText, confirmed: false } : candidate)); setState('Unsaved changes'); }} /></label>{item.userAsserted && <label className="resume-confirm"><input type="checkbox" checked={item.confirmed} onChange={(event) => { const confirmed = event.target.checked; setEvidence((current) => current.map((candidate, i) => i === index ? { ...candidate, confirmed } : candidate)); setState('Unsaved changes'); }} />I confirm this user-entered fact is accurate to the best of my knowledge.</label>}<button className="resume-remove" onClick={() => { setEvidence((current) => current.filter((_, i) => i !== index)); setState('Unsaved changes'); }}>Remove fact</button></article>)}<button className="btn btn-secondary" onClick={addFact}>Add {sectionType} fact</button><div className="resume-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void saveDraft()}>Save draft</button><button className="btn btn-secondary" disabled={saving || Boolean(unconfirmed) || !evidence.length} onClick={() => void createVersion()}>Create version</button><button className="btn btn-secondary" disabled={saving || !data.versions.length} onClick={() => void exportPdf()}>Export latest PDF</button></div>{unconfirmed > 0 && <p className="resume-warning" role="status">Confirm {unconfirmed} user-entered {unconfirmed === 1 ? 'fact' : 'facts'} before creating a version.</p>}</section><aside className="resume-sidebar"><section><h2>Suggestions</h2><p>Every suggestion shows its evidence link. You decide before it can enter a version.</p>{data.suggestions.length ? data.suggestions.map((item) => <article className="resume-suggestion" key={item.id}><p>{item.suggestionText}</p><small>Evidence: {item.evidenceIds.join(', ') || 'None'}</small><strong>{item.decision}</strong>{item.decision === 'pending' && <div><button onClick={() => void decide(item, 'accepted')}>Accept</button><button onClick={() => void decide(item, 'rejected')}>Reject</button></div>}</article>) : <p>No suggestions yet. Save a draft to create evidence-backed wording candidates.</p>}</section><section><h2>Versions</h2><ol>{data.versions.map((item) => <li key={item.id}>Version {item.version} · {item.createdAt.slice(0, 10)}</li>)}</ol></section><section><h2>Private retention</h2><p>Project data: 30 days. Export objects: 7 days. Download handles: 15 minutes.</p><button className="practice-danger" onClick={() => void remove()}>Delete project</button></section></aside></div></main>;
+  return <main id="main" className="resume-shell"><header className="resume-editor-head"><div><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><span className="growth-eyebrow">Private · evidence-first</span><h1>{data.project.title}</h1></div><strong className="resume-save-state" role="status">{state}</strong></header>{error && <p className="growth-inline-error" role="alert">{error.message}</p>}<div className="resume-editor-grid"><section className="resume-writing"><div className="resume-section-head"><div><h2>Your facts</h2><p>Add only facts you can stand behind. The system does not verify user-entered claims.</p></div><label>Section<select value={sectionType} onChange={(event) => setSectionType(event.target.value)}><option value="summary">Summary</option><option value="experience">Experience</option><option value="education">Education</option><option value="skills">Skills</option><option value="projects">Projects</option></select></label></div>{evidence.map((item, index) => <article className="resume-fact" key={item.id}><label>{item.evidenceType.replaceAll('_', ' ')} fact<textarea maxLength={4000} value={item.factText} onChange={(event) => { const factText = event.target.value; setEvidence((current) => current.map((candidate, i) => i === index ? markResumeEvidenceDirty(candidate, factText) : candidate)); setState('Unsaved changes'); }} /></label>{item.userAsserted && (item.confirmed ? <p className="resume-confirm">Confirmed fact.</p> : item.etag ? <button className="btn btn-secondary" disabled={saving} onClick={() => void confirmEvidence(item)}>Confirm this saved fact</button> : <p className="resume-confirm">Save this draft before confirming the fact.</p>)}<button className="resume-remove" onClick={() => { setEvidence((current) => current.filter((_, i) => i !== index)); setState('Unsaved changes'); }}>Remove fact</button></article>)}<button className="btn btn-secondary" onClick={addFact}>Add {sectionType} fact</button><div className="resume-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void saveDraft()}>Save draft</button><button className="btn btn-secondary" disabled={saving || Boolean(unconfirmed) || Boolean(pendingSuggestions) || !evidence.length} onClick={() => void createVersion()}>Create version</button><button className="btn btn-secondary" disabled={saving || !data.versions.length} onClick={() => void exportPdf()}>Export latest PDF</button></div>{unconfirmed > 0 && <p className="resume-warning" role="status">Confirm {unconfirmed} user-entered {unconfirmed === 1 ? 'fact' : 'facts'} before creating a version.</p>}</section><aside className="resume-sidebar"><section><h2>Suggestions</h2><p>Every suggestion shows its evidence link. You decide before it can enter a version.</p>{data.suggestions.length ? data.suggestions.map((item) => <article className="resume-suggestion" key={item.id}><p>{item.suggestionText}</p><small>Evidence: {item.evidenceIds.join(', ') || 'None'}</small><strong>{item.decision}</strong>{item.decision === 'pending' && <div><button onClick={() => void decide(item, 'accepted')}>Accept</button><button onClick={() => void decide(item, 'rejected')}>Reject</button></div>}</article>) : <p>No suggestions yet. Save a draft to create evidence-backed wording candidates.</p>}</section><section><h2>Versions</h2><ol>{data.versions.map((item) => <li key={item.id}>Version {item.version} · {item.createdAt.slice(0, 10)}</li>)}</ol></section><section><h2>Private retention</h2><p>Project data: 30 days. Export objects: 7 days. Download handles: 15 minutes.</p><button className="practice-danger" onClick={() => void remove()}>Delete project</button></section></aside></div></main>;
 }

@@ -8,6 +8,7 @@ const routes: Array<[string, string[]]> = [
   ['src/app/api/v1/resume-projects/[id]/drafts/route.ts', ['POST']],
   ['src/app/api/v1/resume-projects/[id]/versions/route.ts', ['POST']],
   ['src/app/api/v1/resume-suggestions/[id]/route.ts', ['PATCH']],
+  ['src/app/api/v1/resume-evidence/[id]/route.ts', ['PATCH']],
   ['src/app/api/v1/resume-versions/[id]/exports/route.ts', ['POST']],
   ['src/app/api/v1/resume-exports/[id]/download/route.ts', ['GET']],
 ];
@@ -44,6 +45,7 @@ describe('Resume Builder v2 route and persistence contract', () => {
       '/v1/resume-projects',
       '/v1/resume-projects/:path*',
       '/v1/resume-suggestions/:path*',
+      '/v1/resume-evidence/:path*',
       '/v1/resume-versions/:path*',
       '/v1/resume-exports/:path*',
     ]) expect(nextConfig).toContain(`source: '${rewrite}'`);

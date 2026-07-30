@@ -73,6 +73,7 @@ const nextConfig: NextConfig = {
       { source: '/v1/resume-projects', destination: '/api/v1/resume-projects' },
       { source: '/v1/resume-projects/:path*', destination: '/api/v1/resume-projects/:path*' },
       { source: '/v1/resume-suggestions/:path*', destination: '/api/v1/resume-suggestions/:path*' },
+      { source: '/v1/resume-evidence/:path*', destination: '/api/v1/resume-evidence/:path*' },
       { source: '/v1/resume-versions/:path*', destination: '/api/v1/resume-versions/:path*' },
       { source: '/v1/resume-exports/:path*', destination: '/api/v1/resume-exports/:path*' },
       { source: '/v1/journey-task-links', destination: '/api/v1/journey-task-links' },

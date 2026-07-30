@@ -1,6 +1,8 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument, type PDFFont, rgb } from 'pdf-lib';
+import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
+import { DROID_SANS_FALLBACK_GZIP_BASE64, NOTO_SANS_GZIP_BASE64, SYMBOLA_EMOJI_GZIP_BASE64 } from './resume-font-assets';
 
 export type ExportTemplate = 'modern' | 'classic' | 'minimal';
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
@@ -107,24 +109,104 @@ export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
   }, { level: 6 });
 }
 
+type EmbeddedResumeFonts = {
+  latin: PDFFont;
+  cjk: PDFFont;
+  emoji: PDFFont;
+  latinCodePoints: Set<number>;
+  cjkCodePoints: Set<number>;
+  emojiCodePoints: Set<number>;
+};
+
+function decodeCompressedFont(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const compressed = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  return gunzipSync(compressed);
+}
+
+async function embedResumeFonts(pdf: PDFDocument): Promise<EmbeddedResumeFonts> {
+  pdf.registerFontkit(fontkit);
+  const [latin, cjk, emoji] = await Promise.all([
+    pdf.embedFont(decodeCompressedFont(NOTO_SANS_GZIP_BASE64), { subset: true }),
+    pdf.embedFont(decodeCompressedFont(DROID_SANS_FALLBACK_GZIP_BASE64), { subset: true }),
+    pdf.embedFont(decodeCompressedFont(SYMBOLA_EMOJI_GZIP_BASE64), { subset: true }),
+  ]);
+  return {
+    latin,
+    cjk,
+    emoji,
+    latinCodePoints: new Set(latin.getCharacterSet()),
+    cjkCodePoints: new Set(cjk.getCharacterSet()),
+    emojiCodePoints: new Set(emoji.getCharacterSet()),
+  };
+}
+
+function fontForCharacter(character: string, fonts: EmbeddedResumeFonts): PDFFont {
+  const codePoint = character.codePointAt(0)!;
+  if (codePoint > 0xffff && fonts.emojiCodePoints.has(codePoint)) return fonts.emoji;
+  if (fonts.latinCodePoints.has(codePoint)) return fonts.latin;
+  if (fonts.cjkCodePoints.has(codePoint)) return fonts.cjk;
+  if (fonts.emojiCodePoints.has(codePoint)) return fonts.emoji;
+  throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
+}
+
+function textWidth(value: string, size: number, fonts: EmbeddedResumeFonts): number {
+  return [...value].reduce((width, character) => width + fontForCharacter(character, fonts).widthOfTextAtSize(character, size), 0);
+}
+
+function wrapPdfLine(value: string, width: number, size: number, fonts: EmbeddedResumeFonts): string[] {
+  const chunks: string[] = [];
+  let current = '';
+  for (const character of [...value]) {
+    const next = current + character;
+    if (current && textWidth(next, size, fonts) > width) {
+      chunks.push(current);
+      current = character;
+    } else {
+      current = next;
+    }
+  }
+  chunks.push(current || ' ');
+  return chunks;
+}
+
 export async function buildPdf(text: string, template: ExportTemplate): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.setProducer('AI Career Test Resume Builder');
+  pdf.setCreator('AI Career Test');
+  const fonts = await embedResumeFonts(pdf);
   const accent = template === 'modern' ? rgb(0.08, 0.35, 0.55) : rgb(0.1, 0.1, 0.1);
-  const margin = 54, width = 504, size = 10.5, lineHeight = 15;
-  let page = pdf.addPage([612, 792]), y = 738;
+  const bodyColor = rgb(0.08, 0.08, 0.08);
+  const margin = 54;
+  const width = 504;
+  const size = 10.5;
+  const lineHeight = 15;
+  let page = pdf.addPage([612, 792]);
+  let y = 738;
   for (const raw of text.split('\n')) {
-    const chunks: string[] = []; let current = '';
-    for (const word of raw.split(/\s+/)) {
-      const next = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) > width && current) { chunks.push(current); current = word; } else current = next;
-    }
-    chunks.push(current || ' ');
-    for (const line of chunks) {
-      if (y < margin) { page = pdf.addPage([612, 792]); y = 738; }
+    for (const line of wrapPdfLine(raw, width, size, fonts)) {
+      if (y < margin) {
+        page = pdf.addPage([612, 792]);
+        y = 738;
+      }
       const heading = /^(summary|experience|education|skills|projects|certifications)$/i.test(line.trim());
-      page.drawText(line.replace(/[^\x20-\x7E]/g, (c) => c === '•' ? '-' : ''), { x: margin, y, size: heading ? 12 : size, font: heading ? bold : font, color: heading ? accent : rgb(0.08, 0.08, 0.08), maxWidth: width });
+      const lineSize = heading ? 12 : size;
+      let x = margin;
+      let run = '';
+      let runFont: PDFFont | null = null;
+      const flush = () => {
+        if (!run || !runFont) return;
+        page.drawText(run, { x, y, size: lineSize, font: runFont, color: heading ? accent : bodyColor });
+        x += runFont.widthOfTextAtSize(run, lineSize);
+        run = '';
+      };
+      for (const character of [...line]) {
+        const nextFont = fontForCharacter(character, fonts);
+        if (runFont && nextFont !== runFont) flush();
+        runFont = nextFont;
+        run += character;
+      }
+      flush();
       y -= heading ? 20 : lineHeight;
     }
   }

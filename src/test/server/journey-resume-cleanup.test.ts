@@ -28,9 +28,12 @@ describe('Resume Builder v2 scheduled retention cleanup', () => {
 
     expect(deleted).toEqual(['journey-r2/resume-builder-v2/user/export.pdf']);
     expect(executed.some((item) => item.sql.includes("status='expired'") && item.sql.includes('download_expires_at<=?'))).toBe(true);
+    expect(executed.some((item) => item.sql.includes('download_token_hash=NULL'))).toBe(true);
     expect(executed.some((item) => item.sql.includes('DELETE FROM resume_exports_v2') && item.values[0] === 'export_expired')).toBe(true);
     expect(executed.some((item) => item.sql.includes('DELETE FROM resume_projects_v2 WHERE delete_at<=?'))).toBe(true);
     expect(executed.some((item) => item.sql.includes('DELETE FROM resume_generation_jobs_v2') && item.sql.includes('updated_at<=?'))).toBe(true);
+    expect(executed.some((item) => item.sql.includes('DELETE FROM resume_idempotency_v2') && item.values[0] === '2026-07-30T11:45:00.000Z')).toBe(true);
+    expect(executed.some((item) => item.sql.includes('DELETE FROM resume_lease_fences'))).toBe(true);
     expect(result.deletedObjects).toBe(1);
   });
 

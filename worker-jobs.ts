@@ -48,7 +48,8 @@ type ExpiredResumeExport = { id: string; r2_key: string };
 export async function cleanupResumeBuilderData(environment: ResumeBuilderEnvironment, now = new Date()) {
   const nowIso = now.toISOString();
   const generationCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  await environment.DB.prepare("UPDATE resume_exports_v2 SET status='expired',updated_at=? WHERE status='ready' AND download_expires_at<=?")
+  const idempotencyCutoff = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  await environment.DB.prepare("UPDATE resume_exports_v2 SET status='expired',download_token_hash=NULL,updated_at=? WHERE status='ready' AND download_expires_at<=?")
     .bind(nowIso, nowIso).run();
   const expired = await environment.DB.prepare('SELECT id,r2_key FROM resume_exports_v2 WHERE object_delete_at<=? ORDER BY created_at LIMIT 100')
     .bind(nowIso).all();
@@ -67,6 +68,8 @@ export async function cleanupResumeBuilderData(environment: ResumeBuilderEnviron
   await environment.DB.batch([
     environment.DB.prepare('DELETE FROM resume_projects_v2 WHERE delete_at<=? AND NOT EXISTS (SELECT 1 FROM resume_exports_v2 e WHERE e.project_id=resume_projects_v2.id)').bind(nowIso),
     environment.DB.prepare('DELETE FROM resume_generation_jobs_v2 WHERE updated_at<=?').bind(generationCutoff),
+    environment.DB.prepare('DELETE FROM resume_idempotency_v2 WHERE updated_at<=?').bind(idempotencyCutoff),
+    environment.DB.prepare('DELETE FROM resume_lease_fences WHERE delete_at<=?').bind(nowIso),
   ]);
   return { processedAt: nowIso, deletedObjects, failedObjects };
 }

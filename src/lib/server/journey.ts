@@ -32,7 +32,14 @@ export const JOURNEY_PRIVATE_TABLES = [
 ] as const;
 
 export function journeyResponse(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { ...PRIVATE_HEADERS, ...extraHeaders } });
+  let payload = body;
+  const headers = { ...extraHeaders };
+  if (body && typeof body === 'object' && !Array.isArray(body) && '$etag' in body) {
+    const { $etag, ...rest } = body as Record<string, unknown>;
+    if (typeof $etag === 'string') headers.ETag = $etag;
+    payload = rest;
+  }
+  return new Response(JSON.stringify(payload), { status, headers: { ...PRIVATE_HEADERS, ...headers } });
 }
 
 export async function mapJourneyError(error: unknown): Promise<Response> {

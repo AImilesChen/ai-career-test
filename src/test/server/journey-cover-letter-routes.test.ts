@@ -37,11 +37,13 @@ describe('Batch5 Cover Letter API and privacy surface', () => {
     expect(service).not.toMatch(/OPENROUTER|OPENAI|fetch\s*\(|RESEND|sendEmail|sendMessage/i);
   });
 
-  it('rewrites every public contract and keeps the server feature flag as the gate', () => {
+  it('rewrites every public contract and keeps the request-time page flag as the gate', () => {
     const config = readFileSync(`${root}/next.config.ts`, 'utf8');
     for (const path of ['/v1/cover-letter-projects', '/v1/cover-letter-projects/:path*', '/v1/cover-letter-suggestions/:path*', '/v1/cover-letter-versions/:path*', '/v1/cover-letter-exports/:path*']) expect(config).toContain(`source: '${path}'`);
     const middleware = readFileSync(`${root}/src/middleware.ts`, 'utf8');
     expect(middleware).toContain("startsWith('/workspace/cover-letters')");
-    expect(middleware).toContain("publicJourneyEnabled('COVER_LETTER_BUILDER_ENABLED')");
+    const page = readFileSync(`${root}/src/app/workspace/cover-letters/page.tsx`, 'utf8');
+    expect(page).toContain("export const dynamic = 'force-dynamic'");
+    expect(page).toContain("publicJourneyEnabled('COVER_LETTER_BUILDER_ENABLED')");
   });
 });

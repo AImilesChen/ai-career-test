@@ -44,13 +44,17 @@ describe('Batch6 route, privacy, and feature-flag surface', () => {
     expect(service).not.toMatch(/OPENROUTER|OPENAI|fetch\s*\(|RESEND|sendEmail|sendMessage|placeCall|market.?rate|percentile/i);
   });
 
-  it('rewrites both API families and fails closed at server middleware flags', () => {
+  it('rewrites both API families and fails closed at request-time page flags', () => {
     const config = readFileSync(`${root}/next.config.ts`, 'utf8');
     for (const path of ['/v1/mock-interviews', '/v1/mock-interviews/:path*', '/v1/negotiation-cases', '/v1/negotiation-cases/:path*']) expect(config).toContain(`source: '${path}'`);
     const middleware = readFileSync(`${root}/src/middleware.ts`, 'utf8');
     expect(middleware).toContain("startsWith('/workspace/mock-interviews')");
-    expect(middleware).toContain("publicJourneyEnabled('TEXT_MOCK_INTERVIEW_ENABLED')");
     expect(middleware).toContain("startsWith('/workspace/negotiations')");
-    expect(middleware).toContain("publicJourneyEnabled('NEGOTIATION_PLANNER_ENABLED')");
+    const mockPage = readFileSync(`${root}/src/app/workspace/mock-interviews/page.tsx`, 'utf8');
+    expect(mockPage).toContain("export const dynamic = 'force-dynamic'");
+    expect(mockPage).toContain("publicJourneyEnabled('TEXT_MOCK_INTERVIEW_ENABLED')");
+    const negotiationPage = readFileSync(`${root}/src/app/workspace/negotiations/page.tsx`, 'utf8');
+    expect(negotiationPage).toContain("export const dynamic = 'force-dynamic'");
+    expect(negotiationPage).toContain("publicJourneyEnabled('NEGOTIATION_PLANNER_ENABLED')");
   });
 });

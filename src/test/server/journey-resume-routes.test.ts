@@ -61,7 +61,9 @@ describe('Resume Builder v2 route and persistence contract', () => {
     }
     const middleware = readFileSync(`${root}/src/middleware.ts`, 'utf8');
     expect(middleware).toContain("startsWith('/workspace/resumes')");
-    expect(middleware).toContain("publicJourneyEnabled('RESUME_BUILDER_V2_ENABLED')");
+    const resumeListPage = readFileSync(`${root}/src/app/workspace/resumes/page.tsx`, 'utf8');
+    expect(resumeListPage).toContain("export const dynamic = 'force-dynamic'");
+    expect(resumeListPage).toContain("publicJourneyEnabled('RESUME_BUILDER_V2_ENABLED')");
     expect(middleware).not.toContain("response.headers.set('Cache-Control', 'private, no-store')");
 
     expect(nextConfig).toContain("source: '/workspace/:path*'");

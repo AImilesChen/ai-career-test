@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicCatalogEntry, isPublicCatalogEnabled } from "@/lib/server/journey-catalog";
 import type { CatalogKind } from "@/lib/journey-catalog";
-import { publicJourneyEnabled } from "@/lib/server/journey";
+
 
 const PUBLIC_CATALOG_DETAIL = /^\/(careers|interview-prep)\/([a-z0-9][a-z0-9-]{0,79})$/;
 
@@ -78,12 +78,7 @@ export async function middleware(request: NextRequest) {
   const coverLetterWorkspace = request.nextUrl.pathname.startsWith('/workspace/cover-letters');
   const mockInterviewWorkspace = request.nextUrl.pathname.startsWith('/workspace/mock-interviews');
   const negotiationWorkspace = request.nextUrl.pathname.startsWith('/workspace/negotiations');
-  if (privatePracticeWorkspace && !publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED')) return notFoundResponse();
-  if (actionLinksWorkspace && (!publicJourneyEnabled('PRIVATE_INTERVIEW_PRACTICE_ENABLED') || !publicJourneyEnabled('JOURNEY_TASK_LINKS_ENABLED'))) return notFoundResponse();
-  if (resumeBuilderWorkspace && !publicJourneyEnabled('RESUME_BUILDER_V2_ENABLED')) return notFoundResponse();
-  if (coverLetterWorkspace && !publicJourneyEnabled('COVER_LETTER_BUILDER_ENABLED')) return notFoundResponse();
-  if (mockInterviewWorkspace && !publicJourneyEnabled('TEXT_MOCK_INTERVIEW_ENABLED')) return notFoundResponse();
-  if (negotiationWorkspace && !publicJourneyEnabled('NEGOTIATION_PLANNER_ENABLED')) return notFoundResponse();
+
   if (privatePracticeWorkspace || actionLinksWorkspace || resumeBuilderWorkspace || coverLetterWorkspace || mockInterviewWorkspace || negotiationWorkspace) {
     const response = NextResponse.next();
     response.headers.set('cache-control', 'private, no-store');

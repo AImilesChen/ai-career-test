@@ -4,10 +4,8 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   getPublicCatalogEntry: vi.fn(),
   isPublicCatalogEnabled: vi.fn(() => true),
-  publicJourneyEnabled: vi.fn((_flag: string) => false),
 }));
 vi.mock("@/lib/server/journey-catalog", () => mocks);
-vi.mock("@/lib/server/journey", () => ({ publicJourneyEnabled: mocks.publicJourneyEnabled }));
 
 import { middleware } from "./middleware";
 
@@ -15,7 +13,6 @@ afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isPublicCatalogEnabled.mockReturnValue(true);
-  mocks.publicJourneyEnabled.mockReturnValue(false);
 });
 
 describe("HTTPS redirect middleware", () => {
@@ -75,30 +72,28 @@ describe("public catalog list feature-flag status bridge", () => {
   });
 });
 
-describe("private workspace feature flags", () => {
-  it("fails closed with private anti-cache/index/referrer headers when private practice is off", async () => {
+describe("private workspace security headers", () => {
+  it("passes private practice details to the request-time page gate with private headers", async () => {
     const response = await middleware(new NextRequest("https://aicareertest.work/workspace/interview-practice/practice_1", {
       headers: { "x-forwarded-proto": "https" },
     }));
-    expect(response.status).toBe(404);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(mocks.publicJourneyEnabled).toHaveBeenCalledWith("PRIVATE_INTERVIEW_PRACTICE_ENABLED");
   });
 
-  it("requires both private-practice and task-link flags for action links", async () => {
-    mocks.publicJourneyEnabled.mockImplementation((flag: string) => flag === "PRIVATE_INTERVIEW_PRACTICE_ENABLED");
+  it("passes action links to the request-time page gate with private headers", async () => {
     const response = await middleware(new NextRequest("https://aicareertest.work/workspace/action-links", {
       headers: { "x-forwarded-proto": "https" },
     }));
-    expect(response.status).toBe(404);
-    expect(mocks.publicJourneyEnabled).toHaveBeenCalledWith("JOURNEY_TASK_LINKS_ENABLED");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
-  it("allows each private workspace only when its full flag contract is on", async () => {
-    mocks.publicJourneyEnabled.mockReturnValue(true);
-    for (const path of ["/workspace/interview-practice", "/workspace/action-links"]) {
+  it("applies private headers to every gated workspace", async () => {
+    for (const path of ["/workspace/interview-practice", "/workspace/action-links", "/workspace/resumes", "/workspace/cover-letters", "/workspace/mock-interviews", "/workspace/negotiations"]) {
       const response = await middleware(new NextRequest(`https://aicareertest.work${path}`, {
         headers: { "x-forwarded-proto": "https" },
       }));

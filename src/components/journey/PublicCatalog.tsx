@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AccessBadges } from '@/components/AccessBadges';
 import { siteUrl } from '@/lib/content';
 import type { CatalogFilters } from '@/lib/journey-catalog';
 
@@ -128,16 +129,37 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
     <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
     <p className="journey-lead">{summary}</p>
-    {!career && <p><Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link></p>}
+    <AccessBadges free className="journey-detail-access" />
     {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
-    <section aria-labelledby="guide-next-step"><h2 id="guide-next-step">Choose your next step</h2>
+    <section className="journey-context-cta" aria-labelledby="guide-next-step"><h2 id="guide-next-step">{career ? 'Use your result for this career path' : 'Turn this guide into interview practice'}</h2>
+      <p>{career ? 'Move from general role research to a decision and application task that uses your own evidence.' : 'Keep reading free, or move this reviewed prompt into a private practice workflow when your access is ready.'}</p>
       <div className="action-grid">
         {career ? <>
-          <Link className="secondary-action" href="/test"><strong>Take the free career test</strong><span>Use your own answers to identify themes worth exploring next.</span></Link>
-          <Link className="secondary-action" href="/growth"><strong>Turn exploration into a plan</strong><span>Connect a direction to practical 30-day and 90-day actions.</span></Link>
+          <article className="contextual-action">
+            <AccessBadges free />
+            <h3>Check your fit signals</h3>
+            <p>Use your own answers to identify themes worth comparing with this path.</p>
+            <Link className="btn btn-secondary" href="/test">Take the free career test</Link>
+          </article>
+          <article className="contextual-action">
+            <AccessBadges signIn plan="Resume Direction Pack" />
+            <h3>Apply for this direction</h3>
+            <p>Turn confirmed experience and transferable skills into a private application document.</p>
+            <Link className="btn btn-primary" href="/workspace/resumes/new">Build a resume for this direction</Link>
+          </article>
         </> : <>
-          <Link className="secondary-action" href="/workspace/mock-interviews/new"><strong>Start a text mock interview</strong><span>Practice a private interview flow when your account includes access.</span></Link>
-          <Link className="secondary-action" href="/careers"><strong>Explore career paths</strong><span>Review role context before tailoring your interview evidence.</span></Link>
+          <article className="contextual-action">
+            <AccessBadges signIn plan="Resume Direction Pack" />
+            <h3>Practice this question privately</h3>
+            <p>Write an answer from evidence you can personally confirm, then keep your notes private.</p>
+            <Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link>
+          </article>
+          <article className="contextual-action">
+            <AccessBadges signIn plan="Resume Direction Pack" />
+            <h3>Rehearse a complete interview</h3>
+            <p>Move from one reviewed prompt to a private text-based interview flow.</p>
+            <Link className="btn btn-secondary" href="/workspace/mock-interviews/new">Start a text mock interview</Link>
+          </article>
         </>}
       </div>
     </section>

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { AccessBadges } from '@/components/AccessBadges';
 
 const processSteps = [
   ['1', 'Take the assessment', 'Answer 40 focused questions about your interests, values, work style, and strengths.'],
@@ -21,13 +22,35 @@ const sampleAnswers = [
   'Test a practical solution quickly',
 ] as const;
 
-const toolkit = [
-  ['Explore Careers', 'Read reviewed guides to compare daily work, transferable skills, preparation routes, and practical considerations.', '/careers', 'Explore career paths'],
-  ['Interview Prep', 'Prepare with reviewed question guides, response structures, evidence prompts, and common pitfalls.', '/interview-prep', 'Browse interview guides'],
-  ['Resume Templates', 'Preview Modern, Classic, and Minimal layouts before building private application materials.', '/resume-templates', 'View resume templates'],
-  ['Resume Builder', 'Create a resume from scratch, save versions, and export with an eligible Resume Direction Pack.', '/workspace/resumes/new', 'Open Resume Builder'],
-  ['Cover Letter Builder', 'Draft role-specific cover letters from your own evidence in a private workspace.', '/workspace/cover-letters/new', 'Open Cover Letter Builder'],
-  ['Mock Interviews', 'Practice text-based interviews and keep evidence notes private to your account.', '/workspace/mock-interviews/new', 'Open Mock Interviews'],
+const toolkitTasks = [
+  {
+    title: 'Choose a direction',
+    description: 'Understand your signals, compare reviewed paths, and turn a direction into a practical plan.',
+    links: [
+      { title: 'Free Career Test', detail: 'Find starter career matches from your own answers.', href: '/test', free: true },
+      { title: 'Explore Careers', detail: 'Compare daily work, skills, and entry paths.', href: '/careers', free: true },
+      { title: 'Career Growth', detail: 'Use a private 30-day or 90-day action plan.', href: '/growth', signIn: true, plan: 'eligible plan' as const },
+    ],
+  },
+  {
+    title: 'Build application materials',
+    description: 'Check your current resume, choose a layout, then build evidence-based application documents.',
+    links: [
+      { title: 'ATS Resume Checker', detail: 'Run one anonymous basic scan before deciding.', href: '/ats-resume-checker', free: true },
+      { title: 'Resume Templates', detail: 'Preview Modern, Classic, and Minimal layouts.', href: '/resume-templates', free: true },
+      { title: 'Resume Builder', detail: 'Create, save, and export a private resume.', href: '/workspace/resumes/new', signIn: true, plan: 'Resume Direction Pack' as const },
+      { title: 'Cover Letter Builder', detail: 'Draft a role-specific letter from your evidence.', href: '/workspace/cover-letters/new', signIn: true, plan: 'Resume Direction Pack' as const },
+    ],
+  },
+  {
+    title: 'Prepare and progress',
+    description: 'Learn with public guides, then move into private practice when you are ready.',
+    links: [
+      { title: 'Interview Prep', detail: 'Review question intent, structure, and pitfalls.', href: '/interview-prep', free: true },
+      { title: 'Private Interview Practice', detail: 'Write and refine an evidence-based answer.', href: '/workspace/interview-practice/new', signIn: true, plan: 'Resume Direction Pack' as const },
+      { title: 'Text Mock Interviews', detail: 'Practice a private interview flow and evidence notes.', href: '/workspace/mock-interviews/new', signIn: true, plan: 'Resume Direction Pack' as const },
+    ],
+  },
 ] as const;
 
 const plans = [
@@ -51,6 +74,28 @@ const plans = [
 export function HomepageSections({ children }: { children?: ReactNode }) {
   return (
     <div className="public-v5-home-sections">
+      <section className="section public-v5-toolkit" aria-labelledby="toolkit-title" data-testid="career-toolkit">
+        <div className="shell">
+          <div className="public-v5-section-heading">
+            <div><p className="eyebrow">Choose the task you need now</p><h2 id="toolkit-title">Career Toolkit</h2></div>
+            <p>Start with free resources. Private tools show both the sign-in requirement and the plan that includes access before you open them.</p>
+          </div>
+          <div className="public-v5-task-grid">
+            {toolkitTasks.map((task, index) => <article className="public-v5-task-card" key={task.title}>
+              <span className="public-v5-task-number" aria-hidden="true">0{index + 1}</span>
+              <h3>{task.title}</h3>
+              <p>{task.description}</p>
+              <div className="public-v5-task-links">
+                {task.links.map((item) => <Link href={item.href} key={item.href}>
+                  <span><strong>{item.title}</strong><small>{item.detail}</small></span>
+                  <AccessBadges free={'free' in item && item.free} signIn={'signIn' in item && item.signIn} plan={'plan' in item ? item.plan : undefined} />
+                </Link>)}
+              </div>
+            </article>)}
+          </div>
+        </div>
+      </section>
+
       <section id="how-it-works" className="section public-v5-process" aria-labelledby="process-title">
         <div className="shell">
           <p className="eyebrow">Three clear steps</p>
@@ -96,22 +141,6 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
             </div>
             <Link className="text-link" href="/test">Continue to the full assessment <span aria-hidden="true">→</span></Link>
           </article>
-        </div>
-      </section>
-
-      <section className="section public-v5-framework" aria-labelledby="toolkit-title">
-        <div className="shell">
-          <div className="public-v5-section-heading">
-            <div><p className="eyebrow">Explore, build, and prepare</p><h2 id="toolkit-title">Career Toolkit</h2></div>
-            <p>Start with free template previews. Private builders and practice tools clearly show when a Resume Direction Pack is required.</p>
-          </div>
-          <div className="public-v5-plan-grid">
-            {toolkit.map(([title, description, href, cta]) => <article className="public-v5-plan" key={href}>
-              <div className="public-v5-plan-title"><h3>{title}</h3></div>
-              <p>{description}</p>
-              <Link className="btn btn-secondary" href={href}>{cta}</Link>
-            </article>)}
-          </div>
         </div>
       </section>
 

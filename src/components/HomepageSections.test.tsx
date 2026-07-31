@@ -18,6 +18,22 @@ describe('HomepageSections', () => {
     }
   });
 
+  it('moves the Career Toolkit ahead of education and groups it by three user tasks', () => {
+    const { container } = render(<HomepageSections />);
+
+    const toolkit = screen.getByTestId('career-toolkit');
+    const process = screen.getByRole('heading', { name: 'How it works' }).closest('section');
+    expect(process).not.toBeNull();
+    expect(toolkit.compareDocumentPosition(process!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const task of ['Choose a direction', 'Build application materials', 'Prepare and progress']) {
+      expect(within(toolkit).getByRole('heading', { name: task })).toBeInTheDocument();
+    }
+    expect(within(toolkit).getAllByText('Free').length).toBeGreaterThanOrEqual(3);
+    expect(within(toolkit).getAllByText('Sign in required').length).toBeGreaterThanOrEqual(3);
+    expect(within(toolkit).getAllByText('Included in Resume Direction Pack').length).toBeGreaterThanOrEqual(3);
+    expect(container.querySelectorAll('[data-access-state]').length).toBeGreaterThanOrEqual(9);
+  });
+
   it('previews both the assessment experience and the report value', () => {
     render(<HomepageSections />);
 

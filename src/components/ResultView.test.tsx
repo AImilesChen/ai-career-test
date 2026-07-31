@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { ResultView } from './ResultView';
@@ -23,8 +23,32 @@ describe('ResultView Career Growth discovery', () => {
     } as never);
     render(<ResultView id="assessment-1" />);
     expect(await screen.findByRole('heading', { name: 'Turn this direction into a practical plan' })).toBeInTheDocument();
-    expect(screen.getByText(/30-day or 90-day private action plan/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'See Career Growth' })).toHaveAttribute('href', '/growth');
-    expect(screen.getByRole('link', { name: 'View access options' })).toHaveAttribute('href', '/pricing?assessment_id=assessment-1');
+    expect(screen.getByText(/30-day or 90-day action plan/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
+    expect(screen.getAllByRole('link', { name: 'View report options' })[0]).toHaveAttribute('href', '/pricing?assessment_id=assessment-1');
+  });
+
+  it('shows the complete report-to-interview path with clear access states', async () => {
+    mockedApi.getAssessment.mockResolvedValue({
+      id: 'assessment-2',
+      totals: { interests: 80, personality: 70, values: 60, skills: 50 },
+      strongest: 'interests',
+      matches: ['Data Analyst'],
+      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
+      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
+    } as never);
+    render(<ResultView id="assessment-2" />);
+
+    const path = await screen.findByTestId('career-path');
+    for (const step of ['Report', 'Plan', 'Resume', 'Interview']) {
+      expect(within(path).getByRole('heading', { name: step })).toBeInTheDocument();
+    }
+    expect(within(path).getAllByText('Free').length).toBeGreaterThanOrEqual(2);
+    expect(within(path).getAllByText('Sign in required').length).toBeGreaterThanOrEqual(3);
+    expect(within(path).getAllByText('Included in Resume Direction Pack').length).toBeGreaterThanOrEqual(2);
+    expect(within(path).getByRole('link', { name: 'View report options' })).toHaveAttribute('href', '/pricing?assessment_id=assessment-2');
+    expect(within(path).getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
+    expect(within(path).getByRole('link', { name: 'Build my resume' })).toHaveAttribute('href', '/workspace/resumes/new');
+    expect(within(path).getByRole('link', { name: 'Prepare for interviews' })).toHaveAttribute('href', '/interview-prep');
   });
 });

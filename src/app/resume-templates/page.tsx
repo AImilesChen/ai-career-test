@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AccessBadges } from '@/components/AccessBadges';
 
 export const metadata: Metadata = {
   title: 'Resume Templates',
@@ -37,7 +38,7 @@ export default function ResumeTemplatesPage() {
       <p className="eyebrow">Career Toolkit</p>
       <h1 className="journey-title">Resume Templates</h1>
       <p>Compare the three PDF layouts supported by the private Resume Builder. Templates change presentation, not your evidence, claims, or qualifications.</p>
-      <div className="test-actions"><Link className="btn btn-primary" href="/workspace/resumes/new">Start Resume Builder</Link></div>
+      <div className="template-access-intro"><AccessBadges free /><strong>Preview for free, then build privately</strong><span>Choose a layout below. Sign-in and pack access are checked only when you open the builder.</span></div>
     </div></section>
     <section className="section"><div className="shell">
       <div className="journey-card-grid">
@@ -50,7 +51,10 @@ export default function ResumeTemplatesPage() {
             <strong>EXPERIENCE</strong><span /><span /><span className="template-preview-short" />
           </div>
           <h3>Structure</h3><ul>{template.structure.map((item) => <li key={item}>{item}</li>)}</ul>
-          <Link className="btn btn-secondary" href={template.href}>Use {template.name}</Link>
+          <div className="template-context-cta">
+            <AccessBadges signIn plan="Resume Direction Pack" />
+            <Link className="btn btn-secondary" href={template.href}>Use {template.name}</Link>
+          </div>
         </article>)}
       </div>
       <div className="journey-source-note"><strong>Access note:</strong> Previewing templates is free. Creating, saving, and exporting private resumes requires Google sign-in, an active Resume Direction Pack, and activation of its included 90-day Career Growth plan. Builder exports are private and retained for a limited period.</div>

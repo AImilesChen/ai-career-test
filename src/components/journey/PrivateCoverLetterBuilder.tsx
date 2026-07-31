@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { journeyErrorMessage } from '@/lib/journey-error-copy';
 
 type ApiError = Error & { code?: string; status?: number };
 type Project = { id: string; title: string; tone: string; lengthCode: string; status: string; version: number; updatedAt: string };
@@ -28,7 +29,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 function ErrorState({ error, returnTo }: { error: ApiError; returnTo: string }) {
   if (error.code === 'AUTH_REQUIRED') return <section className="resume-state" role="alert"><h1>Sign in to use private Cover Letters.</h1><p>Your resume facts, job description, drafts, and exports stay private to your account.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
-  return <section className="resume-state" role="alert"><h1>Cover Letters are unavailable.</h1><p>{error.message}</p><Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></section>;
+  return <section className="resume-state" role="alert"><h1>Cover Letters are unavailable.</h1><p>{journeyErrorMessage(error, 'Cover Letters could not be loaded.')}</p><Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></section>;
 }
 
 export function CoverLetterProjectList() {

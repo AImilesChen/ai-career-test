@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { journeyErrorMessage } from '@/lib/journey-error-copy';
 
 type ApiError = { code: string; message: string };
 type Row = Record<string, unknown>;
@@ -25,7 +26,7 @@ async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const etag = response.headers.get('etag'); if (etag) body.etag = etag;
   return body;
 }
-function ErrorState({ error }: { error: ApiError }) { return <div className="resume-alert resume-alert-error" role="alert"><strong>{error.code}</strong><span>{error.message}</span></div>; }
+function ErrorState({ error }: { error: ApiError }) { return <div className="resume-alert resume-alert-error" role="alert"><strong>Feature unavailable</strong><span>{journeyErrorMessage(error, 'The request could not be completed.')}</span></div>; }
 function minor(value: string): number { const match = /^(-?\d+)(?:\.(\d{1,2}))?$/.exec(value.trim()); if (!match) throw new Error('Enter a valid amount with at most two decimals.'); return Number(match[1]) * 100 + Math.sign(Number(match[1]) || 1) * Number((match[2] || '').padEnd(2, '0')); }
 function formatMinor(value: number | null, currency: string) { if (value === null) return 'Not entered'; return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value / 100); }
 

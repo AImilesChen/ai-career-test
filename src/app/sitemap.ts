@@ -1,11 +1,14 @@
 import type { MetadataRoute } from 'next';
 import { seoPages, siteUrl } from '@/lib/content';
 import { mergePublicCatalogPaths } from '@/lib/sitemap-contract';
-import { listSitemapCatalogSlugs } from '@/lib/server/journey-catalog';
+import { isPublicCatalogEnabled, listSitemapCatalogSlugs } from '@/lib/server/journey-catalog';
 
 async function catalogPaths(): Promise<string[][]> {
-  const groups = await Promise.all(['career', 'interview'].map(async (kind) => {
-    try { return await listSitemapCatalogSlugs(kind as 'career' | 'interview'); }
+  const groups = await Promise.all((['career', 'interview'] as const).map(async (kind) => {
+    try {
+      if (!isPublicCatalogEnabled(kind)) return [];
+      return await listSitemapCatalogSlugs(kind);
+    }
     catch { return []; }
   }));
   return groups;
@@ -13,14 +16,14 @@ async function catalogPaths(): Promise<string[][]> {
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const basePaths = [
-    '', '/ats-resume-checker', '/report/sample', '/pricing', ...Object.keys(seoPages),
+    '', '/ats-resume-checker', '/resume-templates', '/report/sample', '/pricing', ...Object.keys(seoPages),
     '/privacy', '/terms', '/cookie-policy', '/refund-policy', '/disclaimer', '/ai-policy',
   ];
   const [careerPaths, interviewPaths] = await catalogPaths();
   const paths = mergePublicCatalogPaths(basePaths, careerPaths, interviewPaths);
   return paths.map((path) => ({
     url: `${siteUrl}${path}`,
-    lastModified: new Date('2026-07-29'),
+    lastModified: new Date('2026-07-31'),
     changeFrequency: path === '' ? 'weekly' : 'monthly',
     priority: path === '' ? 1 : path === '/ats-resume-checker' || path.startsWith('/report') || path === '/pricing' ? 0.8 : 0.7,
   }));

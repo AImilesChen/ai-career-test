@@ -21,20 +21,27 @@ const sampleAnswers = [
   'Test a practical solution quickly',
 ] as const;
 
+const toolkit = [
+  ['Resume Templates', 'Preview Modern, Classic, and Minimal layouts before building private application materials.', '/resume-templates', 'View resume templates'],
+  ['Resume Builder', 'Create a resume from scratch, save versions, and export with an eligible Resume Direction Pack.', '/workspace/resumes/new', 'Open Resume Builder'],
+  ['Cover Letter Builder', 'Draft role-specific cover letters from your own evidence in a private workspace.', '/workspace/cover-letters/new', 'Open Cover Letter Builder'],
+  ['Mock Interviews', 'Practice text-based interviews and keep evidence notes private to your account.', '/workspace/mock-interviews/new', 'Open Mock Interviews'],
+] as const;
+
 const plans = [
   {
     name: 'Free', price: '$0', note: 'No payment required',
-    detail: '40-question result, leading signals, starter matches, and one anonymous basic ATS scan.',
+    detail: '40-question result, starter matches, template previews, and one anonymous basic ATS scan.',
     href: '/test', cta: 'Start Free', featured: false,
   },
   {
     name: 'Full Career Report', price: '$9.99', note: 'Tax included · one-time purchase',
-    detail: 'Full fit rationale, expanded matches, watch-outs, roadmap, and five Career Coach questions per assessment.',
+    detail: 'Full fit rationale, expanded matches, watch-outs, roadmap, a 30-day Career Growth plan, five Career Coach questions, and assessment-based Job Feed access.',
     href: '/report/sample', cta: 'View Sample', featured: true,
   },
   {
     name: 'Resume Direction Pack', price: '$19.99', note: 'Tax included · one-time purchase',
-    detail: 'Everything in Full, plus 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports total.',
+    detail: 'Resume and Cover Letter Builders, three templates, private interview tools, Negotiation Planner, 90-day growth, and finite ATS actions.',
     href: '/pricing', cta: 'See Pack Details', featured: false,
   },
 ] as const;
@@ -87,6 +94,22 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
             </div>
             <Link className="text-link" href="/test">Continue to the full assessment <span aria-hidden="true">→</span></Link>
           </article>
+        </div>
+      </section>
+
+      <section className="section public-v5-framework" aria-labelledby="toolkit-title">
+        <div className="shell">
+          <div className="public-v5-section-heading">
+            <div><p className="eyebrow">Explore, build, and prepare</p><h2 id="toolkit-title">Career Toolkit</h2></div>
+            <p>Start with free template previews. Private builders and practice tools clearly show when a Resume Direction Pack is required.</p>
+          </div>
+          <div className="public-v5-plan-grid">
+            {toolkit.map(([title, description, href, cta]) => <article className="public-v5-plan" key={href}>
+              <div className="public-v5-plan-title"><h3>{title}</h3></div>
+              <p>{description}</p>
+              <Link className="btn btn-secondary" href={href}>{cta}</Link>
+            </article>)}
+          </div>
         </div>
       </section>
 

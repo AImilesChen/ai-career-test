@@ -5,10 +5,11 @@ import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 
 const productLinks = [
   ['Free career test', '/test'],
-  ['Resume checker', '/ats-resume-checker'],
+  ['Resume templates', '/resume-templates'],
+  ['ATS resume checker', '/ats-resume-checker'],
   ['Sample report', '/report/sample'],
   ['Pricing', '/pricing'],
-  ['Workspace', '/workspace'],
+  ['Career Toolkit', '/workspace?tab=tools#career-toolkit'],
 ] as const;
 
 const policyLinks = [

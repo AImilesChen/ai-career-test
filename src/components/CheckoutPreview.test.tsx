@@ -37,8 +37,25 @@ describe('CheckoutPreview return state', () => {
 
     expect(await screen.findAllByText('Upgrade to Resume Direction Pack — $10')).toHaveLength(2);
     expect(screen.getByText(/total across both purchases stays \$19\.99/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports/i)).toBeInTheDocument();
     expect(screen.getByText(/does not add another report or another Career Coach quota/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upgrade to Resume Direction Pack — $10' })).toBeInTheDocument();
+  });
+
+  it('sends a fulfilled Resume Direction Pack buyer to activate the included plan instead of claiming a report', async () => {
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
+      id: 'order-resume-1',
+      status: 'fulfilled',
+      entitlement: 'active',
+      plan: 'resume',
+      assessmentId: 'ast-test-123',
+    });
+
+    render(<CheckoutPreview initial="resume" assessmentId="ast-test-123" checkoutSessionId="cs-test-2" />);
+
+    expect(await screen.findByText(/Resume Direction Pack is active/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Activate your 90-day plan/i })).toHaveAttribute('href', '/growth');
+    expect(screen.queryByRole('link', { name: /Open your report/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your report is available/i)).not.toBeInTheDocument();
   });
 });

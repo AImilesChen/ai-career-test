@@ -1,0 +1,93 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const root = process.cwd();
+const source = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
+
+describe('product discoverability and offer contract', () => {
+  it('discloses every shipped private tool in the Resume Direction Pack', () => {
+    const pricing = source('src/components/PricingCards.tsx');
+    for (const label of ['Resume Builder', 'Cover Letter Builder', 'Interview Practice', 'Text Mock Interviews', 'Negotiation Planner', 'Resume Templates']) {
+      expect(pricing).toContain(label);
+    }
+    expect(pricing).not.toContain('Everything in Full');
+    expect(pricing).toContain('after activating the included 90-day Career Growth plan');
+  });
+
+  it('keeps the Full Career Report offer aligned to report-only access', () => {
+    const pricing = source('src/components/PricingCards.tsx');
+    for (const label of ['30-day Career Growth plan', '5 Career Coach questions', 'Job Feed']) {
+      expect(pricing).toContain(label);
+    }
+  });
+
+  it('makes the launch-ready public template center discoverable without linking closed catalogs', () => {
+    const header = source('src/components/Header.tsx');
+    const home = source('src/components/HomepageSections.tsx');
+    expect(header).toContain('/resume-templates');
+    expect(home).toContain('/resume-templates');
+    expect(header).not.toContain('/careers');
+    expect(header).not.toContain('/interview-prep');
+    expect(home).not.toContain("'/careers'");
+    expect(home).not.toContain("'/interview-prep'");
+    for (const route of ['/workspace/resumes/new', '/workspace/cover-letters/new', '/workspace/mock-interviews/new']) {
+      expect(home).toContain(route);
+    }
+  });
+
+  it('uses workspace chrome for every nested private tool route', () => {
+    const chrome = source('src/components/RouteChrome.tsx');
+    const workspace = source('src/components/resume/ResumeWorkspace.tsx');
+    const footer = source('src/components/Footer.tsx');
+    expect(chrome).toContain("pathname.startsWith('/workspace')");
+    expect(chrome).toContain('/workspace?tab=tools#career-toolkit');
+    expect(chrome).toContain("workspaceTab === 'tools'");
+    expect(chrome).toContain("workspaceTab === null");
+    expect(workspace).toContain("['tools', 'Career Toolkit']");
+    expect(workspace).toContain("requestedTab === 'tools'");
+    expect(workspace).toContain("tab === 'tools' && <section id=\"workspace-tools\"");
+    expect(workspace).toContain('id="career-toolkit"');
+    expect(footer).toContain("['Career Toolkit', '/workspace?tab=tools#career-toolkit']");
+  });
+
+  it('provides a signed-in career toolkit with all private tool entries', () => {
+    const workspace = source('src/components/resume/ResumeWorkspace.tsx');
+    for (const route of ['/workspace/resumes', '/workspace/cover-letters', '/workspace/interview-practice', '/workspace/mock-interviews', '/workspace/negotiations']) {
+      expect(workspace).toContain(route);
+    }
+    expect(workspace).toContain('/resume-templates');
+    expect(workspace).toContain('Career Toolkit');
+    expect(workspace).toContain('id={`workspace-tab-${key}`}');
+    for (const tab of ['reports', 'tools', 'resume', 'growth', 'coach', 'jobs']) {
+      expect(workspace).toContain(`id="workspace-${tab}"`);
+      expect(workspace).toContain(`aria-labelledby="workspace-tab-${tab}"`);
+    }
+    expect(workspace).toContain('5 ATS exports');
+    expect(workspace).not.toContain('3 re-scans · 5 exports');
+  });
+
+  it('connects assessment results to launch-ready templates and private tools', () => {
+    const result = source('src/components/ResultView.tsx');
+    for (const route of ['/resume-templates', '/workspace/resumes/new', '/workspace?tab=tools#career-toolkit']) {
+      expect(result).toContain(route);
+    }
+    expect(result).not.toContain('href="/careers"');
+    expect(result).not.toContain('href="/interview-prep"');
+  });
+
+  it('ships an independent three-template public center', () => {
+    const page = source('src/app/resume-templates/page.tsx');
+    for (const label of ['Modern', 'Classic', 'Minimal']) expect(page).toContain(label);
+    for (const template of ['modern', 'classic', 'minimal']) {
+      expect(page).toContain(`/workspace/resumes/new?template=${template}`);
+    }
+    expect(page).toContain('template-preview');
+    expect(page).toContain('role="img"');
+    expect(page).not.toContain('/workspace/cover-letters/new');
+    expect(page).not.toContain('Export limits shown on the Pricing page still apply');
+    const builder = source('src/components/journey/PrivateResumeBuilder.tsx');
+    expect(builder).toContain('template: normalizeTemplate(selectedTemplate)');
+    expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}`}');
+  });
+});

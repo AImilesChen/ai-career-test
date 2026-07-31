@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { markResumeEvidenceDirty, serializeResumeDraft } from '@/components/journey/PrivateResumeBuilder';
+import { markResumeEvidenceDirty, normalizeTemplate, serializeResumeDraft } from '@/components/journey/PrivateResumeBuilder';
 
 describe('Resume Builder writable draft DTO', () => {
+  it('normalizes every untrusted template value at the export boundary', () => {
+    expect(normalizeTemplate('classic')).toBe('classic');
+    expect(normalizeTemplate('minimal')).toBe('minimal');
+    expect(normalizeTemplate('modern')).toBe('modern');
+    expect(normalizeTemplate('custom')).toBe('modern');
+    expect(normalizeTemplate(null)).toBe('modern');
+  });
+
   it('strips every read-only field from a loaded evidence DTO', () => {
     type InputEvidence = Parameters<typeof serializeResumeDraft>[0][number];
     const payload = serializeResumeDraft([{

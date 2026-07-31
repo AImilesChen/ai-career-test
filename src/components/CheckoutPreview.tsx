@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trackCareerEvent } from '@/lib/analytics';
 import { api, ApiError, type Order } from '@/lib/api';
@@ -59,7 +60,7 @@ export function CheckoutPreview({
   async function continueToPayment() {
     if (!assessmentId) {
       setState('failed');
-      setMessage('Complete the career test before purchasing a report.');
+      setMessage('Complete the career test before purchasing a paid option.');
       return;
     }
     setState('loading');
@@ -93,22 +94,27 @@ export function CheckoutPreview({
     }
   }
 
+  const resumeOrder = order?.plan === 'resume' || order?.plan === 'report_to_resume_addon';
   const orderCopy = order
     ? order.status === 'fulfilled'
-      ? 'Payment and entitlement are confirmed. Your report is available from your result page.'
+      ? resumeOrder
+        ? 'Payment and entitlement are confirmed. Your Resume Direction Pack is active. Activate the included 90-day Career Growth plan before using its private application and interview tools.'
+        : 'Payment and entitlement are confirmed. Your report is available from your result page.'
       : order.status === 'refunded'
         ? 'This order was refunded and its entitlement is revoked.'
         : order.status === 'failed'
           ? 'Payment failed. No active entitlement was granted.'
           : order.status === 'paid'
-            ? 'Payment is confirmed. Report fulfillment is still processing.'
+            ? resumeOrder
+              ? 'Payment is confirmed. Resume Direction Pack fulfillment is still processing.'
+              : 'Payment is confirmed. Report fulfillment is still processing.'
             : 'The webhook-backed order is still processing. Refresh before expecting access.'
     : '';
 
   return (
     <div className="checkout-grid">
       <section>
-        <h1>Review your report option</h1>
+        <h1>Review your purchase option</h1>
         {order && (
           <div className="notice" role="status">
             <strong>Verified order status: {order.status}</strong>
@@ -116,13 +122,16 @@ export function CheckoutPreview({
             <p>Entitlement: {order.entitlement}</p>
           </div>
         )}
-        {order?.assessmentId && order.status === 'fulfilled' && (
+        {order?.assessmentId && order.status === 'fulfilled' && !resumeOrder && (
           <p><a className="btn btn-primary" href={`/results/${encodeURIComponent(order.assessmentId)}`}>Open your report</a></p>
+        )}
+        {order?.assessmentId && order.status === 'fulfilled' && resumeOrder && (
+          <p><Link className="btn btn-primary" href="/growth">Activate your 90-day plan</Link></p>
         )}
         {addonEligible && (
           <div className="notice">
             <strong>Upgrade to Resume Direction Pack — $10</strong>
-            <p>Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports to this assessment within 30 days. Your total across both purchases stays $19.99. This does not add another report or another Career Coach quota.</p>
+            <p>Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports to this assessment within 30 days. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
             <button className="btn btn-secondary" disabled={state === 'loading'} onClick={addResumeDirection}>Upgrade to Resume Direction Pack — $10</button>
           </div>
         )}
@@ -142,7 +151,7 @@ export function CheckoutPreview({
           <button className="btn btn-primary" disabled={state === 'loading'} onClick={continueToPayment}>{state === 'loading' ? 'Opening secure checkout…' : state === 'failed' ? 'Try secure checkout again' : 'Continue to secure checkout'}</button>
         )}
       </section>
-      <aside className="panel order-summary"><p className="eyebrow">Order summary</p><h2>{plans[plan].name}</h2><div className="summary-line"><span>Digital report</span><strong>{plans[plan].price}</strong></div><div className="summary-line"><span>Tax</span><span>Included</span></div><div className="summary-line total"><span>Total</span><strong>{plans[plan].price}</strong></div><p className="muted">One-time purchase. No automatic renewal.</p></aside>
+      <aside className="panel order-summary"><p className="eyebrow">Order summary</p><h2>{plans[plan].name}</h2><div className="summary-line"><span>{plan === 'resume' ? 'Private toolkit' : 'Digital report'}</span><strong>{plans[plan].price}</strong></div><div className="summary-line"><span>Tax</span><span>Included</span></div><div className="summary-line total"><span>Total</span><strong>{plans[plan].price}</strong></div><p className="muted">One-time purchase. No automatic renewal.</p></aside>
     </div>
   );
 }

@@ -6,9 +6,8 @@ import { usePathname } from 'next/navigation';
 import { AuthControls } from './AuthControls';
 
 const navigation = [
-  { label: 'How it works', href: '/#how-it-works', match: '/' },
-  { label: 'Resume checker', href: '/ats-resume-checker', match: '/ats-resume-checker' },
-  { label: 'Sample report', href: '/report/sample', match: '/report/sample' },
+  { label: 'Career test', href: '/#how-it-works', match: '/' },
+  { label: 'Resume tools', href: '/resume-templates', match: '/resume-templates' },
   { label: 'Pricing', href: '/pricing', match: '/pricing' },
 ] as const;
 

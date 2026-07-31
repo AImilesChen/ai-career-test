@@ -1,0 +1,59 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+export const metadata: Metadata = {
+  title: 'Resume Templates',
+  description: 'Compare Modern, Classic, and Minimal resume layouts before creating private application materials.',
+  alternates: { canonical: '/resume-templates' },
+};
+
+const templates = [
+  {
+    id: 'modern',
+    href: '/workspace/resumes/new?template=modern',
+    name: 'Modern',
+    fit: 'Clear hierarchy with a restrained accent for product, technology, and cross-functional roles.',
+    structure: ['Strong role headline', 'Compact skills summary', 'Evidence-led experience bullets'],
+  },
+  {
+    id: 'classic',
+    href: '/workspace/resumes/new?template=classic',
+    name: 'Classic',
+    fit: 'A familiar single-column structure for operations, finance, administration, and traditional employers.',
+    structure: ['Conventional section order', 'Readable monochrome styling', 'Direct chronology'],
+  },
+  {
+    id: 'minimal',
+    href: '/workspace/resumes/new?template=minimal',
+    name: 'Minimal',
+    fit: 'A low-decoration layout that keeps the focus on concise evidence and transferable skills.',
+    structure: ['Generous spacing', 'Simple section labels', 'Content-first presentation'],
+  },
+] as const;
+
+export default function ResumeTemplatesPage() {
+  return <main id="main" className="journey-public">
+    <section className="journey-public-hero"><div className="shell">
+      <p className="eyebrow">Career Toolkit</p>
+      <h1 className="journey-title">Resume Templates</h1>
+      <p>Compare the three PDF layouts supported by the private Resume Builder. Templates change presentation, not your evidence, claims, or qualifications.</p>
+      <div className="test-actions"><Link className="btn btn-primary" href="/workspace/resumes/new">Start Resume Builder</Link></div>
+    </div></section>
+    <section className="section"><div className="shell">
+      <div className="journey-card-grid">
+        {templates.map((template) => <article className="journey-card" key={template.name}>
+          <p className="eyebrow">PDF export layout</p><h2>{template.name}</h2><p>{template.fit}</p>
+          <div className={`template-preview template-preview-${template.id}`} role="img" aria-label={`${template.name} resume layout preview`}>
+            <span className="template-preview-name">YOUR NAME</span>
+            <span className="template-preview-rule" />
+            <span /><span /><span className="template-preview-short" />
+            <strong>EXPERIENCE</strong><span /><span /><span className="template-preview-short" />
+          </div>
+          <h3>Structure</h3><ul>{template.structure.map((item) => <li key={item}>{item}</li>)}</ul>
+          <Link className="btn btn-secondary" href={template.href}>Use {template.name}</Link>
+        </article>)}
+      </div>
+      <div className="journey-source-note"><strong>Access note:</strong> Previewing templates is free. Creating, saving, and exporting private resumes requires Google sign-in, an active Resume Direction Pack, and activation of its included 90-day Career Growth plan. Builder exports are private and retained for a limited period.</div>
+    </div></section>
+  </main>;
+}

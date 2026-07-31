@@ -21,10 +21,14 @@ describe('PricingCards', () => {
     expect(screen.getAllByText('Tax included · one-time purchase')).toHaveLength(2);
     expect(screen.getByText('Upgrade later for $10')).toBeInTheDocument();
     expect(screen.getByText(/your total stays \$19\.99/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports/i)).toBeInTheDocument();
     expect(screen.getByText(/no extra report or Career Coach quota/i)).toBeInTheDocument();
-    expect(screen.getByText('30-day private Career Growth plan')).toBeInTheDocument();
-    expect(screen.getByText('30-day or 90-day private Career Growth plan')).toBeInTheDocument();
+    expect(screen.getByText('30-day Career Growth plan')).toBeInTheDocument();
+    expect(screen.getByText('90-day Career Growth plan')).toBeInTheDocument();
+    expect(screen.getByText('Resume Builder from scratch')).toBeInTheDocument();
+    expect(screen.getByText('Cover Letter Builder')).toBeInTheDocument();
+    expect(screen.getByText('Text Mock Interviews')).toBeInTheDocument();
+    expect(screen.getByText('Negotiation Planner')).toBeInTheDocument();
   });
 
   it('exposes the free route only through its independent card CTA', () => {

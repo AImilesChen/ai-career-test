@@ -3,20 +3,20 @@ import Link from 'next/link';
 const plans = [
   {
     id: 'free', name: 'Free', price: '$0', promise: 'No payment required',
-    desc: 'Complete the assessment and keep the essential starting point.',
-    features: ['40-question result', 'Top 5 matches', 'Simplified action path', '1 anonymous basic ATS scan'],
+    desc: 'Start exploring your own career signals before deciding whether to buy.',
+    features: ['40-question result', 'Top 5 starter matches', 'Resume Templates preview', '1 anonymous basic ATS scan'],
     cta: 'Start free career test', featured: false,
   },
   {
     id: 'report', name: 'Full Career Report', price: '$9.99', promise: 'Tax included · one-time purchase',
-    desc: 'Add the complete fit explanation and exploration roadmap.',
-    features: ['Everything in Free', 'Full HTML/PDF report', '30-day private Career Growth plan', '5 Career Coach questions per assessment', 'Job Feed access'],
+    desc: 'Unlock the complete fit explanation and assessment-based exploration support for one result.',
+    features: ['Everything in Free', 'Full HTML/PDF career report', '30-day Career Growth plan', '5 Career Coach questions', 'Job Feed for matched career directions'],
     cta: 'Get the full report', featured: true,
   },
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
-    desc: 'Add evidence-led resume diagnostics and traceable role tailoring.',
-    features: ['Everything in Full Career Report', '30-day or 90-day private Career Growth plan', '1 role / JD slot', '3 tailoring uses total', '3 re-scans total', '5 exports total'],
+    desc: 'Build application materials and prepare for interviews with private tools for one role direction after activating the included 90-day Career Growth plan.',
+    features: ['Resume Builder from scratch', 'Resume Templates: Modern, Classic, and Minimal', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
     cta: 'Get the Resume Direction Pack', featured: false,
   },
 ] as const;
@@ -44,7 +44,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
       </section>
       <div className="public-v5-addon-note">
         <strong>Upgrade later for $10</strong>
-        <span>Already bought the $9.99 Full Career Report? Within 30 days, upgrade the same assessment to the Resume Direction Pack for $10—your total stays $19.99. Adds 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 exports; no extra report or Career Coach quota.</span>
+        <span>Already bought the $9.99 Full Career Report? Within 30 days, add the Resume Direction Pack for $10 for the same user and assessment—your total stays $19.99. Activate the included 90-day Career Growth plan to use Resume Builder, three templates, Cover Letter Builder, private interview tools, and Negotiation Planner. The add-on also includes an ATS allowance of 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports. It adds no extra report or Career Coach quota.</span>
       </div>
       <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Payments are not currently live.</p>
     </div>

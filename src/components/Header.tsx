@@ -5,21 +5,69 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { AuthControls } from './AuthControls';
 
-const navigation = [
-  { label: 'Career test', href: '/#how-it-works', match: '/' },
-  { label: 'Explore careers', href: '/careers', match: '/careers' },
-  { label: 'Interview prep', href: '/interview-prep', match: '/interview-prep' },
-  { label: 'Resume tools', href: '/resume-templates', match: '/resume-templates' },
-  { label: 'Pricing', href: '/pricing', match: '/pricing' },
-] as const;
+type NavigationItem = {
+  label: string;
+  href: string;
+  match: string;
+  description?: string;
+  free?: boolean;
+};
+
+const primaryNavigation: NavigationItem[] = [
+  { label: 'Free Career Test', href: '/#how-it-works', match: '/' },
+  { label: 'Explore Careers', href: '/careers', match: '/careers', free: true },
+  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', free: true },
+];
+
+const careerTools: NavigationItem[] = [
+  { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Preview three supported resume layouts for free.', free: true },
+  { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', free: true },
+  { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.' },
+  { label: 'Cover Letter Builder', href: '/workspace/cover-letters/new', match: '/workspace/cover-letters', description: 'Draft a private cover letter for a specific role.' },
+  { label: 'Mock Interviews', href: '/workspace/mock-interviews/new', match: '/workspace/mock-interviews', description: 'Practice interview answers in a private session.' },
+  { label: 'Career Growth', href: '/growth', match: '/growth', description: 'Turn your career direction into a 30/90-day action plan.' },
+];
+
+const freeResources: NavigationItem[] = [
+  { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Browse reviewed career paths and entry routes.', free: true },
+  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Read reviewed interview questions and guidance.', free: true },
+  ...careerTools.slice(0, 2),
+];
+
+const privateTools = careerTools.slice(2);
 
 export function Header() {
   const [open, setOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const toolsButton = useRef<HTMLButtonElement>(null);
+  const toolsMenu = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const pathname = usePathname();
 
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    setOpen(false);
+    setToolsOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const closeTools = (event: PointerEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent && event.key === 'Escape') {
+        setToolsOpen(false);
+        window.requestAnimationFrame(() => toolsButton.current?.focus());
+        return;
+      }
+      if (event instanceof PointerEvent && !toolsMenu.current?.contains(event.target as Node)) setToolsOpen(false);
+    };
+    window.addEventListener('pointerdown', closeTools);
+    window.addEventListener('keydown', closeTools);
+    return () => {
+      window.removeEventListener('pointerdown', closeTools);
+      window.removeEventListener('keydown', closeTools);
+    };
+  }, [toolsOpen]);
+
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
@@ -51,8 +99,9 @@ export function Header() {
       footer?.removeAttribute('inert');
     };
   }, [open]);
+
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 1221px)');
+    const desktop = window.matchMedia('(min-width: 1280px)');
     const closeAtDesktop = (event: MediaQueryListEvent) => {
       if (event.matches) setOpen(false);
     };
@@ -61,17 +110,35 @@ export function Header() {
   }, []);
 
   const active = (match: string) => match === '/' ? pathname === '/' : pathname.startsWith(match);
-  const navLinks = (mobile = false) => navigation.map((item) => (
+  const toolsActive = careerTools.some((item) => active(item.match));
+
+  const desktopLink = (item: NavigationItem) => (
     <Link
       key={item.href}
-      className={mobile ? 'mobile-nav-link' : 'nav-link'}
+      className="nav-link"
       href={item.href}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
-      onClick={mobile ? () => setOpen(false) : undefined}
     >
-      {item.label}
+      <span>{item.label}</span>
+      {item.free && <span className="nav-free-badge">Free</span>}
     </Link>
-  ));
+  );
+
+  const mobileLink = (item: NavigationItem) => (
+    <Link
+      key={item.href}
+      className="mobile-nav-link"
+      href={item.href}
+      aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
+      onClick={() => setOpen(false)}
+    >
+      <span className="mobile-nav-copy">
+        <strong>{item.label}</strong>
+        {item.description && <small>{item.description}</small>}
+      </span>
+      {item.free && <span className="nav-free-badge">Free</span>}
+    </Link>
+  );
 
   return (
     <header className="site-header">
@@ -80,7 +147,43 @@ export function Header() {
           <span className="brand-mark" aria-hidden="true">AI</span>
           <span>Career Test</span>
         </Link>
-        <nav className="desktop main-nav" aria-label="Main navigation">{navLinks()}</nav>
+        <nav className="desktop main-nav" aria-label="Main navigation">
+          {primaryNavigation.map(desktopLink)}
+          <div className="career-tools-menu" ref={toolsMenu}>
+            <button
+              ref={toolsButton}
+              type="button"
+              className="nav-link nav-menu-trigger"
+              aria-expanded={toolsOpen}
+              aria-controls="career-tools-popover"
+              aria-current={toolsActive ? 'page' : undefined}
+              onClick={() => setToolsOpen((current) => !current)}
+            >
+              <span>Career Tools</span>
+              <span className="nav-chevron" aria-hidden="true">⌄</span>
+            </button>
+            {toolsOpen && (
+              <nav id="career-tools-popover" className="career-tools-popover" aria-label="Career tools">
+                <div className="career-tools-heading">
+                  <strong>Career Tools</strong>
+                  <span>See what is available before you sign in.</span>
+                </div>
+                <div className="career-tools-grid">
+                  {careerTools.map((item) => (
+                    <Link key={item.href} className="career-tool-link" href={item.href} onClick={() => setToolsOpen(false)}>
+                      <span className="career-tool-title">
+                        <strong>{item.label}</strong>
+                        {item.free && <span className="nav-free-badge">Free</span>}
+                      </span>
+                      <small>{item.description}</small>
+                    </Link>
+                  ))}
+                </div>
+              </nav>
+            )}
+          </div>
+          {desktopLink({ label: 'Pricing', href: '/pricing', match: '/pricing' })}
+        </nav>
         <div className="desktop header-actions">
           <AuthControls />
         </div>
@@ -99,13 +202,28 @@ export function Header() {
       </div>
       {open && (
         <>
-        <button className="mobile-nav-overlay" type="button" aria-label="Close navigation menu" onClick={() => { setOpen(false); menuButton.current?.focus(); }} />
-        <nav ref={drawer} id="mobile-nav" aria-label="Mobile navigation" aria-modal="true" role="dialog" className="mobile-nav">
-          <div className="shell mobile-nav-inner">
-            {navLinks(true)}
-            <div className="mobile-auth"><AuthControls /></div>
-          </div>
-        </nav>
+          <button className="mobile-nav-overlay" type="button" aria-label="Close navigation menu" onClick={() => { setOpen(false); menuButton.current?.focus(); }} />
+          <nav ref={drawer} id="mobile-nav" aria-label="Mobile navigation" aria-modal="true" role="dialog" className="mobile-nav">
+            <div className="shell mobile-nav-inner">
+              <section className="mobile-nav-section" aria-labelledby="mobile-start-heading">
+                <h2 id="mobile-start-heading">START HERE</h2>
+                {mobileLink({ label: 'Free Career Test', href: '/#how-it-works', match: '/', description: 'Discover career directions that fit your strengths.', free: true })}
+              </section>
+              <section className="mobile-nav-section" aria-labelledby="mobile-free-heading">
+                <h2 id="mobile-free-heading">FREE RESOURCES</h2>
+                {freeResources.map(mobileLink)}
+              </section>
+              <section className="mobile-nav-section" aria-labelledby="mobile-tools-heading">
+                <h2 id="mobile-tools-heading">CAREER TOOLS</h2>
+                {privateTools.map(mobileLink)}
+              </section>
+              <section className="mobile-nav-section" aria-labelledby="mobile-plans-heading">
+                <h2 id="mobile-plans-heading">PLANS</h2>
+                {mobileLink({ label: 'Pricing', href: '/pricing', match: '/pricing', description: 'Compare the Free, Full Report, and Resume Direction options.' })}
+              </section>
+              <div className="mobile-auth"><AuthControls /></div>
+            </div>
+          </nav>
         </>
       )}
     </header>

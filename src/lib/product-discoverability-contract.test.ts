@@ -40,6 +40,15 @@ describe('product discoverability and offer contract', () => {
     }
   });
 
+  it('keeps the desktop and mobile navigation breakpoint aligned to prevent header overflow', () => {
+    const header = source('src/components/Header.tsx');
+    const css = source('src/app/globals.css');
+    expect(header).toContain("matchMedia('(min-width: 1280px)')");
+    expect(css).toContain('@media(max-width:1279px)');
+    expect(css).toContain('.career-tools-popover');
+    expect(css).toContain('width:min(680px,calc(100vw - 32px))');
+  });
+
   it('uses workspace chrome for every nested private tool route', () => {
     const chrome = source('src/components/RouteChrome.tsx');
     const workspace = source('src/components/resume/ResumeWorkspace.tsx');

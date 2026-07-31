@@ -11,8 +11,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     const value = await getPublicCatalogEntry('career', slug);
     if (value.availability.status !== 200) throw new Error('unavailable');
     const name = String(value.entry.title);
-    return { title: `${name}: Tasks, Skills, and Entry Paths | AI Career Test`, description: `Explore common tasks, work context, entry paths, transferable skills, and review information for ${name}.`, alternates: { canonical: `/careers/${slug}` } };
-  } catch { return { title: 'Unavailable | AI Career Test', robots: { index: false, follow: false } }; }
+    return { title: `${name}: Tasks, Skills, and Entry Paths`, description: `Explore common tasks, work context, entry paths, transferable skills, and review information for ${name}.`, alternates: { canonical: `/careers/${slug}` } };
+  } catch { return { title: 'Unavailable', robots: { index: false, follow: false } }; }
 }
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

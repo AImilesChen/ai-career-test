@@ -1,0 +1,54 @@
+{
+  "slug": "closing-learning-check",
+  "title": "Can you close with a useful takeaway?",
+  "interviewType": "self-check",
+  "careerTags": [
+    "all-careers",
+    "communication"
+  ],
+  "competencyTags": [
+    "communication",
+    "closing"
+  ],
+  "intent": "This self-check guide helps you prepare for ending with the result, lesson, or relevance instead of trailing into extra detail. The interviewer may be exploring communication, but the exact purpose depends on the role and follow-up questions. Use a real example or a clearly labeled hypothetical response; do not invent employers, responsibilities, results, or technical details.",
+  "structure": "Read your answer as an evaluator would. Mark the sentence that establishes context, the actions that are uniquely yours, the evidence for the result, and the learning or decision. Revise anything vague, exaggerated, or unrelated so the final response demonstrates closing in a concise and supportable way.",
+  "evidencePrompts": [
+    "What real event, project, decision, or practice example best demonstrates ending with the result, lesson, or relevance instead of trailing into extra detail?",
+    "What was your responsibility, what constraints mattered, and what would have happened if the issue was not handled well?",
+    "Which actions or decisions were specifically yours, and why did you choose them instead of a reasonable alternative?",
+    "What observable evidence supports the outcome, and what uncertainty or limitation should you state honestly?",
+    "What did you learn about closing, and how did that learning affect a later decision or behavior?"
+  ],
+  "pitfalls": [
+    "Giving a general philosophy without a concrete sequence of actions or a clearly labeled hypothetical plan.",
+    "Using “we” throughout so the listener cannot tell what you personally decided, produced, or communicated.",
+    "Adding an exact percentage, timeline, title, or technical detail that you cannot explain and support.",
+    "Describing the situation at length while giving little evidence of communication, judgment, or reflection.",
+    "Presenting one method as universally correct instead of acknowledging role context, policy, safety, or changing facts."
+  ],
+  "status": "published",
+  "reviewedAt": "2026-07-31",
+  "publishedAt": "2026-07-31T12:00:00Z",
+  "offlineAt": null,
+  "replacementSlug": null,
+  "version": 1,
+  "sources": [
+    {
+      "url": "https://www.opm.gov/policy-data-oversight/assessment-and-selection/structured-interviews/",
+      "title": "U.S. Office of Personnel Management: Structured Interviews",
+      "license": "Original editorial summary based on public-domain U.S. government guidance.",
+      "date": "2026-07-31",
+      "region": "US"
+    }
+  ],
+  "reviews": [
+    {
+      "reviewerId": "aict-editorial-review",
+      "decision": "approved",
+      "reviewedAt": "2026-07-31",
+      "version": 1,
+      "reviewType": "Project Editorial Review",
+      "reviewBasis": "Source alignment, clarity, non-deterministic wording, and user-action usefulness."
+    }
+  ]
+}

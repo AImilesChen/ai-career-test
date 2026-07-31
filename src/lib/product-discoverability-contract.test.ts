@@ -22,15 +22,19 @@ describe('product discoverability and offer contract', () => {
     }
   });
 
-  it('makes the launch-ready public template center discoverable without linking closed catalogs', () => {
+  it('makes the launch-ready public resources discoverable from header, home, footer, and results', () => {
     const header = source('src/components/Header.tsx');
     const home = source('src/components/HomepageSections.tsx');
+    const footer = source('src/components/Footer.tsx');
+    const result = source('src/components/ResultView.tsx');
     expect(header).toContain('/resume-templates');
     expect(home).toContain('/resume-templates');
-    expect(header).not.toContain('/careers');
-    expect(header).not.toContain('/interview-prep');
-    expect(home).not.toContain("'/careers'");
-    expect(home).not.toContain("'/interview-prep'");
+    for (const route of ['/careers', '/interview-prep']) {
+      expect(header).toContain(route);
+      expect(home).toContain(route);
+      expect(footer).toContain(route);
+      expect(result).toContain(route);
+    }
     for (const route of ['/workspace/resumes/new', '/workspace/cover-letters/new', '/workspace/mock-interviews/new']) {
       expect(home).toContain(route);
     }
@@ -72,8 +76,8 @@ describe('product discoverability and offer contract', () => {
     for (const route of ['/resume-templates', '/workspace/resumes/new', '/workspace?tab=tools#career-toolkit']) {
       expect(result).toContain(route);
     }
-    expect(result).not.toContain('href="/careers"');
-    expect(result).not.toContain('href="/interview-prep"');
+    expect(result).toContain('href="/careers"');
+    expect(result).toContain('href="/interview-prep"');
   });
 
   it('ships an independent three-template public center', () => {
@@ -89,5 +93,11 @@ describe('product discoverability and offer contract', () => {
     const builder = source('src/components/journey/PrivateResumeBuilder.tsx');
     expect(builder).toContain('template: normalizeTemplate(selectedTemplate)');
     expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}`}');
+  });
+
+  it('keeps the catalog sitemap runtime-aware', () => {
+    const sitemap = source('src/app/sitemap.ts');
+    expect(sitemap).toContain("export const dynamic = 'force-dynamic'");
+    expect(sitemap).toContain('listSitemapCatalogSlugs');
   });
 });

@@ -49,6 +49,19 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(html).not.toContain('reflection=');
   });
 
+  it('connects free guides to the correct next task without mixing public reading and private tools', () => {
+    const careerHtml = renderToStaticMarkup(<PublicCatalogDetail kind="career" entry={{
+      slug: 'data-analyst', title: 'Data Analyst', summary: 'Use evidence to explain patterns.',
+      content_json: JSON.stringify({ common_tasks: ['Review data quality.'] }), version: 1,
+    }} sources={sources} />);
+    const interviewHtml = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={entry} sources={sources} />);
+    expect(careerHtml).toContain('href="/test"');
+    expect(careerHtml).toContain('Take the free career test');
+    expect(careerHtml).toContain('href="/growth"');
+    expect(interviewHtml).toContain('href="/workspace/mock-interviews/new"');
+    expect(interviewHtml).toContain('Start a text mock interview');
+  });
+
   it('renders an accessible loading state for public catalog navigation', () => {
     const html = renderToStaticMarkup(<PublicCatalogLoading />);
     expect(html).toContain('role="status"');

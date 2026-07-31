@@ -5,6 +5,8 @@ import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 
 const productLinks = [
   ['Free career test', '/test'],
+  ['Explore careers', '/careers'],
+  ['Interview prep', '/interview-prep'],
   ['Resume templates', '/resume-templates'],
   ['ATS resume checker', '/ats-resume-checker'],
   ['Sample report', '/report/sample'],

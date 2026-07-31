@@ -22,6 +22,8 @@ const sampleAnswers = [
 ] as const;
 
 const toolkit = [
+  ['Explore Careers', 'Read reviewed guides to compare daily work, transferable skills, preparation routes, and practical considerations.', '/careers', 'Explore career paths'],
+  ['Interview Prep', 'Prepare with reviewed question guides, response structures, evidence prompts, and common pitfalls.', '/interview-prep', 'Browse interview guides'],
   ['Resume Templates', 'Preview Modern, Classic, and Minimal layouts before building private application materials.', '/resume-templates', 'View resume templates'],
   ['Resume Builder', 'Create a resume from scratch, save versions, and export with an eligible Resume Direction Pack.', '/workspace/resumes/new', 'Open Resume Builder'],
   ['Cover Letter Builder', 'Draft role-specific cover letters from your own evidence in a private workspace.', '/workspace/cover-letters/new', 'Open Cover Letter Builder'],

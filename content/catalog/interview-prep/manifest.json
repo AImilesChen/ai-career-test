@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": "2026-07-31.1",
+  "region": "US",
+  "careerEntries": 24,
+  "careerFamilies": [
+    "Business",
+    "Creative",
+    "Education",
+    "Healthcare",
+    "Operations",
+    "Technology"
+  ],
+  "interviewEntries": 60,
+  "interviewTypes": [
+    "behavioral",
+    "role-specific",
+    "self-check",
+    "situational"
+  ],
+  "reviewType": "Project Editorial Review",
+  "reviewerId": "aict-editorial-review",
+  "reviewedAt": "2026-07-31",
+  "publishedAt": "2026-07-31T12:00:00Z",
+  "sourcePolicy": "O*NET occupational references and public-domain OPM structured-interview guidance; all prose is original project editorial synthesis."
+}

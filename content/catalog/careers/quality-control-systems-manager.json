@@ -1,0 +1,70 @@
+{
+  "slug": "quality-control-systems-manager",
+  "title": "Quality Control Systems Manager",
+  "family": "Operations",
+  "summary": "Quality Control Systems Managers contribute to consistent product and process quality by producing quality plans, audit findings, corrective actions, and performance controls. This guide explains common work patterns, preparation routes, transferable skills, and practical considerations for people exploring this path in the United States.",
+  "content": {
+    "common_tasks": [
+      "Clarify the purpose of the work, the people affected, and the standards that define a useful result in consistent product and process quality. Translate broad requests into concrete tasks, questions, or decisions before beginning detailed work.",
+      "Create and improve quality plans, audit findings, corrective actions, and performance controls. Review the work against evidence, agreed requirements, quality expectations, and relevant professional or organizational procedures rather than relying only on personal preference.",
+      "Coordinate with production teams, engineers, suppliers, customers, auditors, and regulators. Explain progress, decisions, risks, and unresolved questions in language each audience can use, and document material changes so later work has a reliable record.",
+      "Monitor outcomes after delivery. Investigate errors or weak results, identify contributing causes, and adjust the process, documentation, or solution when new evidence shows that a change is needed."
+    ],
+    "work_context": [
+      "The work commonly combines independent concentration with scheduled collaboration involving production teams, engineers, suppliers, customers, auditors, and regulators. The balance varies by employer, seniority, and the stage of a project or service.",
+      "Common working methods include quality systems, statistical process control, root-cause analysis, audit methods, and documentation. Specific products change, so the durable skill is choosing and using methods that fit the decision, quality standard, and audience.",
+      "Priorities may shift as new information arrives. Strong performance usually depends on making tradeoffs visible, asking for missing context early, and protecting high-consequence requirements.",
+      "Work may be performed on site, remotely, or in a hybrid setting. Job postings should be checked for schedule, travel, physical, licensing, location, and on-call expectations because these are not uniform across the occupation."
+    ],
+    "entry_paths": [
+      "Common preparation can include manufacturing or engineering experience, quality roles, technical study, certifications, or progressive supervision. Employers vary in how they weigh formal education, credentials, work history, and demonstrated work.",
+      "A useful early portfolio or experience record shows how you defined a problem, what you personally did, which constraints mattered, and what evidence you used to judge the result.",
+      "Adjacent roles can provide relevant exposure to the users, systems, regulations, or workflows involved in consistent product and process quality. Compare actual job descriptions rather than assuming that similar titles have identical duties.",
+      "Before committing to a long program, consider a small project, informational conversation, job shadow where appropriate, or review of several current postings to test whether the daily work fits your interests and circumstances."
+    ],
+    "transferable_skills": [
+      "Problem framing: separate the stated request from the underlying need, identify constraints, and define what evidence would support a responsible decision about consistent product and process quality.",
+      "Communication: adapt the level of detail for production teams, engineers, suppliers, customers, auditors, and regulators, confirm shared understanding, and record decisions that affect timing, quality, safety, cost, or scope.",
+      "Evidence use: check source quality, notice missing information, distinguish observation from inference, and state uncertainty rather than presenting estimates as guaranteed facts.",
+      "Self-management: plan focused work, surface blockers early, seek feedback, and keep learning as tools, standards, and the needs surrounding consistent product and process quality change."
+    ],
+    "education": [
+      "Education and credential expectations differ by employer and jurisdiction. Review current postings and any applicable state or professional rules before choosing a program. O*NET is a useful occupational reference, not a promise that one credential guarantees entry.",
+      "When comparing programs, look for supervised practice, feedback on real work, accessibility, total cost, completion time, and evidence that the learning connects to the tasks employers actually request.",
+      "Experience can be documented through work, internships, volunteering, coursework, or independent projects when the record is honest about scope and personal contribution. Never describe practice work as paid professional experience.",
+      "Continuing development matters because methods and expectations change. Choose learning based on a specific skill gap and a real task rather than collecting credentials without a use plan."
+    ],
+    "considerations": [
+      "Consider whether you are comfortable with stopping production when necessary, regulatory exposure, recurring defects, evidence preservation, competing cost and schedule pressure, and accountability for corrective action. These conditions differ across workplaces, so use interviews to ask for concrete examples of workload, support, decision authority, and success measures.",
+      "Titles can hide substantial differences in duties. Compare responsibilities, tools, reporting relationships, required credentials, compensation basis, schedule, and location before deciding that two openings represent the same path.",
+      "No career guide can determine personal fit. Test assumptions through current labor-market research, conversations with people doing the work, and low-risk experience while considering finances, health, caregiving, access, and local opportunity.",
+      "Use this page as a starting point for exploration. It does not provide employment, educational, legal, medical, or financial advice, and it does not predict hiring, earnings, advancement, or satisfaction."
+    ]
+  },
+  "region": "US",
+  "status": "published",
+  "reviewedAt": "2026-07-31",
+  "publishedAt": "2026-07-31T12:00:00Z",
+  "offlineAt": null,
+  "replacementSlug": null,
+  "version": 1,
+  "sources": [
+    {
+      "url": "https://www.onetonline.org/link/summary/11-3051.01",
+      "title": "O*NET OnLine occupational summary: Quality Control Systems Manager",
+      "license": "Original editorial summary; O*NET source referenced under its attribution terms.",
+      "date": "2026-07-31",
+      "region": "US"
+    }
+  ],
+  "reviews": [
+    {
+      "reviewerId": "aict-editorial-review",
+      "decision": "approved",
+      "reviewedAt": "2026-07-31",
+      "version": 1,
+      "reviewType": "Project Editorial Review",
+      "reviewBasis": "Source alignment, clarity, non-deterministic wording, and user-action usefulness."
+    }
+  ]
+}

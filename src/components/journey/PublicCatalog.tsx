@@ -130,6 +130,17 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     <p className="journey-lead">{summary}</p>
     {!career && <p><Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link></p>}
     {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
+    <section aria-labelledby="guide-next-step"><h2 id="guide-next-step">Choose your next step</h2>
+      <div className="action-grid">
+        {career ? <>
+          <Link className="secondary-action" href="/test"><strong>Take the free career test</strong><span>Use your own answers to identify themes worth exploring next.</span></Link>
+          <Link className="secondary-action" href="/growth"><strong>Turn exploration into a plan</strong><span>Connect a direction to practical 30-day and 90-day actions.</span></Link>
+        </> : <>
+          <Link className="secondary-action" href="/workspace/mock-interviews/new"><strong>Start a text mock interview</strong><span>Practice a private interview flow when your account includes access.</span></Link>
+          <Link className="secondary-action" href="/careers"><strong>Explore career paths</strong><span>Review role context before tailoring your interview evidence.</span></Link>
+        </>}
+      </div>
+    </section>
     <section><h2>Sources and review</h2>
       <ul className="journey-source-list">{sources.map((source) => <li key={String(source.source_url)}><a href={String(source.source_url)} rel="noreferrer">{String(source.source_title)}</a><br /><span>{String(source.license)} · {String(source.source_date)} · {String(source.region)}</span></li>)}</ul>
       {reviews.map((review) => <p key={`${String(review.reviewed_at)}-${String(review.version)}`}>Version {String(review.version)} approved on {String(review.reviewed_at)}.</p>)}

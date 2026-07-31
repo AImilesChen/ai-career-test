@@ -1,0 +1,54 @@
+{
+  "slug": "unclear-assignment",
+  "title": "How would you start an unclear assignment?",
+  "interviewType": "situational",
+  "careerTags": [
+    "all-careers",
+    "problem-framing"
+  ],
+  "competencyTags": [
+    "problem-framing",
+    "framing"
+  ],
+  "intent": "This situational guide helps you prepare for the goal is broad, stakeholders disagree, and success measures are missing. The interviewer may be exploring problem framing, but the exact purpose depends on the role and follow-up questions. Use a real example or a clearly labeled hypothetical response; do not invent employers, responsibilities, results, or technical details.",
+  "structure": "Start by naming what you would clarify and which risks or people need attention first. Explain the options you would consider, the decision rule you would use, and how you would communicate. Close with how you would monitor the outcome and adjust your approach to framing if facts changed.",
+  "evidencePrompts": [
+    "What real event, project, decision, or practice example best demonstrates the goal is broad, stakeholders disagree, and success measures are missing?",
+    "What was your responsibility, what constraints mattered, and what would have happened if the issue was not handled well?",
+    "Which actions or decisions were specifically yours, and why did you choose them instead of a reasonable alternative?",
+    "What observable evidence supports the outcome, and what uncertainty or limitation should you state honestly?",
+    "What did you learn about framing, and how did that learning affect a later decision or behavior?"
+  ],
+  "pitfalls": [
+    "Giving a general philosophy without a concrete sequence of actions or a clearly labeled hypothetical plan.",
+    "Using “we” throughout so the listener cannot tell what you personally decided, produced, or communicated.",
+    "Adding an exact percentage, timeline, title, or technical detail that you cannot explain and support.",
+    "Describing the situation at length while giving little evidence of problem framing, judgment, or reflection.",
+    "Presenting one method as universally correct instead of acknowledging role context, policy, safety, or changing facts."
+  ],
+  "status": "published",
+  "reviewedAt": "2026-07-31",
+  "publishedAt": "2026-07-31T12:00:00Z",
+  "offlineAt": null,
+  "replacementSlug": null,
+  "version": 1,
+  "sources": [
+    {
+      "url": "https://www.opm.gov/policy-data-oversight/assessment-and-selection/structured-interviews/",
+      "title": "U.S. Office of Personnel Management: Structured Interviews",
+      "license": "Original editorial summary based on public-domain U.S. government guidance.",
+      "date": "2026-07-31",
+      "region": "US"
+    }
+  ],
+  "reviews": [
+    {
+      "reviewerId": "aict-editorial-review",
+      "decision": "approved",
+      "reviewedAt": "2026-07-31",
+      "version": 1,
+      "reviewType": "Project Editorial Review",
+      "reviewBasis": "Source alignment, clarity, non-deterministic wording, and user-action usefulness."
+    }
+  ]
+}

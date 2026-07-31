@@ -7,6 +7,8 @@ import { AuthControls } from './AuthControls';
 
 const navigation = [
   { label: 'Career test', href: '/#how-it-works', match: '/' },
+  { label: 'Explore careers', href: '/careers', match: '/careers' },
+  { label: 'Interview prep', href: '/interview-prep', match: '/interview-prep' },
   { label: 'Resume tools', href: '/resume-templates', match: '/resume-templates' },
   { label: 'Pricing', href: '/pricing', match: '/pricing' },
 ] as const;

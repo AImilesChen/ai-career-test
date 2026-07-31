@@ -3,6 +3,10 @@ import { seoPages, siteUrl } from '@/lib/content';
 import { mergePublicCatalogPaths } from '@/lib/sitemap-contract';
 import { isPublicCatalogEnabled, listSitemapCatalogSlugs } from '@/lib/server/journey-catalog';
 
+// Catalog visibility and launch readiness are runtime Cloudflare/D1 state.
+// Prevent the sitemap from freezing build-time flags into production.
+export const dynamic = 'force-dynamic';
+
 async function catalogPaths(): Promise<string[][]> {
   const groups = await Promise.all((['career', 'interview'] as const).map(async (kind) => {
     try {

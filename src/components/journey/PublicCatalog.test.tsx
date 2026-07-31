@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PublicCatalogDetail, PublicCatalogLoading, PublicCatalogPage } from './PublicCatalog';
 
 const entry = {
-  id: 'interview_1',
+  practice_item_id: 'interview_1',
   slug: 'behavioral-example',
   title: 'Behavioral Interview Example',
   intent: 'Prepare evidence from your own experience.',

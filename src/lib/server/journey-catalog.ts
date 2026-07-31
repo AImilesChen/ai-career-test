@@ -184,6 +184,7 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
   if (availability.status !== 200) {
     return { entry: publicEntry, sources: [], reviews: [], relations: [], availability, launch };
   }
+  if (kind === 'interview') publicEntry.practice_item_id = entry.id;
   const sources = await db.prepare(`SELECT source_url,source_title,license,source_date,region FROM ${sourceTable}
     WHERE entry_id=? AND ${validHttpsUrlSql('source_url')} AND ${nonPlaceholderSql('source_url')}
       AND ${nonPlaceholderSql('source_title')} AND ${nonPlaceholderSql('license')} AND ${validIsoDateSql('source_date')}

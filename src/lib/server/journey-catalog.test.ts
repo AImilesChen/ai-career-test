@@ -163,6 +163,19 @@ describe('public catalog D1 publication gates', () => {
     expect(state.sql[0]).toContain('COUNT(*)');
   });
 
+  it('exposes an opaque interview practice reference without exposing the generic database id', async () => {
+    state.flag = 'true';
+    state.counts = { entries: 60, groups: 4 };
+    state.entry = { id: 'interview_1', slug: 'behavioral-example', status: 'published', reviewed_at: '2026-07-20', published_at: '2026-07-21', offline_at: null, replacement_slug: null, version: 2 };
+    state.rows = [{ source_url: 'https://example.test/source', source_title: 'Source', license: 'CC BY 4.0', source_date: '2026-07-01', region: 'US', decision: 'approved', version: 2 }];
+
+    const result = await getPublicCatalogEntry('interview', 'behavioral-example');
+
+    expect(result.availability.status).toBe(200);
+    expect(result.entry).toHaveProperty('practice_item_id', 'interview_1');
+    expect(result.entry).not.toHaveProperty('id');
+  });
+
   it.each(['career', 'interview'] as const)('redirects an offline %s entry only to a direct publishable replacement', async (kind) => {
     state.flag = 'true';
     state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };

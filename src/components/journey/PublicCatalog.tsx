@@ -128,7 +128,7 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
     <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
     <p className="journey-lead">{summary}</p>
-    {!career && <p><Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link></p>}
+    {!career && <p><Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link></p>}
     {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
     <section aria-labelledby="guide-next-step"><h2 id="guide-next-step">Choose your next step</h2>
       <div className="action-grid">

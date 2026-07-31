@@ -2,7 +2,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, type PDFFont, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
-import { DROID_SANS_FALLBACK_GZIP_BASE64, NOTO_SANS_GZIP_BASE64, SYMBOLA_EMOJI_GZIP_BASE64 } from './resume-font-assets';
+import { env } from './env';
 
 export type ExportTemplate = 'modern' | 'classic' | 'minimal';
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
@@ -118,18 +118,37 @@ type EmbeddedResumeFonts = {
   emojiCodePoints: Set<number>;
 };
 
-function decodeCompressedFont(encoded: string): Uint8Array {
-  const binary = atob(encoded);
-  const compressed = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  return gunzipSync(compressed);
+export type ResumeFontKey = 'latin' | 'cjk' | 'emoji';
+export type ResumeFontLoader = (key: ResumeFontKey) => Promise<Uint8Array>;
+
+const RESUME_FONT_FILES: Record<ResumeFontKey, string> = {
+  latin: 'noto-sans-regular.ttf.gz',
+  cjk: 'droid-sans-fallback-full.ttf.gz',
+  emoji: 'symbola-emoji.ttf.gz',
+};
+
+async function loadCompressedResumeFont(key: ResumeFontKey, loader?: ResumeFontLoader): Promise<Uint8Array> {
+  if (loader) return loader(key);
+  const environment = env();
+  if (!environment.ASSETS?.fetch) throw new Error('resume_font_assets_unavailable');
+  const response = await environment.ASSETS.fetch(
+    new Request(`https://assets.internal/internal-fonts/${RESUME_FONT_FILES[key]}`),
+  );
+  if (!response.ok) throw new Error(`resume_font_asset_load_failed:${key}:${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
-async function embedResumeFonts(pdf: PDFDocument): Promise<EmbeddedResumeFonts> {
+async function embedResumeFonts(pdf: PDFDocument, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
   pdf.registerFontkit(fontkit);
+  const [latinBytes, cjkBytes, emojiBytes] = await Promise.all([
+    loadCompressedResumeFont('latin', loader),
+    loadCompressedResumeFont('cjk', loader),
+    loadCompressedResumeFont('emoji', loader),
+  ]);
   const [latin, cjk, emoji] = await Promise.all([
-    pdf.embedFont(decodeCompressedFont(NOTO_SANS_GZIP_BASE64), { subset: true }),
-    pdf.embedFont(decodeCompressedFont(DROID_SANS_FALLBACK_GZIP_BASE64), { subset: true }),
-    pdf.embedFont(decodeCompressedFont(SYMBOLA_EMOJI_GZIP_BASE64), { subset: true }),
+    pdf.embedFont(gunzipSync(latinBytes), { subset: true }),
+    pdf.embedFont(gunzipSync(cjkBytes), { subset: true }),
+    pdf.embedFont(gunzipSync(emojiBytes), { subset: true }),
   ]);
   return {
     latin,
@@ -170,11 +189,11 @@ function wrapPdfLine(value: string, width: number, size: number, fonts: Embedded
   return chunks;
 }
 
-export async function buildPdf(text: string, template: ExportTemplate): Promise<Uint8Array> {
+export async function buildPdf(text: string, template: ExportTemplate, fontLoader?: ResumeFontLoader): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setProducer('AI Career Test Resume Builder');
   pdf.setCreator('AI Career Test');
-  const fonts = await embedResumeFonts(pdf);
+  const fonts = await embedResumeFonts(pdf, fontLoader);
   const accent = template === 'modern' ? rgb(0.08, 0.35, 0.55) : rgb(0.1, 0.1, 0.1);
   const bodyColor = rgb(0.08, 0.08, 0.08);
   const margin = 54;

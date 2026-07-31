@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
 import { unzipSync, strFromU8 } from 'fflate';
+import { testResumeFontLoader } from '../../test/helpers/resume-font-loader';
 
 const resume = `Ada Lovelace\nada@example.com\nExperience\nSoftware Engineer — Analytical Engines\nBuilt reliable TypeScript services and reduced latency by 35%.\nEducation\nBSc Computer Science`;
 const jd = `We need a software engineer with TypeScript, API, and leadership experience.`;
@@ -24,7 +25,7 @@ describe('deterministic private resume pipeline', () => {
   });
 
   it('creates honest PDF and DOCX files containing resume text', async () => {
-    const pdf = await buildPdf(resume, 'classic');
+    const pdf = await buildPdf(resume, 'classic', testResumeFontLoader);
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-');
     const docx = buildDocx(resume, 'minimal');
     expect(Array.from(docx.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);

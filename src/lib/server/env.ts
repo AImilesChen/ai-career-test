@@ -10,6 +10,9 @@ export interface CloudflareEnv {
   // Private resume sources and exports; never configured for public access.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   RESUME_BUCKET?: any;
+  // OpenNext static asset binding, used for licensed resume font payloads.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ASSETS?: any;
 
   // Secrets (backend only)
   GOOGLE_CLIENT_ID: string;

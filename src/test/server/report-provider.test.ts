@@ -1,55 +1,62 @@
 import { describe, expect, it } from 'vitest';
-import { resolveReportProviderConfig } from '@/lib/server/report-provider';
+import {
+  buildDeepSeekChatRequest,
+  resolveReportProviderConfig,
+} from '@/lib/server/report-provider';
 
-describe('OpenRouter report provider contract', () => {
-  it('uses only the OPENROUTER contract with an OpenAI downstream model', () => {
+describe('DeepSeek direct report provider contract', () => {
+  it('uses only the official DeepSeek API and exact approved model', () => {
     expect(resolveReportProviderConfig({
-      OPENROUTER_API_KEY: 'router-key',
-      OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1/',
+      DEEPSEEK_API_KEY: 'deepseek-key',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com/',
+      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+      OPENROUTER_API_KEY: 'legacy-router-key',
+      OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
       OPENROUTER_MODEL: 'openai/gpt-4o-mini',
-      OPENAI_API_KEY: 'legacy-key',
-      OPENAI_BASE_URL: 'https://api.openai.com/v1',
-      OPENAI_MODEL: 'gpt-4o-mini',
+      OPENAI_API_KEY: 'legacy-openai-key',
     } as unknown as Parameters<typeof resolveReportProviderConfig>[0])).toEqual({
-      apiKey: 'router-key',
-      apiBase: 'https://openrouter.ai/api/v1',
-      model: 'openai/gpt-4o-mini',
+      apiKey: 'deepseek-key',
+      apiBase: 'https://api.deepseek.com',
+      model: 'deepseek-v4-pro',
     });
   });
 
-  it('fails closed when only legacy OPENAI variables are present', () => {
+  it('fails closed when only OpenRouter or OpenAI variables are present', () => {
     expect(() => resolveReportProviderConfig({
-      OPENAI_API_KEY: 'legacy-key',
-      OPENAI_BASE_URL: 'https://api.openai.com/v1',
-      OPENAI_MODEL: 'gpt-4o-mini',
-    } as unknown as Parameters<typeof resolveReportProviderConfig>[0])).toThrow('openrouter_not_configured');
-  });
-
-  it('rejects whitespace-only keys and empty OpenAI model identifiers', () => {
-    expect(() => resolveReportProviderConfig({ OPENROUTER_API_KEY: '   ' }))
-      .toThrow('openrouter_not_configured');
-    expect(() => resolveReportProviderConfig({
-      OPENROUTER_API_KEY: 'router-key',
-      OPENROUTER_MODEL: 'openai/',
-    })).toThrow('openrouter_model_not_approved');
-  });
-
-  it.each([
-    ['deepseek/deepseek-chat', 'openrouter_model_not_approved'],
-    ['anthropic/claude-sonnet-4', 'openrouter_model_not_approved'],
-    ['gpt-4o-mini', 'openrouter_model_not_approved'],
-  ])('rejects non-OpenAI downstream model %s', (model, error) => {
-    expect(() => resolveReportProviderConfig({
-      OPENROUTER_API_KEY: 'router-key',
-      OPENROUTER_MODEL: model,
-    })).toThrow(error);
-  });
-
-  it('rejects direct OpenAI and arbitrary provider base URLs', () => {
-    expect(() => resolveReportProviderConfig({
-      OPENROUTER_API_KEY: 'router-key',
-      OPENROUTER_BASE_URL: 'https://api.openai.com/v1',
+      OPENROUTER_API_KEY: 'legacy-router-key',
+      OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
       OPENROUTER_MODEL: 'openai/gpt-4o-mini',
-    })).toThrow('openrouter_base_url_not_approved');
+    } as unknown as Parameters<typeof resolveReportProviderConfig>[0])).toThrow('deepseek_not_configured');
+    expect(() => resolveReportProviderConfig({
+      OPENAI_API_KEY: 'legacy-openai-key',
+    } as unknown as Parameters<typeof resolveReportProviderConfig>[0])).toThrow('deepseek_not_configured');
+  });
+
+  it('rejects malformed keys, arbitrary base URLs, and any other model', () => {
+    expect(() => resolveReportProviderConfig({ DEEPSEEK_API_KEY: '   ' }))
+      .toThrow('deepseek_not_configured');
+    expect(() => resolveReportProviderConfig({
+      DEEPSEEK_API_KEY: 'deepseek-key',
+      DEEPSEEK_BASE_URL: 'https://openrouter.ai/api/v1',
+    })).toThrow('deepseek_base_url_not_approved');
+    expect(() => resolveReportProviderConfig({
+      DEEPSEEK_API_KEY: 'deepseek-key',
+      DEEPSEEK_MODEL: 'deepseek-chat',
+    })).toThrow('deepseek_model_not_approved');
+  });
+
+  it('disables thinking explicitly and does not include fallback routing controls', () => {
+    const body = buildDeepSeekChatRequest('deepseek-v4-pro', 'aggregate prompt');
+    expect(body).toEqual({
+      model: 'deepseek-v4-pro',
+      messages: [
+        { role: 'system', content: 'You are a career psychology report writer.' },
+        { role: 'user', content: 'aggregate prompt' },
+      ],
+      max_tokens: 6000,
+      temperature: 0.7,
+      thinking: { type: 'disabled' },
+    });
+    expect(JSON.stringify(body)).not.toMatch(/openrouter|openai|fallback|provider/i);
   });
 });

@@ -1,7 +1,7 @@
 export type ReportProviderEnvironment = {
-  OPENROUTER_API_KEY?: unknown;
-  OPENROUTER_BASE_URL?: unknown;
-  OPENROUTER_MODEL?: unknown;
+  DEEPSEEK_API_KEY?: unknown;
+  DEEPSEEK_BASE_URL?: unknown;
+  DEEPSEEK_MODEL?: unknown;
 };
 
 export type ReportProviderConfig = {
@@ -14,30 +14,30 @@ export type ReportProviderValidation =
   | { ok: true; config: ReportProviderConfig }
   | { ok: false; field: keyof ReportProviderEnvironment; error: string };
 
-const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-4o-mini';
+const APPROVED_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+const APPROVED_DEEPSEEK_MODEL = 'deepseek-v4-pro';
 
 export function validateReportProviderConfig(environment: ReportProviderEnvironment): ReportProviderValidation {
-  if (typeof environment.OPENROUTER_API_KEY !== 'string') {
-    return { ok: false, field: 'OPENROUTER_API_KEY', error: 'openrouter_not_configured' };
+  if (typeof environment.DEEPSEEK_API_KEY !== 'string') {
+    return { ok: false, field: 'DEEPSEEK_API_KEY', error: 'deepseek_not_configured' };
   }
-  const apiKey = environment.OPENROUTER_API_KEY.trim();
-  if (!apiKey) return { ok: false, field: 'OPENROUTER_API_KEY', error: 'openrouter_not_configured' };
+  const apiKey = environment.DEEPSEEK_API_KEY.trim();
+  if (!apiKey) return { ok: false, field: 'DEEPSEEK_API_KEY', error: 'deepseek_not_configured' };
 
-  if (environment.OPENROUTER_BASE_URL !== undefined && typeof environment.OPENROUTER_BASE_URL !== 'string') {
-    return { ok: false, field: 'OPENROUTER_BASE_URL', error: 'openrouter_base_url_not_approved' };
+  if (environment.DEEPSEEK_BASE_URL !== undefined && typeof environment.DEEPSEEK_BASE_URL !== 'string') {
+    return { ok: false, field: 'DEEPSEEK_BASE_URL', error: 'deepseek_base_url_not_approved' };
   }
-  const apiBase = ((environment.OPENROUTER_BASE_URL as string | undefined)?.trim() || DEFAULT_OPENROUTER_BASE_URL).replace(/\/$/, '');
-  if (apiBase !== DEFAULT_OPENROUTER_BASE_URL) {
-    return { ok: false, field: 'OPENROUTER_BASE_URL', error: 'openrouter_base_url_not_approved' };
+  const apiBase = ((environment.DEEPSEEK_BASE_URL as string | undefined)?.trim() || APPROVED_DEEPSEEK_BASE_URL).replace(/\/$/, '');
+  if (apiBase !== APPROVED_DEEPSEEK_BASE_URL) {
+    return { ok: false, field: 'DEEPSEEK_BASE_URL', error: 'deepseek_base_url_not_approved' };
   }
 
-  if (environment.OPENROUTER_MODEL !== undefined && typeof environment.OPENROUTER_MODEL !== 'string') {
-    return { ok: false, field: 'OPENROUTER_MODEL', error: 'openrouter_model_not_approved' };
+  if (environment.DEEPSEEK_MODEL !== undefined && typeof environment.DEEPSEEK_MODEL !== 'string') {
+    return { ok: false, field: 'DEEPSEEK_MODEL', error: 'deepseek_model_not_approved' };
   }
-  const model = (environment.OPENROUTER_MODEL as string | undefined)?.trim() || DEFAULT_OPENROUTER_MODEL;
-  if (!/^openai\/[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(model)) {
-    return { ok: false, field: 'OPENROUTER_MODEL', error: 'openrouter_model_not_approved' };
+  const model = (environment.DEEPSEEK_MODEL as string | undefined)?.trim() || APPROVED_DEEPSEEK_MODEL;
+  if (model !== APPROVED_DEEPSEEK_MODEL) {
+    return { ok: false, field: 'DEEPSEEK_MODEL', error: 'deepseek_model_not_approved' };
   }
 
   return { ok: true, config: { apiKey, apiBase, model } };
@@ -47,4 +47,17 @@ export function resolveReportProviderConfig(environment: ReportProviderEnvironme
   const validation = validateReportProviderConfig(environment);
   if (!validation.ok) throw new Error(validation.error);
   return validation.config;
+}
+
+export function buildDeepSeekChatRequest(model: string, prompt: string) {
+  return {
+    model,
+    messages: [
+      { role: 'system', content: 'You are a career psychology report writer.' },
+      { role: 'user', content: prompt },
+    ],
+    max_tokens: 6000,
+    temperature: 0.7,
+    thinking: { type: 'disabled' as const },
+  };
 }

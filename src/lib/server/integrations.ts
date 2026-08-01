@@ -12,7 +12,7 @@ const required = [
   'STRIPE_TEST_PRICE_REPORT',
   'STRIPE_TEST_PRICE_RESUME',
   'STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON',
-  'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
   'RESEND_API_KEY',
   'RESEND_FROM',
 ] as const;
@@ -26,9 +26,9 @@ const configured = (name: RequiredName, value: unknown): boolean =>
 
 export function integrationReadiness(environment: Record<string, unknown>) {
   const providerValidation = validateReportProviderConfig({
-    OPENROUTER_API_KEY: environment.OPENROUTER_API_KEY,
-    OPENROUTER_BASE_URL: environment.OPENROUTER_BASE_URL,
-    OPENROUTER_MODEL: environment.OPENROUTER_MODEL,
+    DEEPSEEK_API_KEY: environment.DEEPSEEK_API_KEY,
+    DEEPSEEK_BASE_URL: environment.DEEPSEEK_BASE_URL,
+    DEEPSEEK_MODEL: environment.DEEPSEEK_MODEL,
   });
   const aiGeneration = providerValidation.ok;
   const missing = new Set<string>(required.filter((name) => !configured(name, environment[name])));

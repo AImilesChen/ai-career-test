@@ -44,7 +44,7 @@ describe('local Career Coach', () => {
     const question = 'How can I prepare for a career change?';
     expect(classifyCoachIntent(question)).toBe('career_transition');
     expect(localCoachAnswer('career_transition')).toContain('transferable');
-    expect(JSON.stringify(providerSafeCoachPayload('career_transition', ['high', 'mid'], ['career-1']))).not.toContain(question);
+    expect(JSON.stringify(providerSafeCoachPayload('career_transition', ['interests:high'], ['data-analyst']))).not.toContain(question);
   });
   it('fails closed for PII, prompt injection, and unsupported intent', () => {
     expect(classifyCoachIntent('Email me at person@example.com')).toBeNull();
@@ -52,20 +52,55 @@ describe('local Career Coach', () => {
     expect(classifyCoachIntent('What is the weather?')).toBeNull();
   });
 
+  it('rejects arbitrary dimension names and non-canonical career identifiers', () => {
+    expect(providerSafeCoachPayload('career_transition', [
+      'interests:high',
+      'person@example.com:high',
+      'skills:unknown',
+    ], [
+      'data-analyst',
+      'person-example-com',
+    ])).toEqual({
+      intent_code: 'career_transition',
+      dimension_buckets: ['interests:high'],
+      top_career_ids: ['data-analyst'],
+    });
+  });
+
+  it('maps provider network and malformed JSON failures to a safe provider error', async () => {
+    const environment = {
+      DEEPSEEK_API_KEY: 'test-key',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
+      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+    };
+    await expect(generateCoachProviderAnswer(
+      providerSafeCoachPayload('career_transition', ['interests:high'], ['data-analyst']),
+      environment,
+      vi.fn().mockRejectedValue(new Error('socket diagnostics')),
+    )).rejects.toThrow('coach_provider_unavailable');
+    await expect(generateCoachProviderAnswer(
+      providerSafeCoachPayload('career_transition', ['interests:high'], ['data-analyst']),
+      environment,
+      vi.fn().mockResolvedValue(new Response('not-json', { status: 200 })),
+    )).rejects.toThrow('coach_provider_unavailable');
+  });
+
   it('uses the approved AI provider with only a mapped, privacy-safe payload', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: 'Prioritize one adjacent role and validate it with a small project.' } }],
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
-    const payload = providerSafeCoachPayload('career_transition', ['high', 'mid'], ['career-1']);
+    const payload = providerSafeCoachPayload('career_transition', ['interests:high'], ['data-analyst']);
     const answer = await generateCoachProviderAnswer(payload, {
-      OPENROUTER_API_KEY: 'test-key',
-      OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-      OPENROUTER_MODEL: 'openai/gpt-4o-mini',
+      DEEPSEEK_API_KEY: 'test-key',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
+      DEEPSEEK_MODEL: 'deepseek-v4-pro',
     }, fetcher);
     expect(answer).toContain('adjacent role');
     expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith('https://api.deepseek.com/chat/completions', expect.any(Object));
     const request = fetcher.mock.calls[0][1] as RequestInit;
     expect(String(request.body)).toContain('career_transition');
+    expect(String(request.body)).toContain('"thinking":{"type":"disabled"}');
     expect(String(request.body)).not.toContain('How can I prepare for a career change?');
   });
 });

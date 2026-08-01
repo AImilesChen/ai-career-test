@@ -31,9 +31,11 @@ async function runPreflight(payload: unknown): Promise<{ code: number | null; st
 }
 
 describe('integration health', () => {
-  it('keeps preflight aligned with readiness integration names and the OpenRouter contract', () => {
+  it('keeps preflight aligned with readiness integration names and the DeepSeek direct contract', () => {
     const preflight = readFileSync(join(process.cwd(), 'scripts/preflight.mjs'), 'utf8');
     expect(preflight).toContain("resend_delivery: 'email_delivery'");
+    expect(preflight).toContain('DEEPSEEK_API_KEY');
+    expect(preflight).not.toContain('OPENROUTER_API_KEY');
     expect(preflight).not.toContain('OPENAI_API_KEY');
   });
 
@@ -118,34 +120,36 @@ describe('integration health', () => {
     expect(readiness.missing).toEqual(expect.arrayContaining([
       'SESSION_SECRET',
       'STRIPE_TEST_SECRET_KEY',
-      'OPENROUTER_API_KEY',
+      'DEEPSEEK_API_KEY',
     ]));
     expect(JSON.stringify(readiness)).not.toContain('configured-secret');
   });
 
-  it('fails closed when only the legacy OPENAI key is configured', () => {
+  it('fails closed when only legacy OpenRouter or OpenAI credentials are configured', () => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
+      OPENROUTER_API_KEY: 'legacy-router-mismatch',
       OPENAI_API_KEY: 'legacy-mismatch', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(readiness.status).toBe('external_gate');
-    expect(readiness.missing).toContain('OPENROUTER_API_KEY');
+    expect(readiness.missing).toContain('DEEPSEEK_API_KEY');
     expect(readiness.integrations.ai_generation).toBe(false);
     expect(JSON.stringify(readiness)).not.toContain('legacy-mismatch');
+    expect(JSON.stringify(readiness)).not.toContain('legacy-router-mismatch');
   });
 
   it.each([
-    [{ OPENROUTER_BASE_URL: 'https://api.openai.com/v1', OPENROUTER_MODEL: 'openai/gpt-4o-mini' }, 'direct OpenAI base'],
-    [{ OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1', OPENROUTER_MODEL: 'deepseek/deepseek-chat' }, 'non-OpenAI downstream model'],
+    [{ DEEPSEEK_BASE_URL: 'https://api.openai.com/v1', DEEPSEEK_MODEL: 'openai/gpt-4o-mini' }, 'direct OpenAI base'],
+    [{ DEEPSEEK_BASE_URL: 'https://openrouter.ai/api/v1', DEEPSEEK_MODEL: 'deepseek/deepseek-chat' }, 'non-OpenAI downstream model'],
   ])('fails readiness closed for %s', (providerOverride) => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
+      DEEPSEEK_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
     expect(readiness.status).toBe('external_gate');
@@ -153,8 +157,8 @@ describe('integration health', () => {
   });
 
   it.each([
-    { OPENROUTER_API_KEY: '   ' },
-    { OPENROUTER_API_KEY: 42 },
+    { DEEPSEEK_API_KEY: '   ' },
+    { DEEPSEEK_API_KEY: 42 },
   ])('fails readiness closed for malformed credentials', (providerOverride) => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
@@ -165,18 +169,18 @@ describe('integration health', () => {
     });
     expect(readiness.status).toBe('external_gate');
     expect(readiness.integrations.ai_generation).toBe(false);
-    expect(readiness.missing).toContain('OPENROUTER_API_KEY');
+    expect(readiness.missing).toContain('DEEPSEEK_API_KEY');
   });
 
   it.each([
-    [{ OPENROUTER_BASE_URL: 42 }, 'OPENROUTER_BASE_URL'],
-    [{ OPENROUTER_MODEL: 42 }, 'OPENROUTER_MODEL'],
+    [{ DEEPSEEK_BASE_URL: 42 }, 'DEEPSEEK_BASE_URL'],
+    [{ DEEPSEEK_MODEL: 42 }, 'DEEPSEEK_MODEL'],
   ] as const)('fails readiness closed for non-string optional provider fields', (providerOverride, invalidField) => {
     const readiness = integrationReadiness({
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
+      DEEPSEEK_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x', ...providerOverride,
     });
     expect(readiness.status).toBe('external_gate');
@@ -189,11 +193,11 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
-      OPENROUTER_API_KEY: 'x', OPENROUTER_BASE_URL: 'https://api.openai.com/v1',
-      OPENROUTER_MODEL: 'openai/gpt-4o-mini', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
+      DEEPSEEK_API_KEY: 'x', DEEPSEEK_BASE_URL: 'https://api.openai.com/v1',
+      DEEPSEEK_MODEL: 'openai/gpt-4o-mini', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
       RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
-    expect(readiness.missing).toEqual(['OPENROUTER_BASE_URL']);
+    expect(readiness.missing).toEqual(['DEEPSEEK_BASE_URL']);
   });
 
   it('requires email delivery configuration before becoming ready', () => {
@@ -201,7 +205,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
+      DEEPSEEK_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {},
     });
     expect(readiness.status).toBe('external_gate');
     expect(readiness.missing).toEqual(['RESEND_API_KEY', 'RESEND_FROM']);
@@ -212,7 +216,7 @@ describe('integration health', () => {
       GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SESSION_SECRET: 'x',
       STRIPE_TEST_SECRET_KEY: 'x', STRIPE_TEST_WEBHOOK_SECRET: 'x',
       STRIPE_TEST_PRICE_REPORT: 'x', STRIPE_TEST_PRICE_RESUME: 'x', STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON: 'x',
-      OPENROUTER_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
+      DEEPSEEK_API_KEY: 'x', REPORTS_BUCKET: {}, RESUME_BUCKET: {}, DB: {}, RESEND_API_KEY: 'x', RESEND_FROM: 'x',
     });
     expect(configured.status).toBe('configuration_ready');
     expect(configured.evidence).toBe('configuration_presence_only');

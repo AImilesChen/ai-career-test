@@ -11,6 +11,8 @@ const plans = {
   resume: { name: 'Resume Direction Pack', price: '$19.99' },
 } as const;
 
+const MAX_WEBHOOK_RACE_RETRIES = 24;
+
 export function CheckoutPreview({
   initial,
   assessmentId,
@@ -32,7 +34,7 @@ export function CheckoutPreview({
   const requestGeneration = useRef(0);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function refreshOrder(targetSession = checkoutSessionId, generation = requestGeneration.current) {
+  async function refreshOrder(targetSession = checkoutSessionId, generation = requestGeneration.current, missingOrderRetries = 0) {
     if (!targetSession || requestGeneration.current !== generation) return;
     if (pollTimer.current) clearTimeout(pollTimer.current);
     pollTimer.current = null;
@@ -62,6 +64,17 @@ export function CheckoutPreview({
       }
     } catch (error) {
       if (requestGeneration.current !== generation) return;
+      if (error instanceof ApiError && error.status === 404 && returnStatus === 'success') {
+        if (missingOrderRetries >= MAX_WEBHOOK_RACE_RETRIES) {
+          setState('failed');
+          setMessage('Secure confirmation is taking longer than expected. Refresh the verified order status to try again.');
+          return;
+        }
+        setState('loading');
+        setMessage('Payment returned successfully. Waiting for secure webhook confirmation…');
+        pollTimer.current = setTimeout(() => void refreshOrder(targetSession, generation, missingOrderRetries + 1), 2500);
+        return;
+      }
       setState('failed');
       setMessage(error instanceof Error ? error.message : 'Order status could not be verified.');
     }

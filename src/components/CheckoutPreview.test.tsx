@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { CheckoutPreview } from './CheckoutPreview';
 
 vi.mock('@/components/PaidReportPanel', () => ({
@@ -88,6 +88,38 @@ describe('CheckoutPreview return state', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     expect(screen.getByRole('heading', { name: 'Your Full Career Report is ready' })).toBeInTheDocument();
     expect(api.getOrderByCheckoutSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps polling when Stripe redirects before the webhook-created order is visible', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'getOrderByCheckoutSession')
+      .mockRejectedValueOnce(new ApiError('Order not found.', 404, 'order_not_found'))
+      .mockResolvedValueOnce({ id: 'order-eventual', status: 'fulfilled', entitlement: 'active', plan: 'report', assessmentId: 'assessment-eventual' });
+    vi.spyOn(api, 'getAddonEligibility').mockResolvedValue({ eligible: false });
+    vi.spyOn(api, 'getAssessment').mockResolvedValue(null as never);
+
+    render(<CheckoutPreview initial="report" assessmentId="assessment-eventual" checkoutSessionId="cs-eventual" returnStatus="success" />);
+    await act(async () => {});
+    expect(screen.getByText(/Waiting for secure webhook confirmation/i)).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(screen.getByRole('heading', { name: 'Your Full Career Report is ready' })).toBeInTheDocument();
+    expect(api.getOrderByCheckoutSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops webhook-race polling after a bounded verification window', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockRejectedValue(new ApiError('Order not found.', 404, 'order_not_found'));
+
+    render(<CheckoutPreview initial="report" assessmentId="assessment-missing" checkoutSessionId="cs-missing" returnStatus="success" />);
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(api.getOrderByCheckoutSession).toHaveBeenCalledTimes(25);
+    expect(screen.getByText(/Secure confirmation is taking longer than expected/i)).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(api.getOrderByCheckoutSession).toHaveBeenCalledTimes(25);
+    expect(screen.getByRole('button', { name: 'Refresh verified order status' })).toBeEnabled();
   });
 
   it('ignores an older checkout response after the session reference changes', async () => {

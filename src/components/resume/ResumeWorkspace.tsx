@@ -19,7 +19,7 @@ type WorkspaceResource = {
 const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['tools', 'Career Toolkit'], ['resume', 'Resume Direction'], ['growth', 'Career Growth'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
 const careerTools = [
   ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes'],
-  ['Resume Templates', 'Choose Modern, Classic, or Minimal before exporting.', '/resume-templates'],
+  ['Resume Templates', 'Compare seven ATS-friendly layouts before exporting.', '/resume-templates'],
   ['Cover Letter Builder', 'Draft role-specific letters from your own evidence.', '/workspace/cover-letters'],
   ['Interview Practice', 'Prepare evidence notes from reviewed interview guides.', '/workspace/interview-practice'],
   ['Text Mock Interviews', 'Run private text practice sessions and review feedback.', '/workspace/mock-interviews'],

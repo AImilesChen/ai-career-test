@@ -3,9 +3,9 @@ import { markResumeEvidenceDirty, normalizeTemplate, serializeResumeDraft } from
 
 describe('Resume Builder writable draft DTO', () => {
   it('normalizes every untrusted template value at the export boundary', () => {
-    expect(normalizeTemplate('classic')).toBe('classic');
-    expect(normalizeTemplate('minimal')).toBe('minimal');
-    expect(normalizeTemplate('modern')).toBe('modern');
+    for (const template of ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate']) {
+      expect(normalizeTemplate(template)).toBe(template);
+    }
     expect(normalizeTemplate('custom')).toBe('modern');
     expect(normalizeTemplate(null)).toBe('modern');
   });

@@ -1,10 +1,11 @@
+import type { ResumeTemplate } from '@/lib/resume-templates';
 import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, type PDFFont, rgb } from 'pdf-lib';
+import { PDFDocument, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
 import { env } from './env';
 
-export type ExportTemplate = 'modern' | 'classic' | 'minimal';
+export type ExportTemplate = ResumeTemplate;
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
 export interface Requirement { id: string; term: string; }
 export interface Evidence { requirementId: string; spanIds: string[]; state: EvidenceState; rationale: string; }
@@ -189,28 +190,61 @@ function wrapPdfLine(value: string, width: number, size: number, fonts: Embedded
   return chunks;
 }
 
+type PdfTheme = {
+  accent: readonly [number, number, number];
+  body: readonly [number, number, number];
+  margin: number;
+  width: number;
+  size: number;
+  lineHeight: number;
+  headingSize: number;
+  headingGap: number;
+  top: number;
+  headingAlign?: 'left' | 'center';
+  topBand?: number;
+  leftRail?: number;
+  headingFill?: boolean;
+};
+
+const PDF_THEMES: Record<ExportTemplate, PdfTheme> = {
+  modern: { accent: [0.02, 0.38, 0.34], body: [0.08, 0.12, 0.11], margin: 54, width: 504, size: 10.5, lineHeight: 15, headingSize: 12, headingGap: 20, top: 734, topBand: 7 },
+  classic: { accent: [0.1, 0.12, 0.11], body: [0.08, 0.08, 0.08], margin: 62, width: 488, size: 10.8, lineHeight: 16, headingSize: 11.5, headingGap: 21, top: 726, headingAlign: 'center' },
+  minimal: { accent: [0.38, 0.43, 0.41], body: [0.16, 0.18, 0.17], margin: 72, width: 468, size: 10.2, lineHeight: 17, headingSize: 10.5, headingGap: 22, top: 716 },
+  executive: { accent: [0.12, 0.23, 0.36], body: [0.07, 0.1, 0.14], margin: 58, width: 496, size: 10.7, lineHeight: 15.8, headingSize: 13, headingGap: 22, top: 710, topBand: 28 },
+  tech: { accent: [0.08, 0.31, 0.65], body: [0.08, 0.11, 0.15], margin: 46, width: 520, size: 9.6, lineHeight: 13.2, headingSize: 11, headingGap: 17, top: 742, leftRail: 4 },
+  'career-switcher': { accent: [0.39, 0.18, 0.38], body: [0.12, 0.09, 0.12], margin: 56, width: 500, size: 10.7, lineHeight: 16, headingSize: 12, headingGap: 22, top: 732, headingFill: true },
+  graduate: { accent: [0.12, 0.36, 0.24], body: [0.08, 0.13, 0.1], margin: 58, width: 496, size: 10.4, lineHeight: 16.4, headingSize: 11.5, headingGap: 21, top: 730, leftRail: 2 },
+};
+
+function decoratePdfPage(page: PDFPage, theme: PdfTheme): void {
+  const accent = rgb(...theme.accent);
+  if (theme.topBand) page.drawRectangle({ x: 0, y: 792 - theme.topBand, width: 612, height: theme.topBand, color: accent });
+  if (theme.leftRail) page.drawRectangle({ x: theme.margin - 14, y: 42, width: theme.leftRail, height: 708, color: accent, opacity: 0.85 });
+}
+
 export async function buildPdf(text: string, template: ExportTemplate, fontLoader?: ResumeFontLoader): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setProducer('AI Career Test Resume Builder');
   pdf.setCreator('AI Career Test');
+  pdf.setSubject(`ATS-friendly ${template} resume layout`);
   const fonts = await embedResumeFonts(pdf, fontLoader);
-  const accent = template === 'modern' ? rgb(0.08, 0.35, 0.55) : rgb(0.1, 0.1, 0.1);
-  const bodyColor = rgb(0.08, 0.08, 0.08);
-  const margin = 54;
-  const width = 504;
-  const size = 10.5;
-  const lineHeight = 15;
+  const theme = PDF_THEMES[template];
+  const accent = rgb(...theme.accent);
+  const bodyColor = rgb(...theme.body);
   let page = pdf.addPage([612, 792]);
-  let y = 738;
+  decoratePdfPage(page, theme);
+  let y = theme.top;
   for (const raw of text.split('\n')) {
-    for (const line of wrapPdfLine(raw, width, size, fonts)) {
-      if (y < margin) {
+    for (const line of wrapPdfLine(raw, theme.width, theme.size, fonts)) {
+      if (y < theme.margin) {
         page = pdf.addPage([612, 792]);
-        y = 738;
+        decoratePdfPage(page, theme);
+        y = theme.top;
       }
       const heading = /^(summary|experience|education|skills|projects|certifications)$/i.test(line.trim());
-      const lineSize = heading ? 12 : size;
-      let x = margin;
+      const lineSize = heading ? theme.headingSize : theme.size;
+      if (heading && theme.headingFill) page.drawRectangle({ x: theme.margin - 5, y: y - 4, width: theme.width + 10, height: lineSize + 10, color: accent, opacity: 0.09 });
+      let x = heading && theme.headingAlign === 'center' ? theme.margin + Math.max(0, (theme.width - textWidth(line, lineSize, fonts)) / 2) : theme.margin;
       let run = '';
       let runFont: PDFFont | null = null;
       const flush = () => {
@@ -226,7 +260,9 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         run += character;
       }
       flush();
-      y -= heading ? 20 : lineHeight;
+      if (heading && template === 'modern') page.drawRectangle({ x: theme.margin, y: y - 6, width: 38, height: 2, color: accent });
+      if (heading && template === 'executive') page.drawRectangle({ x: theme.margin, y: y - 7, width: theme.width, height: 1, color: accent, opacity: 0.6 });
+      y -= heading ? theme.headingGap : theme.lineHeight;
     }
   }
   return pdf.save({ useObjectStreams: false });

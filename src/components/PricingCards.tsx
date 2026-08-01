@@ -16,7 +16,7 @@ const plans = [
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
     desc: 'Build application materials and prepare for interviews with private tools for one role direction after activating the included 90-day Career Growth plan.',
-    features: ['Resume Builder from scratch', 'Resume Templates: Modern, Classic, and Minimal', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
+    features: ['Resume Builder from scratch', '7 ATS-friendly Resume Templates for different career stages', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
     cta: 'Get the Resume Direction Pack', featured: false,
   },
 ] as const;

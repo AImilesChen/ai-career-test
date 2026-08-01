@@ -33,4 +33,11 @@ describe('deterministic private resume pipeline', () => {
     expect(strFromU8(files['word/document.xml'])).toContain('Ada Lovelace');
     expect(extractDocxText(docx)).toContain('Software Engineer');
   });
+
+  it('renders every public template as a genuinely distinct PDF preset', async () => {
+    const templates = ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate'] as const;
+    const outputs = await Promise.all(templates.map((template) => buildPdf(resume, template as never, testResumeFontLoader)));
+    const signatures = outputs.map((bytes) => Buffer.from(bytes).toString('base64'));
+    expect(new Set(signatures).size).toBe(templates.length);
+  });
 });

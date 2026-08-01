@@ -1,4 +1,5 @@
 import { JourneyError } from '@/lib/journey-contract';
+import { isResumeTemplate } from '@/lib/resume-templates';
 import { buildPdf } from './resume-pipeline';
 import { constantTimeEqual } from './crypto';
 import { env } from './env';
@@ -675,7 +676,7 @@ export async function createResumeExport(request: Request, versionId: string): P
   const requestKey = key(request);
   const body = strictObject(await journeyJson(request), ['template']);
   const template = String(body.template || 'modern');
-  if (!['modern', 'classic', 'minimal'].includes(template)) fail('JSON_REQUIRED', 422);
+  if (!isResumeTemplate(template)) fail('JSON_REQUIRED', 422);
   const replay = await replayJob(session.userId, `export:${versionId}`, requestKey, { template });
   if (replay.replay) return replay.replay;
   return withClaim(session.userId, requestKey, replay.hash, replay.leaseToken, async () => {
@@ -686,7 +687,7 @@ export async function createResumeExport(request: Request, versionId: string): P
     .bind(versionId, session.userId, now()).first<Row>();
   if (!version) { await releaseJob(session.userId, requestKey, replay.hash, replay.leaseToken); fail('RESOURCE_NOT_FOUND', 404); }
   const document = JSON.parse(String(version.document_json)) as Row;
-  const bytes = await buildPdf(documentText(document), template as 'modern' | 'classic' | 'minimal');
+  const bytes = await buildPdf(documentText(document), template);
   const exportId = id('journey_resume_export');
   const token = `${id('download')}.${crypto.randomUUID().replaceAll('-', '')}`;
   const tokenHash = await sha256(token);

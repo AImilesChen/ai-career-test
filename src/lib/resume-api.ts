@@ -1,4 +1,5 @@
 import { ApiConfigurationError, ApiError } from './api';
+import type { ResumeTemplate } from './resume-templates';
 
 export const RESUME_MAX_BYTES = 10 * 1024 * 1024;
 export const RESUME_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -15,7 +16,7 @@ export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
 export type ResumeExport = { id: string; status: 'queued' | 'ready' | 'failed' | 'expired' | 'revoked'; url?: string; expiresAt?: string; message?: string };
-export type TemplateKey = 'modern' | 'classic' | 'minimal';
+export type TemplateKey = ResumeTemplate;
 export type ExportFormat = 'pdf' | 'docx';
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

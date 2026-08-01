@@ -1,3 +1,4 @@
+import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
 import { generateId } from './crypto';
 import { env } from './env';
 import { getSession, type Session } from './session';
@@ -547,16 +548,16 @@ export async function createExport(request: Request, id: string): Promise<Row> {
   assertMutableRequest(request);
   const session = await resumeSession(request);
   const body = await request.json().catch(() => ({})) as { template?: string; format?: string };
-  if (!['modern','classic','minimal'].includes(body.template || '') || !['pdf','docx'].includes(body.format || '')) throw safeError('Invalid export template or format.', 400, 'invalid_export');
+  const template = body.template;
+  if (!isResumeTemplate(template) || !['pdf','docx'].includes(body.format || '')) throw safeError('Invalid export template or format.', 400, 'invalid_export');
   const version = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status FROM versions v JOIN analyses a ON a.id = v.analysis_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
   if (!version) throw safeError('Version not found.', 404, 'not_found');
   if (version.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
   return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
     await assertLeaseOwner();
-    const template = body.template as 'modern'|'classic'|'minimal';
     const format = body.format as 'pdf'|'docx';
-    const bytes = format === 'pdf' ? await buildPdf(String(version.content_text), template) : buildDocx(String(version.content_text), template);
+    const bytes = format === 'pdf' ? await buildPdf(String(version.content_text), template as ResumeTemplate) : buildDocx(String(version.content_text), template as ResumeTemplate);
     const quota = await consume(session, 'exports_used', 5);
     const exportId = generateId('exp');
     const r2Key = `resume/exports/${exportId}.${format}`;

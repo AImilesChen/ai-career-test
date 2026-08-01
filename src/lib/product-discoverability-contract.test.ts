@@ -89,19 +89,25 @@ describe('product discoverability and offer contract', () => {
     expect(result).toContain('href="/interview-prep"');
   });
 
-  it('ships an independent three-template public center', () => {
+  it('ships an independent seven-template public center connected through final PDF export', () => {
     const page = source('src/app/resume-templates/page.tsx');
-    for (const label of ['Modern', 'Classic', 'Minimal']) expect(page).toContain(label);
-    for (const template of ['modern', 'classic', 'minimal']) {
+    for (const template of ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate']) {
       expect(page).toContain(`/workspace/resumes/new?template=${template}`);
     }
     expect(page).toContain('template-preview');
     expect(page).toContain('role="img"');
+    expect(page).toContain('View full preview');
+    expect(page).toContain('ATS-friendly');
     expect(page).not.toContain('/workspace/cover-letters/new');
     expect(page).not.toContain('Export limits shown on the Pricing page still apply');
     const builder = source('src/components/journey/PrivateResumeBuilder.tsx');
     expect(builder).toContain('template: normalizeTemplate(selectedTemplate)');
     expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}`}');
+    const journeyServer = source('src/lib/server/journey-resume.ts');
+    const legacyServer = source('src/lib/server/resume.ts');
+    expect(journeyServer).toContain('isResumeTemplate(template)');
+    expect(legacyServer).toContain('const template = body.template');
+    expect(legacyServer).toContain('isResumeTemplate(template)');
   });
 
   it('keeps the catalog sitemap runtime-aware', () => {

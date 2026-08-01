@@ -38,7 +38,7 @@ const toolkitTasks = [
     description: 'Check your current resume, choose a layout, then build evidence-based application documents.',
     links: [
       { title: 'ATS Resume Checker', detail: 'Run one anonymous basic scan before deciding.', href: '/ats-resume-checker', free: true },
-      { title: 'Resume Templates', detail: 'Preview Modern, Classic, and Minimal layouts.', href: '/resume-templates', free: true },
+      { title: 'Resume Templates', detail: 'Preview seven ATS-friendly layouts for different career stages.', href: '/resume-templates', free: true },
       { title: 'Resume Builder', detail: 'Create, save, and export a private resume.', href: '/workspace/resumes/new', signIn: true, plan: 'Resume Direction Pack' as const },
       { title: 'Cover Letter Builder', detail: 'Draft a role-specific letter from your evidence.', href: '/workspace/cover-letters/new', signIn: true, plan: 'Resume Direction Pack' as const },
     ],

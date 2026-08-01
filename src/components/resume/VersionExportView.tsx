@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { type ExportFormat, type ResumeExport, type ResumeVersion, type TemplateKey, resumeApi } from '@/lib/resume-api';
+import { type ExportFormat, type ResumeExport, type ResumeVersion, resumeApi } from '@/lib/resume-api';
+import { RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
 function requestKey() { return crypto.randomUUID(); }
-const templates: { key: TemplateKey; name: string; icon: string; detail: string }[] = [{ key: 'modern', name: 'Modern', icon: '▥', detail: 'Clear hierarchy' }, { key: 'classic', name: 'Classic', icon: '▤', detail: 'Traditional type' }, { key: 'minimal', name: 'Minimal', icon: '≡', detail: 'Reduced ornament' }];
+const templates = RESUME_TEMPLATE_OPTIONS;
 
 function ExportState({ result }: { result: ResumeExport }) {
   if (result.status === 'ready' && result.url) return <div className="resume-v5-export-state success" role="status"><span aria-hidden="true">✓</span><div><strong>Processing complete</strong><p>Your authorized, time-limited file is ready.</p><a className="btn btn-primary" href={result.url} rel="noopener noreferrer">Open authorized download</a>{result.expiresAt && <small>Expires: {result.expiresAt}</small>}</div></div>;
@@ -16,7 +17,7 @@ function ExportState({ result }: { result: ResumeExport }) {
 export function VersionExportView({ scanId, versionId }: { scanId: string; versionId: string }) {
   const [version, setVersion] = useState<ResumeVersion | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [template, setTemplate] = useState<TemplateKey>('modern');
+  const [template, setTemplate] = useState<ResumeTemplate>('modern');
   const [busy, setBusy] = useState('');
   const [exportResult, setExportResult] = useState<ResumeExport | null>(null);
   const load = useCallback(async () => { try { setVersion(await resumeApi.getVersion(versionId)); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('The version could not be loaded.', 0, 'network_error')); } }, [versionId]);

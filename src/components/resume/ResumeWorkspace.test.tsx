@@ -86,4 +86,27 @@ describe('resume workspace access states', () => {
 
     expect(await screen.findByRole('link', { name: 'Contact support' })).toHaveAttribute('href', 'mailto:support@aicareertest.work');
   });
+
+  it('keeps refunded or revoked purchases out of My Reports', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      {
+        orderId: 'order-ready', assessmentId: 'assessment-ready', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
+      },
+      {
+        orderId: 'order-refunded', assessmentId: 'assessment-refunded', plan: 'report', status: 'refunded', entitlement: 'pending', reportStatus: 'failed', fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
+      },
+      {
+        orderId: 'order-revoked', assessmentId: 'assessment-revoked', plan: 'report', status: 'fulfilled', entitlement: 'revoked', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
+      },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByRole('link', { name: 'View report' })).toHaveAttribute('href', '/results/assessment-ready#full-report');
+    expect(screen.getAllByRole('heading', { name: 'Career report' })).toHaveLength(1);
+    expect(screen.queryByText('Refunded')).not.toBeInTheDocument();
+    expect(screen.queryByText(/assessment-refunded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/assessment-revoked/i)).not.toBeInTheDocument();
+  });
 });

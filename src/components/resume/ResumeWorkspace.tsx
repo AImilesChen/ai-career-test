@@ -65,7 +65,7 @@ export function ResumeWorkspace() {
       }
     }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
   }, []);
-  const reportResources = resources.filter((resource) => resource.plan === 'report');
+  const reportResources = resources.filter((resource) => resource.plan === 'report' && resource.status !== 'refunded' && resource.entitlement !== 'revoked');
   const activeReports = reportResources.filter((resource) => resource.status === 'fulfilled' && resource.entitlement === 'active');
   const growthEligible = resources.filter((resource) => ['report', 'resume', 'report_to_resume_addon'].includes(resource.plan) && resource.status === 'fulfilled' && resource.entitlement === 'active');
 

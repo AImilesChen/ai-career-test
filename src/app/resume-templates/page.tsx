@@ -84,7 +84,7 @@ export default function ResumeTemplatesPage() {
       <p className="eyebrow">Career Toolkit</p>
       <h1 className="journey-title">Choose a resume layout that fits your story.</h1>
       <p>Compare seven distinct PDF layouts using realistic sample content. Every option remains ATS-friendly and changes presentation only—never your evidence, claims, or qualifications.</p>
-      <div className="template-access-intro"><AccessBadges free /><strong>Preview for free, then build privately</strong><span>Choose a layout below. Sign-in and pack access are checked only when you open the builder.</span></div>
+      <div className="template-access-intro"><AccessBadges free /><strong>Preview for free, then build privately</strong><span>Choose a layout below. Google sign-in and an active Resume Direction Pack are required when you create, save, or export.</span></div>
     </div></section>
     <section className="section template-library"><div className="shell">
       <nav className="template-fit-guide" aria-label="Template fit guide"><span>Browse by goal</span><a href="#template-modern">Product</a><a href="#template-classic">Business</a><a href="#template-executive">Leadership</a><a href="#template-tech">Tech</a><a href="#template-career-switcher">Career change</a><a href="#template-graduate">Graduate</a></nav>

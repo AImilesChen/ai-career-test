@@ -91,15 +91,17 @@ describe('product discoverability and offer contract', () => {
 
   it('ships an independent seven-template public center connected through final PDF export', () => {
     const page = source('src/app/resume-templates/page.tsx');
+    const selector = source('src/app/resume-templates/TemplateSelector.tsx');
     for (const template of ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate']) {
-      expect(page).toContain(`/workspace/resumes/new?template=${template}`);
+      expect(selector).toContain(`/workspace/resumes/new?template=${template}`);
     }
-    expect(page).toContain('template-preview');
-    expect(page).toContain('role="img"');
-    expect(page).toContain('View full preview');
-    expect(page).toContain('ATS-friendly');
-    expect(page).not.toContain('/workspace/cover-letters/new');
-    expect(page).not.toContain('Export limits shown on the Pricing page still apply');
+    expect(page).toContain('<TemplateSelector />');
+    expect(selector).toContain('template-preview');
+    expect(selector).toContain('role="img"');
+    expect(selector).toContain('Quick preview');
+    expect(selector).toContain('ATS-friendly');
+    expect(page + selector).not.toContain('/workspace/cover-letters/new');
+    expect(page + selector).not.toContain('Export limits shown on the Pricing page still apply');
     const builder = source('src/components/journey/PrivateResumeBuilder.tsx');
     expect(builder).toContain('template: normalizeTemplate(selectedTemplate)');
     expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}`}');

@@ -66,6 +66,11 @@ describe('Resume Builder v2 P1 architecture gates', () => {
     expect(server()).toContain("strictObject(await journeyJson(request), ['confirmed'], ['confirmed'])");
   });
 
+  it('locks the template selector while a save is in flight to prevent selection races', () => {
+    const ui = readFileSync(`${root}/src/components/journey/PrivateResumeBuilder.tsx`, 'utf8');
+    expect(ui).toContain('<select aria-label="PDF layout" disabled={saving} value={selectedTemplate}');
+  });
+
   it('exposes the evidence mutation through the frozen rewrite surface', () => {
     expect(existsSync(`${root}/src/app/api/v1/resume-evidence/[id]/route.ts`)).toBe(true);
     const config = readFileSync(`${root}/next.config.ts`, 'utf8');

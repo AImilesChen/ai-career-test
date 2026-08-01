@@ -203,7 +203,12 @@ type PdfTheme = {
   headingAlign?: 'left' | 'center';
   topBand?: number;
   leftRail?: number;
+  rightRail?: number;
+  bottomBand?: number;
   headingFill?: boolean;
+  headingUnderline?: number;
+  headingDoubleRule?: boolean;
+  headingMark?: boolean;
 };
 
 const PDF_THEMES: Record<ExportTemplate, PdfTheme> = {
@@ -214,12 +219,19 @@ const PDF_THEMES: Record<ExportTemplate, PdfTheme> = {
   tech: { accent: [0.08, 0.31, 0.65], body: [0.08, 0.11, 0.15], margin: 46, width: 520, size: 9.6, lineHeight: 13.2, headingSize: 11, headingGap: 17, top: 742, leftRail: 4 },
   'career-switcher': { accent: [0.39, 0.18, 0.38], body: [0.12, 0.09, 0.12], margin: 56, width: 500, size: 10.7, lineHeight: 16, headingSize: 12, headingGap: 22, top: 732, headingFill: true },
   graduate: { accent: [0.12, 0.36, 0.24], body: [0.08, 0.13, 0.1], margin: 58, width: 496, size: 10.4, lineHeight: 16.4, headingSize: 11.5, headingGap: 21, top: 730, leftRail: 2 },
+  'contemporary-clean': { accent: [0.27, 0.39, 0.42], body: [0.1, 0.15, 0.16], margin: 66, width: 480, size: 10.3, lineHeight: 16.5, headingSize: 11, headingGap: 22, top: 728, topBand: 3, headingUnderline: 58 },
+  'sales-impact': { accent: [0.48, 0.12, 0.2], body: [0.14, 0.08, 0.1], margin: 50, width: 512, size: 10.4, lineHeight: 14.7, headingSize: 12.4, headingGap: 21, top: 716, topBand: 20, headingFill: true, headingUnderline: 512 },
+  'project-portfolio': { accent: [0.26, 0.25, 0.58], body: [0.1, 0.1, 0.18], margin: 62, width: 486, size: 10.1, lineHeight: 15.2, headingSize: 11.6, headingGap: 20, top: 736, leftRail: 7, headingMark: true },
+  'academic-research': { accent: [0.16, 0.17, 0.19], body: [0.08, 0.08, 0.09], margin: 70, width: 472, size: 10.5, lineHeight: 16.2, headingSize: 11.2, headingGap: 22, top: 720, headingAlign: 'center', headingDoubleRule: true },
+  'one-page-focus': { accent: [0.2, 0.25, 0.27], body: [0.08, 0.1, 0.11], margin: 42, width: 528, size: 9.2, lineHeight: 12.4, headingSize: 10.4, headingGap: 16, top: 748, rightRail: 3, bottomBand: 5, headingUnderline: 34 },
 };
 
 function decoratePdfPage(page: PDFPage, theme: PdfTheme): void {
   const accent = rgb(...theme.accent);
   if (theme.topBand) page.drawRectangle({ x: 0, y: 792 - theme.topBand, width: 612, height: theme.topBand, color: accent });
   if (theme.leftRail) page.drawRectangle({ x: theme.margin - 14, y: 42, width: theme.leftRail, height: 708, color: accent, opacity: 0.85 });
+  if (theme.rightRail) page.drawRectangle({ x: 612 - theme.margin + 10, y: 42, width: theme.rightRail, height: 708, color: accent, opacity: 0.75 });
+  if (theme.bottomBand) page.drawRectangle({ x: 0, y: 0, width: 612, height: theme.bottomBand, color: accent });
 }
 
 export async function buildPdf(text: string, template: ExportTemplate, fontLoader?: ResumeFontLoader): Promise<Uint8Array> {
@@ -260,6 +272,12 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         run += character;
       }
       flush();
+      if (heading && theme.headingMark) page.drawRectangle({ x: theme.margin - 10, y: y - 1, width: 4, height: lineSize + 2, color: accent });
+      if (heading && theme.headingUnderline) page.drawRectangle({ x: theme.margin, y: y - 6, width: theme.headingUnderline, height: 1.4, color: accent, opacity: 0.8 });
+      if (heading && theme.headingDoubleRule) {
+        page.drawRectangle({ x: theme.margin, y: y - 6, width: theme.width, height: 0.8, color: accent, opacity: 0.7 });
+        page.drawRectangle({ x: theme.margin, y: y - 9, width: theme.width, height: 0.5, color: accent, opacity: 0.45 });
+      }
       if (heading && template === 'modern') page.drawRectangle({ x: theme.margin, y: y - 6, width: 38, height: 2, color: accent });
       if (heading && template === 'executive') page.drawRectangle({ x: theme.margin, y: y - 7, width: theme.width, height: 1, color: accent, opacity: 0.6 });
       y -= heading ? theme.headingGap : theme.lineHeight;

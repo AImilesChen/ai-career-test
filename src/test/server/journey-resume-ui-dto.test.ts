@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { markResumeEvidenceDirty, normalizeTemplate, serializeResumeDraft } from '@/components/journey/PrivateResumeBuilder';
+import { markResumeEvidenceDirty, normalizeTemplate, serializeResumeDraft, templateAfterProjectReload } from '@/components/journey/PrivateResumeBuilder';
 
 describe('Resume Builder writable draft DTO', () => {
+  it('preserves an unsaved layout selection across reload-producing editor actions', () => {
+    expect(templateAfterProjectReload('classic', 'academic-research', true)).toBe('academic-research');
+    expect(templateAfterProjectReload('classic', 'academic-research', false)).toBe('classic');
+  });
+
   it('normalizes every untrusted template value at the export boundary', () => {
-    for (const template of ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate']) {
+    for (const template of ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate', 'contemporary-clean', 'sales-impact', 'project-portfolio', 'academic-research', 'one-page-focus']) {
       expect(normalizeTemplate(template)).toBe(template);
     }
     expect(normalizeTemplate('custom')).toBe('modern');
@@ -16,8 +21,9 @@ describe('Resume Builder writable draft DTO', () => {
       id: 'resume_evidence_12345678', evidenceType: 'experience', factText: 'Led launch',
       sourceType: 'user_asserted', userAsserted: true, confirmed: true,
       version: 9, etag: '"9"', createdAt: '2026-07-30T10:00:00Z', updatedAt: '2026-07-30T11:00:00Z',
-    } as InputEvidence], 'resume_project_12345678');
+    } as InputEvidence], 'resume_project_12345678', 'project-portfolio');
 
+    expect(payload.template).toBe('project-portfolio');
     expect(payload.evidence).toEqual([{
       id: 'resume_evidence_12345678', evidenceType: 'experience', factText: 'Led launch',
       sourceType: 'user_asserted', userAsserted: true, confirmed: true,

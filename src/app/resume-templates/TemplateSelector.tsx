@@ -73,6 +73,36 @@ const templates: readonly Template[] = [
     structure: ['Education and projects emphasized', 'Coursework kept secondary', 'Early evidence made scannable'],
     sample: { role: 'Marketing Graduate', company: 'State University · Class of 2026', summary: 'Early-career marketer with project evidence in research and campaign analysis.', achievement: 'Analyzed 1,200 survey responses for a capstone launch plan.', skills: 'Research · Campaigns · Data analysis' },
   },
+  {
+    id: 'contemporary-clean', href: '/workspace/resumes/new?template=contemporary-clean', name: 'Contemporary Clean', category: 'Versatile professional', filter: 'modern-business',
+    fit: 'For general professional applications that need a current, spacious layout without looking overly styled.', density: 'Airy structure', style: 'Soft slate',
+    structure: ['Quiet modern hierarchy', 'Flexible section balance', 'Clean universal presentation'],
+    sample: { role: 'Program Manager', company: 'Harbor Systems · 2020–Present', summary: 'Program manager coordinating clear decisions across operations and product teams.', achievement: 'Delivered a portfolio of six initiatives with 92% on-time milestones.', skills: 'Programs · Operations · Stakeholders' },
+  },
+  {
+    id: 'sales-impact', href: '/workspace/resumes/new?template=sales-impact', name: 'Sales Impact', category: 'Sales & growth', filter: 'modern-business',
+    fit: 'For sales, partnerships, and growth candidates whose strongest evidence is revenue, pipeline, and conversion impact.', density: 'Metrics forward', style: 'Burgundy band',
+    structure: ['Commercial result first', 'Prominent quantified wins', 'Fast account-level scanning'],
+    sample: { role: 'Enterprise Account Executive', company: 'Arc Revenue · 2021–Present', summary: 'Enterprise seller building durable pipeline through disciplined discovery and account planning.', achievement: 'Closed $1.4M in new annual revenue at 118% of target.', skills: 'Enterprise sales · Pipeline · Negotiation' },
+  },
+  {
+    id: 'project-portfolio', href: '/workspace/resumes/new?template=project-portfolio', name: 'Project Portfolio', category: 'Projects & delivery', filter: 'technical',
+    fit: 'For product, design, consulting, and technical candidates who need selected projects to carry the evidence.', density: 'Split evidence', style: 'Indigo rail',
+    structure: ['Project-led main column', 'Skills in a compact side column', 'Outcome and role shown together'],
+    sample: { role: 'Product Designer', company: 'Independent portfolio · 2022–Present', summary: 'Designer turning research findings into accessible product flows and measurable outcomes.', achievement: 'Redesigned onboarding and increased first-task completion by 31%.', skills: 'Product design · Research · Prototyping' },
+  },
+  {
+    id: 'academic-research', href: '/workspace/resumes/new?template=academic-research', name: 'Academic Research', category: 'Research & education', filter: 'classic-formal',
+    fit: 'For research, policy, education, and graduate applications where education and rigorous project context matter.', density: 'Formal detail', style: 'Ink serif',
+    structure: ['Education receives early emphasis', 'Research context stays readable', 'Conservative scholarly rhythm'],
+    sample: { role: 'Research Associate', company: 'Civic Policy Institute · 2021–Present', summary: 'Mixed-methods researcher translating complex evidence into clear policy recommendations.', achievement: 'Co-authored a regional labor study using 18,000 anonymized records.', skills: 'Research methods · Policy · Statistics' },
+  },
+  {
+    id: 'one-page-focus', href: '/workspace/resumes/new?template=one-page-focus', name: 'One-Page Focus', category: 'Concise experience', filter: 'technical',
+    fit: 'For experienced candidates who need a dense one-page presentation with minimal decoration and no wasted space.', density: 'High density', style: 'Graphite edge',
+    structure: ['Tight one-page rhythm', 'Compact skills alongside evidence', 'Short section transitions'],
+    sample: { role: 'Data Operations Lead', company: 'Metric House · 2019–Present', summary: 'Operations lead improving data quality, reporting speed, and accountable delivery.', achievement: 'Cut weekly reporting time from nine hours to two through workflow automation.', skills: 'Data operations · SQL · Automation' },
+  },
 ];
 
 function TemplatePreview({ template, full = false }: { template: Template; full?: boolean }) {

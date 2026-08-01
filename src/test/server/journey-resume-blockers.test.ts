@@ -93,7 +93,7 @@ describe('Resume Builder v2 blocker contracts', () => {
 
   it('strictly rejects malformed create-project target and ATS candidate fields', () => {
     expect(validateCreateResumeProjectInput({ title: 'PM resume', targetCareerId: null, targetJobId: null, atsCandidateIds: [] })).toEqual({
-      title: 'PM resume', targetCareerId: null, targetJobId: null, atsCandidateIds: [],
+      title: 'PM resume', targetCareerId: null, targetJobId: null, atsCandidateIds: [], template: 'modern',
     });
     for (const body of [
       { title: 'PM resume', targetCareerId: 7 },

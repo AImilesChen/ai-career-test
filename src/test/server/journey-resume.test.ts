@@ -26,7 +26,10 @@ import {
   assertAcceptedSuggestion,
   assertVersionEvidence,
   listResumeProjects,
+  resolveResumeDraftTemplate,
   resumeRetention,
+  validateCreateResumeProjectInput,
+  validateResumeDraftInput,
 } from '@/lib/server/journey-resume';
 
 describe('Batch4 Resume Builder v2 contracts', () => {
@@ -71,5 +74,23 @@ describe('Batch4 Resume Builder v2 contracts', () => {
       exportDeleteAt: '2026-08-06T00:00:00.000Z',
       downloadExpiresAt: '2026-07-30T00:15:00.000Z',
     });
+  });
+
+  it('validates and preserves a supported template on project creation and draft save', () => {
+    expect(validateCreateResumeProjectInput({ title: 'Research CV', template: 'academic-research' }).template).toBe('academic-research');
+    const draft = validateResumeDraftInput({
+      template: 'one-page-focus',
+      evidence: [{ id: 'evidence_12345678', evidenceType: 'experience', factText: 'Reduced reporting time by 70%.' }],
+      sections: [{ id: 'section_12345678', sectionType: 'experience', evidenceIds: ['evidence_12345678'], position: 0 }],
+    });
+    expect(draft.template).toBe('one-page-focus');
+    const legacyDraft = validateResumeDraftInput({
+      evidence: [{ id: 'evidence_12345678', evidenceType: 'experience', factText: 'Reduced reporting time by 70%.' }],
+      sections: [{ id: 'section_12345678', sectionType: 'experience', evidenceIds: ['evidence_12345678'], position: 0 }],
+    });
+    expect(legacyDraft.template).toBeUndefined();
+    expect(resolveResumeDraftTemplate(legacyDraft.template, 'academic-research')).toBe('academic-research');
+    expect(resolveResumeDraftTemplate(undefined, 'unknown')).toBe('modern');
+    expect(() => validateCreateResumeProjectInput({ title: 'Bad template', template: 'custom' })).toThrowError(expect.objectContaining({ status: 422, code: 'JSON_REQUIRED' }));
   });
 });

@@ -35,7 +35,7 @@ describe('deterministic private resume pipeline', () => {
   });
 
   it('renders every public template as a genuinely distinct PDF preset', async () => {
-    const templates = ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate'] as const;
+    const templates = ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate', 'contemporary-clean', 'sales-impact', 'project-portfolio', 'academic-research', 'one-page-focus'] as const;
     const outputs = await Promise.all(templates.map((template) => buildPdf(resume, template as never, testResumeFontLoader)));
     const signatures = outputs.map((bytes) => Buffer.from(bytes).toString('base64'));
     expect(new Set(signatures).size).toBe(templates.length);

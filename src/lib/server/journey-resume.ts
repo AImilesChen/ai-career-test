@@ -1,5 +1,5 @@
 import { JourneyError } from '@/lib/journey-contract';
-import { isResumeTemplate } from '@/lib/resume-templates';
+import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
 import { buildPdf } from './resume-pipeline';
 import { constantTimeEqual } from './crypto';
 import { env } from './env';
@@ -8,7 +8,7 @@ import { getCsrfTokenFromHeader } from './session';
 
 type Row = Record<string, unknown>;
 type EvidenceInput = { id?: string; evidenceType: string; factText: string; sourceType?: string; userAsserted?: boolean; confirmed?: boolean };
-type CreateProjectInput = { title: string; targetCareerId: string | null; targetJobId: string | null; atsCandidateIds: string[] };
+type CreateProjectInput = { title: string; targetCareerId: string | null; targetJobId: string | null; atsCandidateIds: string[]; template: ResumeTemplate };
 type SectionInput = { id?: string; sectionType: string; evidenceIds: string[]; position: number };
 type EvidenceState = { id: string; userAsserted: boolean; confirmed: boolean };
 type R2Object = { body: ReadableStream; arrayBuffer(): Promise<ArrayBuffer> };
@@ -70,7 +70,7 @@ function strictObject(value: unknown, allowed: readonly string[], required: read
 }
 
 export function validateCreateResumeProjectInput(value: unknown): CreateProjectInput {
-  const body = strictObject(value, ['title', 'targetCareerId', 'targetJobId', 'atsCandidateIds'], ['title']);
+  const body = strictObject(value, ['title', 'targetCareerId', 'targetJobId', 'atsCandidateIds', 'template'], ['title']);
   const optionalId = (field: 'targetCareerId' | 'targetJobId'): string | null => {
     const raw = body[field];
     if (raw === undefined || raw === null) return null;
@@ -90,7 +90,9 @@ export function validateCreateResumeProjectInput(value: unknown): CreateProjectI
     });
   }
   if (atsCandidateIds.length > 50 || new Set(atsCandidateIds).size !== atsCandidateIds.length) fail('JSON_REQUIRED', 422);
-  return { title: title(body.title), targetCareerId: optionalId('targetCareerId'), targetJobId: optionalId('targetJobId'), atsCandidateIds };
+  const template = body.template === undefined ? 'modern' : body.template;
+  if (!isResumeTemplate(template)) fail('JSON_REQUIRED', 422);
+  return { title: title(body.title), targetCareerId: optionalId('targetCareerId'), targetJobId: optionalId('targetJobId'), atsCandidateIds, template };
 }
 
 export function formatResumeEtag(version: number): string {
@@ -118,7 +120,7 @@ export function assertResumeCsrf(request: Request, sessionToken: string): void {
 }
 
 function projectDto(row: Row): Row {
-  return { id: row.id, targetCareerId: row.target_career_id || null, targetJobId: row.target_job_id || null, title: row.title, status: row.status, version: Number(row.version), createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, targetCareerId: row.target_career_id || null, targetJobId: row.target_job_id || null, title: row.title, template: isResumeTemplate(row.selected_template) ? row.selected_template : 'modern', status: row.status, version: Number(row.version), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 function evidenceDto(row: Row): Row {
   const version = Number(row.version || 1);
@@ -306,15 +308,15 @@ export async function createResumeProject(request: Request): Promise<Row> {
   const at = now();
   const deleteAt = resumeRetention(new Date(at)).privateDeleteAt;
   const statements: ReturnType<JourneyDb['prepare']>[] = [
-    db().prepare(`INSERT INTO resume_projects_v2 (id,user_id,target_career_id,target_job_id,title,status,version,created_at,updated_at,delete_at)
-      VALUES (?,?,?,?,?,'draft',1,?,?,?)`).bind(projectId, session.userId, input.targetCareerId, input.targetJobId, input.title, at, at, deleteAt),
+    db().prepare(`INSERT INTO resume_projects_v2 (id,user_id,target_career_id,target_job_id,title,selected_template,status,version,created_at,updated_at,delete_at)
+      VALUES (?,?,?,?,?,?,'draft',1,?,?,?)`).bind(projectId, session.userId, input.targetCareerId, input.targetJobId, input.title, input.template, at, at, deleteAt),
   ];
   for (const candidate of candidates) {
     statements.push(db().prepare(`INSERT INTO resume_evidence_items
       (id,project_id,user_id,evidence_type,fact_text,source_type,user_asserted,confirmed,created_at,version,updated_at)
       VALUES (?,?,?,'experience',?,?,0,1,?,1,?)`).bind(id('resume_evidence'), projectId, session.userId, String(candidate.proposed_text || candidate.source_text), `ats_confirmed:${candidate.id}`, at, at));
   }
-  const response = { id: projectId, project: { id: projectId, targetCareerId: input.targetCareerId, targetJobId: input.targetJobId, title: input.title, status: 'draft', version: 1, createdAt: at, updatedAt: at }, copiedEvidenceCount: candidates.length };
+  const response = { id: projectId, project: { id: projectId, targetCareerId: input.targetCareerId, targetJobId: input.targetJobId, title: input.title, template: input.template, status: 'draft', version: 1, createdAt: at, updatedAt: at }, copiedEvidenceCount: candidates.length };
   statements.push(completeJobStatement(session.userId, requestKey, replay.hash, replay.leaseToken, response, at));
   await runAtomic(statements, session.userId, requestKey, replay.hash, replay.leaseToken);
   return response;
@@ -366,11 +368,11 @@ export async function patchResumeProject(request: Request, projectId: string): P
   });
 }
 
-const DRAFT_KEYS = new Set(['evidence', 'sections']);
+const DRAFT_KEYS = new Set(['evidence', 'sections', 'template']);
 const EVIDENCE_KEYS = new Set(['id', 'evidenceType', 'factText', 'sourceType', 'userAsserted', 'confirmed']);
 const SECTION_KEYS = new Set(['id', 'sectionType', 'evidenceIds', 'position']);
 
-export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]; sections: SectionInput[] } {
+export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]; sections: SectionInput[]; template?: ResumeTemplate } {
   strictObject(body, [...DRAFT_KEYS], ['evidence', 'sections']);
   if (!Array.isArray(body.evidence) || !Array.isArray(body.sections) || body.evidence.length < 1 || body.sections.length < 1 || body.evidence.length > 100 || body.sections.length > 20) fail('JSON_REQUIRED', 422);
   const evidenceRows = body.evidence as unknown[];
@@ -408,7 +410,13 @@ export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]
   });
   const allReferences = sections.flatMap((item) => item.evidenceIds);
   if (new Set(sections.map((item) => item.id)).size !== sections.length || new Set(sections.map((item) => item.position)).size !== sections.length || new Set(allReferences).size !== allReferences.length) fail('JSON_REQUIRED', 422);
-  return { evidence, sections };
+  if (body.template !== undefined && !isResumeTemplate(body.template)) fail('JSON_REQUIRED', 422);
+  return { evidence, sections, ...(body.template === undefined ? {} : { template: body.template as ResumeTemplate }) };
+}
+
+export function resolveResumeDraftTemplate(requested: ResumeTemplate | undefined, persisted: unknown): ResumeTemplate {
+  if (requested) return requested;
+  return isResumeTemplate(persisted) ? persisted : 'modern';
 }
 
 export function normalizeResumeEvidenceForSave(input: EvidenceInput[], existing: Row[]): EvidenceInput[] {
@@ -470,17 +478,18 @@ export async function saveResumeDraft(request: Request, projectId: string): Prom
   if (replay.replay) return replay.replay;
   return withClaim(session.userId, requestKey, replay.hash, replay.leaseToken, async () => {
   await rateLimit(session.userId, 'resume_v2_draft', 60);
-  await ownedProject(session.userId, projectId);
+  const current = await ownedProject(session.userId, projectId);
+  const template = resolveResumeDraftTemplate(input.template, current.selected_template);
   const existingEvidence = await db().prepare(`SELECT id,evidence_type,fact_text,source_type,user_asserted,confirmed,version
     FROM resume_evidence_items WHERE project_id=? AND user_id=?`).bind(projectId, session.userId).all<Row>();
   const normalizedEvidence = normalizeResumeEvidenceForSave(input.evidence, existingEvidence.results);
   const existingEvidenceById = new Map(existingEvidence.results.map((item) => [String(item.id), item]));
   const at = now();
   const writeToken = id('resume_write');
-  const response = { id: projectId, $etag: formatResumeEtag(expected + 1), projectId, version: expected + 1, evidenceCount: normalizedEvidence.length, sectionCount: input.sections.length, updatedAt: at };
+  const response = { id: projectId, $etag: formatResumeEtag(expected + 1), projectId, template, version: expected + 1, evidenceCount: normalizedEvidence.length, sectionCount: input.sections.length, updatedAt: at };
   const statements: ReturnType<JourneyDb['prepare']>[] = [
-    db().prepare(`UPDATE resume_projects_v2 SET version=version+1,updated_at=?,draft_write_token=? WHERE id=? AND user_id=? AND version=?
-      AND status NOT IN ('deletion_requested','deleted') AND delete_at>?`).bind(at, writeToken, projectId, session.userId, expected, at),
+    db().prepare(`UPDATE resume_projects_v2 SET selected_template=?,version=version+1,updated_at=?,draft_write_token=? WHERE id=? AND user_id=? AND version=?
+      AND status NOT IN ('deletion_requested','deleted') AND delete_at>?`).bind(template, at, writeToken, projectId, session.userId, expected, at),
     db().prepare(`DELETE FROM resume_suggestions_v2 WHERE project_id=? AND user_id=? AND EXISTS
       (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND draft_write_token=?)`).bind(projectId, session.userId, projectId, session.userId, writeToken),
     db().prepare(`DELETE FROM resume_sections_v2 WHERE project_id=? AND user_id=? AND EXISTS

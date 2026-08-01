@@ -18,8 +18,8 @@ const backendChecks = {
 const allowedMissingNames = new Set([
   'DB', 'REPORTS_BUCKET', 'RESUME_BUCKET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
   'SESSION_SECRET', 'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET',
-  'STRIPE_TEST_PRICE_REPORT', 'STRIPE_TEST_PRICE_RESUME', 'DEEPSEEK_API_KEY',
-  'DEEPSEEK_BASE_URL', 'DEEPSEEK_MODEL', 'RESEND_API_KEY', 'RESEND_FROM',
+  'STRIPE_TEST_PRICE_REPORT', 'STRIPE_TEST_PRICE_RESUME', 'OPENROUTER_API_KEY',
+  'OPENROUTER_BASE_URL', 'OPENROUTER_MODEL', 'RESEND_API_KEY', 'RESEND_FROM',
 ]);
 const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '');
 const codePresent = (file, marker) => {
@@ -60,7 +60,7 @@ const report = {
       'private REPORTS_BUCKET and RESUME_BUCKET put/get/delete exercises',
       'Google OAuth authorization/callback/session exercise',
       'Stripe Test checkout/webhook/refund-entitlement exercise where payment is enabled',
-      'DeepSeek direct report generation and private PDF download exercise',
+      'OpenRouter report generation and private PDF download exercise',
       'Resend delivery exercise',
       'deployed same-origin route smoke',
       'production privacy-data-flow review',

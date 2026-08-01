@@ -23,7 +23,7 @@ OAuth credentials and refresh tokens belong only in the backend secret store. Th
 
 ## AI report and PDF
 
-- Report generation uses the backend-only `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, and `DEEPSEEK_MODEL` contract. Requests go directly to the official DeepSeek API at `https://api.deepseek.com` using only `deepseek-v4-pro`, with thinking explicitly disabled. Legacy `OPENROUTER_*`, `OPENAI_*`, arbitrary base URLs/models, and provider fallback fail closed.
+- Report generation uses the backend-only `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, and `OPENROUTER_MODEL` contract. Requests go through OpenRouter only and the downstream model must be in the `openai/*` namespace; legacy `OPENAI_*`, direct OpenAI, DeepSeek, and other model providers fail closed.
 - Only anonymous, versioned scoring output and a legacy aggregate summary are sent to the model. Identity, email, user/session IDs, resume content, and raw assessment answers are excluded.
 - `POST /v1/assessments/:id/report-jobs` starts an entitled backend generation job.
 - `GET /v1/report-jobs/:id` exposes queued, generating, ready, or failed state.
@@ -47,7 +47,7 @@ GSC/Bing metadata renders only when verification values are provided. Robots, si
 
 ## Safe preflight
 
-Run `npm run preflight`. Its JSON is split into `CODE`, `BOUND_RUNTIME`, `RUNTIME_CONFIGURATION`, and `LAUNCH`. It prints only allowlisted configuration names and boolean/status evidence—never configuration values. The health route reports configuration presence and shape (`evidence: configuration_presence_only`); it does not exercise D1, R2, OAuth, Stripe, DeepSeek, or Resend end to end. Missing, malformed, unknown, unreachable, and `external_gate` payloads fail closed. Even a complete `configuration_ready` payload exits 1 with `LAUNCH.status: external_e2e_required`; launch approval requires separate deployed E2E evidence for every critical integration. An unset explicit API base uses the same-origin application default while leaving the runtime probe pending.
+Run `npm run preflight`. Its JSON is split into `CODE`, `BOUND_RUNTIME`, `RUNTIME_CONFIGURATION`, and `LAUNCH`. It prints only allowlisted configuration names and boolean/status evidence—never configuration values. The health route reports configuration presence and shape (`evidence: configuration_presence_only`); it does not exercise D1, R2, OAuth, Stripe, OpenRouter, or Resend end to end. Missing, malformed, unknown, unreachable, and `external_gate` payloads fail closed. Even a complete `configuration_ready` payload exits 1 with `LAUNCH.status: external_e2e_required`; launch approval requires separate deployed E2E evidence for every critical integration. An unset explicit API base uses the same-origin application default while leaving the runtime probe pending.
 
 ## Production switch checklist (not authorized in this task)
 

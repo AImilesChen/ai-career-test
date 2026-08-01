@@ -51,7 +51,7 @@ Never print or commit values. Configure only through Cloudflare secrets/variable
 - URLs/origins: `BASE_URL`, `FRONTEND_ORIGIN`, `GOOGLE_REDIRECT_URI`
 - Auth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`
 - Stripe Test only: `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_PRICE_REPORT`, `STRIPE_TEST_PRICE_RESUME`
-- Report provider: `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL` (must resolve to `https://api.deepseek.com`), optional `DEEPSEEK_MODEL` (must equal `deepseek-v4-pro`; thinking is disabled; OpenRouter/OpenAI and arbitrary providers are rejected)
+- Report provider: `OPENROUTER_API_KEY`, optional `OPENROUTER_BASE_URL` (must resolve to `https://openrouter.ai/api/v1`), optional `OPENROUTER_MODEL` (must use the `openai/*` namespace; DeepSeek and direct OpenAI are rejected)
 - Required mail delivery: `RESEND_API_KEY`, `RESEND_FROM`
 
 `GET /v1/health/integrations` must return `external_gate` until every required launch category, including email delivery, is present. The endpoint returns names/statuses only, never values.

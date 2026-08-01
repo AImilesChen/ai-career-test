@@ -50,11 +50,11 @@ describe('DeepSeek direct report provider contract', () => {
     expect(body).toEqual({
       model: 'deepseek-v4-pro',
       messages: [
-        { role: 'system', content: 'You are a career psychology report writer.' },
+        { role: 'system', content: 'Be concise. Follow the exact section and sentence counts.' },
         { role: 'user', content: 'aggregate prompt' },
       ],
-      max_tokens: 6000,
-      temperature: 0.7,
+      max_tokens: 1200,
+      temperature: 0.3,
       thinking: { type: 'disabled' },
     });
     expect(JSON.stringify(body)).not.toMatch(/openrouter|openai|fallback|provider/i);

@@ -356,18 +356,18 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
 }
 
 export function buildReportPrompt(assessmentData: unknown): string {
-  return `Write a detailed, personalized AI career report based only on the following aggregate assessment data. Use clear Markdown headings and substantive, specific explanations. Include these sections in order:
-1. Executive summary and interpretation limits
-2. Interests profile
-3. Personality and work-style profile
-4. Work-values profile
-5. Skills and AI-readiness profile
-6. Top 5 career matches, each with fit evidence, trade-offs, and a validation experiment
-7. Skill gaps and a practical development plan
-8. AI risk and AI leverage observations
-9. A detailed 30/60/90-day roadmap
-10. Resume positioning and interview preparation themes
-Keep it supportive and non-deterministic. Never claim this is professional career advice or promise an employment outcome. Do not invent personal facts that are absent from the aggregate data.
+  return `Create a compact career report from only the aggregate assessment data below. Output exactly these Markdown headings, in order, and no introduction:
+## 1. Executive summary and limits
+## 2. Interests
+## 3. Personality and work style
+## 4. Work values
+## 5. Skills and AI readiness
+## 6. Top 5 career matches
+## 7. Skill gaps and development
+## 8. AI risk and leverage
+## 9. 30/60/90-day roadmap
+## 10. Resume and interview themes
+Sections 1-5 and 7-10: exactly 2 concise sentences each. Section 6: exactly 5 one-sentence bullets, each naming the role, fit evidence, one trade-off, and one validation experiment. Be supportive and non-deterministic. Never claim this is professional career advice or promise an employment outcome. Do not invent personal facts that are absent from the aggregate data. Complete all headings.
 Assessment data: ${JSON.stringify(assessmentData)}`;
 }
 

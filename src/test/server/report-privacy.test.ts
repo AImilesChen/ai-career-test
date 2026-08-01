@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { anonymousAssessmentData } from '@/lib/server/reports';
+import { anonymousAssessmentData, buildReportPrompt } from '@/lib/server/reports';
 
 describe('LLM report privacy boundary', () => {
+  it('constrains DeepSeek to a compact ten-section report that fits the request timeout', () => {
+    const prompt = buildReportPrompt({ scoring: { totals: { skills: 66 } } });
+    for (let section = 1; section <= 10; section += 1) {
+      expect(prompt).toContain(`## ${section}.`);
+    }
+    expect(prompt).toContain('exactly 2 concise sentences each');
+    expect(prompt).toContain('exactly 5 one-sentence bullets');
+    expect(prompt).toContain('Complete all headings');
+    expect(prompt).not.toContain('detailed, personalized');
+  });
   it('uses a field allowlist and strips identity, raw answers, free text, and unknown future fields', () => {
     const scoring = {
       riasec: { investigative: 88, injectedEmail: 'person@example.com' },

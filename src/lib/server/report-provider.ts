@@ -53,11 +53,11 @@ export function buildDeepSeekChatRequest(model: string, prompt: string) {
   return {
     model,
     messages: [
-      { role: 'system', content: 'You are a career psychology report writer.' },
+      { role: 'system', content: 'Be concise. Follow the exact section and sentence counts.' },
       { role: 'user', content: prompt },
     ],
-    max_tokens: 6000,
-    temperature: 0.7,
+    max_tokens: 1200,
+    temperature: 0.3,
     thinking: { type: 'disabled' as const },
   };
 }

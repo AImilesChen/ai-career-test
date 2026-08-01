@@ -49,4 +49,41 @@ describe('resume workspace access states', () => {
     expect(screen.getByRole('link', { name: 'Preview Career Growth' })).toHaveAttribute('href', '/growth');
     expect(screen.getByRole('link', { name: 'Start a free assessment' })).toHaveAttribute('href', '/test');
   });
+
+  it('keeps a ready paid report recoverable from My Reports with a direct delivery link', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
+      orderId: 'order-1', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/results/assessment-1#full-report');
+  });
+
+  it('does not describe an unpaid checkout as report generation', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
+      orderId: 'order-pending', assessmentId: 'assessment-pending', plan: 'report', status: 'checkout_pending', entitlement: 'pending', reportStatus: null, fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findAllByText('Payment pending')).toHaveLength(2);
+    expect(screen.getByText(/payment is not yet fulfilled/i)).toBeInTheDocument();
+    expect(screen.queryByText('Generating')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /report/i })).not.toBeInTheDocument();
+  });
+
+  it('uses the configured support email for a non-retryable failed report', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
+      orderId: 'order-failed', assessmentId: 'assessment-failed', plan: 'report', status: 'failed', entitlement: 'pending', reportStatus: 'failed_final', fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByRole('link', { name: 'Contact support' })).toHaveAttribute('href', 'mailto:support@aicareertest.work');
+  });
 });

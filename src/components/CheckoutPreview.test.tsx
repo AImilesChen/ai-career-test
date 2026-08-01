@@ -1,10 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { CheckoutPreview } from './CheckoutPreview';
 
+vi.mock('@/components/PaidReportPanel', () => ({
+  PaidReportPanel: ({ assessmentId, autoStart }: { assessmentId: string; autoStart?: boolean }) => (
+    <div data-testid="paid-report-delivery">Delivery {assessmentId} {autoStart ? 'starts automatically' : ''}</div>
+  ),
+}));
+
 describe('CheckoutPreview return state', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
   it('shows the frozen tax-inclusive one-time prices', () => {
     render(<CheckoutPreview initial="report" assessmentId="ast-test-123" />);
     expect(screen.getAllByText('$9.99').length).toBeGreaterThan(0);
@@ -57,5 +66,73 @@ describe('CheckoutPreview return state', () => {
     expect(screen.getByRole('link', { name: /Activate your 90-day plan/i })).toHaveAttribute('href', '/growth');
     expect(screen.queryByRole('link', { name: /Open your report/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your report is available/i)).not.toBeInTheDocument();
+  });
+
+  it('automatically refreshes a verified processing order until the report is fulfilled', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'getOrderByCheckoutSession')
+      .mockResolvedValueOnce({ id: 'order-poll', status: 'paid', entitlement: 'pending', plan: 'report', assessmentId: 'assessment-poll' })
+      .mockResolvedValueOnce({ id: 'order-poll', status: 'paid', entitlement: 'pending', plan: 'report', assessmentId: 'assessment-poll' })
+      .mockResolvedValueOnce({ id: 'order-poll', status: 'fulfilled', entitlement: 'active', plan: 'report', assessmentId: 'assessment-poll' });
+    vi.spyOn(api, 'getAddonEligibility').mockResolvedValue({ eligible: false });
+    vi.spyOn(api, 'getAssessment').mockResolvedValue({
+      id: 'assessment-poll', totals: { interests: 80, personality: 70, values: 60, skills: 50 }, strongest: 'interests', matches: ['Data Analyst'], scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] }, algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-08-01T00:00:00Z', status: 'complete',
+    } as never);
+
+    render(<CheckoutPreview initial="report" assessmentId="assessment-poll" checkoutSessionId="cs-poll" returnStatus="success" />);
+    await act(async () => {});
+    expect(screen.getByText(/Report fulfillment is still processing/i)).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(screen.getByText(/Report fulfillment is still processing/i)).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(screen.getByRole('heading', { name: 'Your Full Career Report is ready' })).toBeInTheDocument();
+    expect(api.getOrderByCheckoutSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignores an older checkout response after the session reference changes', async () => {
+    let resolveOld!: (value: never) => void;
+    const oldResponse = new Promise<never>((resolve) => { resolveOld = resolve; });
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockImplementation((sessionId) => sessionId === 'cs-old'
+      ? oldResponse
+      : Promise.resolve({ id: 'order-new', status: 'fulfilled', entitlement: 'active', plan: 'report', assessmentId: 'assessment-new' }));
+    vi.spyOn(api, 'getAddonEligibility').mockResolvedValue({ eligible: false });
+    vi.spyOn(api, 'getAssessment').mockResolvedValue(null as never);
+
+    const { rerender } = render(<CheckoutPreview initial="report" assessmentId="assessment-old" checkoutSessionId="cs-old" returnStatus="success" />);
+    rerender(<CheckoutPreview initial="report" assessmentId="assessment-new" checkoutSessionId="cs-new" returnStatus="success" />);
+    expect(await screen.findByRole('link', { name: 'View my full report' })).toHaveAttribute('href', '/results/assessment-new#full-report');
+
+    await act(async () => resolveOld({ id: 'order-old', status: 'fulfilled', entitlement: 'active', plan: 'report', assessmentId: 'assessment-old' } as never));
+    expect(screen.getByRole('link', { name: 'View my full report' })).toHaveAttribute('href', '/results/assessment-new#full-report');
+  });
+
+  it('turns a fulfilled report return into a clear delivery screen with preview and recovery paths', async () => {
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
+      id: 'order-report-2',
+      status: 'fulfilled',
+      entitlement: 'active',
+      plan: 'report',
+      assessmentId: 'assessment-2',
+    });
+    vi.spyOn(api, 'getAddonEligibility').mockResolvedValue({ eligible: false });
+    vi.spyOn(api, 'getAssessment').mockResolvedValue({
+      id: 'assessment-2',
+      totals: { interests: 82, personality: 71, values: 64, skills: 58 },
+      strongest: 'interests',
+      matches: ['Data Analyst', 'Product Analyst'],
+      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 91 }, { title: 'Product Analyst', matchScore: 86 }] },
+      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-08-01T00:00:00Z', status: 'complete',
+    } as never);
+
+    render(<CheckoutPreview initial="report" assessmentId="assessment-2" checkoutSessionId="cs-test-3" returnStatus="success" />);
+
+    expect(await screen.findByRole('heading', { name: 'Your Full Career Report is ready' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View my full report' })).toHaveAttribute('href', '/results/assessment-2#full-report');
+    expect(screen.getByRole('link', { name: 'Find it later in My Reports' })).toHaveAttribute('href', '/workspace?tab=reports');
+    expect(screen.getByText('Data Analyst')).toBeInTheDocument();
+    expect(screen.getByTestId('paid-report-delivery')).toHaveTextContent('starts automatically');
+    expect(screen.queryByRole('radiogroup', { name: 'Report option' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh verified order status' })).not.toBeInTheDocument();
   });
 });

@@ -123,6 +123,15 @@ export async function createAssessment(
 
 export async function getAssessment(id: string, sessionId: string): Promise<AssessmentResult | null> {
   const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ? AND session_id = ?').bind(id, sessionId).first();
+  return deserializeAssessment(row);
+}
+
+export async function getAssessmentForUser(id: string, userId: string): Promise<AssessmentResult | null> {
+  const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ? AND user_id = ?').bind(id, userId).first();
+  return deserializeAssessment(row);
+}
+
+function deserializeAssessment(row: Record<string, unknown> | null): AssessmentResult | null {
   if (!row) return null;
   const totals = JSON.parse(row.totals as string) as Record<Dimension, number>;
   const strongest = row.strongest as Dimension;

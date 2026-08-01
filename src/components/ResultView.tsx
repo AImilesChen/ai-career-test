@@ -59,6 +59,7 @@ export function ResultView({ id }: { id: string }) {
   return (
     <main id="main">
       <section className="section"><div className="shell"><p className="eyebrow">Your Signal Navigator summary</p><h1>{label[data.strongest]}</h1><p className="muted result-intro">Your strongest signal is {data.strongest}. Treat this as a direction to explore, not a fixed label.</p><div className="score-grid">{Object.entries(data.totals).map(([key, value]) => <div className="panel score" key={key}><strong>{key}</strong><span>{Math.round(value)}%</span></div>)}</div></div></section>
+      <div id="full-report" data-testid="full-report" className="full-report-anchor"><PaidReportPanel assessmentId={data.id} /></div>
       <section className="section"><div className="shell"><h2>Top career directions to explore</h2><div className="grid3">{careerMatches.map((match, index) => <article className="panel result-card" key={match.title}><span className="eyebrow">Match {index + 1}</span><h3>{match.title}</h3>{match.matchScore > 0 && <strong>{match.matchScore}% fit</strong>}<p className="muted">Review real job descriptions, speak with someone in the field, and try a small project before making a major decision.</p></article>)}</div></div></section>
       <section className="section"><div className="shell prose panel result-state"><h2>Next step</h2><p className="muted">Explore one match this week and note what feels energizing, realistic, and worth learning.</p><Link className="btn btn-primary" href={`/pricing?assessment_id=${encodeURIComponent(data.id)}`}>View report options</Link></div></section>
       <section className="section result-path-section" data-testid="career-path"><div className="shell">
@@ -94,7 +95,6 @@ export function ResultView({ id }: { id: string }) {
         </ol>
         <p className="result-path-all-tools"><Link className="text-link" href="/workspace?tab=tools#career-toolkit">Open all Career Toolkit tools</Link></p>
       </div></section>
-      <PaidReportPanel assessmentId={data.id} />
     </main>
   );
 }

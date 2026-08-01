@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaidReportPanel } from './PaidReportPanel';
 import { ApiError } from '@/lib/api';
@@ -45,6 +45,34 @@ describe('PaidReportPanel', () => {
     expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
     expect(screen.queryByText(/email|resend/i)).not.toBeInTheDocument();
     expect(resendReport).not.toHaveBeenCalled();
+  });
+
+  it('starts report generation automatically on the verified post-payment delivery screen', async () => {
+    createReportJob.mockResolvedValue({
+      id: 'job-auto',
+      assessmentId: 'result-1',
+      status: 'ready',
+      message: 'Report ready',
+    });
+
+    render(<PaidReportPanel assessmentId="result-1" autoStart />);
+
+    expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
+    expect(createReportJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets delivery state and auto-starts once for a changed assessment', async () => {
+    createReportJob
+      .mockResolvedValueOnce({ id: 'job-1', assessmentId: 'assessment-1', status: 'ready', attemptCount: 1, maxAttempts: 3 })
+      .mockResolvedValueOnce({ id: 'job-2', assessmentId: 'assessment-2', status: 'ready', attemptCount: 1, maxAttempts: 3 });
+
+    const { rerender } = render(<PaidReportPanel assessmentId="assessment-1" autoStart />);
+    expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
+    rerender(<PaidReportPanel assessmentId="assessment-2" autoStart />);
+
+    await waitFor(() => expect(createReportJob).toHaveBeenNthCalledWith(2, 'assessment-2'));
+    expect(createReportJob).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
   });
 
   it('retries the in-site PDF download instead of calling email resend when a link expires', async () => {

@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trackCareerEvent } from '@/lib/analytics';
-import { api, ApiError, type Order } from '@/lib/api';
+import { api, ApiError, type AssessmentResult, type Order } from '@/lib/api';
+import { PaidReportPanel } from '@/components/PaidReportPanel';
 
 const plans = {
   report: { name: 'Full Career Report', price: '$9.99' },
@@ -25,35 +26,65 @@ export function CheckoutPreview({
   const [plan, setPlan] = useState<keyof typeof plans>(valid);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [order, setOrder] = useState<Order | null>(null);
+  const [assessmentPreview, setAssessmentPreview] = useState<AssessmentResult | null>(null);
   const [addonEligible, setAddonEligible] = useState(false);
   const [message, setMessage] = useState(returnStatus === 'cancel' ? 'Checkout was cancelled. No entitlement was created by this page.' : '');
+  const requestGeneration = useRef(0);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function refreshOrder() {
-    if (!checkoutSessionId) return;
+  async function refreshOrder(targetSession = checkoutSessionId, generation = requestGeneration.current) {
+    if (!targetSession || requestGeneration.current !== generation) return;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    pollTimer.current = null;
     setState('loading');
     setMessage('Verifying payment and webhook status with the secure service…');
     try {
-      const verified = await api.getOrderByCheckoutSession(checkoutSessionId);
+      const verified = await api.getOrderByCheckoutSession(targetSession);
+      if (requestGeneration.current !== generation) return;
       setOrder(verified);
       trackCareerEvent('checkout_return', { plan: verified.plan, state: verified.status });
       if (verified.plan === 'report' && verified.status === 'fulfilled' && verified.assessmentId) {
-        const eligibility = await api.getAddonEligibility(verified.assessmentId, verified.id);
+        const [eligibility, preview] = await Promise.all([
+          api.getAddonEligibility(verified.assessmentId, verified.id).catch(() => ({ eligible: false })),
+          api.getAssessment(verified.assessmentId).catch(() => null),
+        ]);
+        if (requestGeneration.current !== generation) return;
         setAddonEligible(eligibility.eligible);
-      } else setAddonEligible(false);
+        setAssessmentPreview(preview);
+      } else {
+        setAddonEligible(false);
+        setAssessmentPreview(null);
+      }
       setMessage('');
       setState('idle');
+      if (!['fulfilled', 'refunded', 'failed'].includes(verified.status)) {
+        pollTimer.current = setTimeout(() => void refreshOrder(targetSession, generation), 2500);
+      }
     } catch (error) {
+      if (requestGeneration.current !== generation) return;
       setState('failed');
       setMessage(error instanceof Error ? error.message : 'Order status could not be verified.');
     }
   }
 
   useEffect(() => {
-    if (checkoutSessionId) void refreshOrder();
+    const generation = requestGeneration.current + 1;
+    requestGeneration.current = generation;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    pollTimer.current = null;
+    setOrder(null);
+    setAssessmentPreview(null);
+    setAddonEligible(false);
+    if (checkoutSessionId) void refreshOrder(checkoutSessionId, generation);
     else if (returnStatus === 'success') {
       setState('failed');
       setMessage('The checkout return is missing a session reference. No paid state is assumed.');
     }
+    return () => {
+      if (requestGeneration.current === generation) requestGeneration.current += 1;
+      if (pollTimer.current) clearTimeout(pollTimer.current);
+      pollTimer.current = null;
+    };
     // The session reference only identifies the lookup; the backend remains authoritative.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutSessionId, returnStatus]);
@@ -113,6 +144,63 @@ export function CheckoutPreview({
             : 'The webhook-backed order is still processing. Refresh before expecting access.'
     : '';
 
+  const deliveredReport = order?.plan === 'report'
+    && order.status === 'fulfilled'
+    && order.entitlement === 'active'
+    && Boolean(order.assessmentId);
+
+  if (deliveredReport && order?.assessmentId) {
+    const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;
+    const topMatches = assessmentPreview?.scoring.careerMatches.slice(0, 2) ?? [];
+    return (
+      <div className="checkout-delivery">
+        <section className="checkout-delivery-hero" aria-labelledby="delivery-title">
+          <span className="status-chip">Payment confirmed · Access active</span>
+          <p className="eyebrow">Your purchase is complete</p>
+          <h1 id="delivery-title">Your Full Career Report is ready</h1>
+          <p className="muted">Your full report and secure PDF are ready from your completed assessment. Open the full report now, download it securely, or return to it later from My Reports.</p>
+          <div className="checkout-delivery-actions">
+            <Link className="btn btn-primary" href={reportHref}>View my full report</Link>
+            <Link className="btn btn-secondary" href="/workspace?tab=reports">Find it later in My Reports</Link>
+          </div>
+        </section>
+
+        {assessmentPreview && (
+          <section className="checkout-report-preview" aria-labelledby="preview-title">
+            <div>
+              <p className="eyebrow">A quick preview</p>
+              <h2 id="preview-title">Your strongest signal: {assessmentPreview.strongest}</h2>
+              <p className="muted">The full report explains why these directions fit and turns them into practical next steps.</p>
+            </div>
+            <div className="checkout-preview-matches">
+              {topMatches.map((match) => (
+                <article key={match.title}>
+                  <strong>{match.title}</strong>
+                  <span>{match.matchScore}% fit</span>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div className="checkout-report-delivery">
+          <PaidReportPanel assessmentId={order.assessmentId} autoStart />
+        </div>
+
+        {addonEligible && (
+          <section className="checkout-delivery-next">
+            <div>
+              <p className="eyebrow">Optional next step</p>
+              <h2>Upgrade to Resume Direction Pack — $10</h2>
+              <p className="muted">Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports to this assessment within 30 days. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
+            </div>
+            <button className="btn btn-secondary" type="button" disabled={state === 'loading'} onClick={addResumeDirection}>Upgrade to Resume Direction Pack — $10</button>
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="checkout-grid">
       <section>
@@ -148,7 +236,7 @@ export function CheckoutPreview({
         <div className="notice"><strong>Stripe Test secure checkout</strong><p>Payment starts only after the service creates a provider-hosted test checkout session. Card details are never collected on this page. URL parameters never grant paid access.</p></div>
         {message && <p role="alert" className="error">{message}</p>}
         {checkoutSessionId ? (
-          <button className="btn btn-secondary" disabled={state === 'loading'} onClick={refreshOrder}>{state === 'loading' ? 'Verifying…' : 'Refresh verified order status'}</button>
+          <button className="btn btn-secondary" disabled={state === 'loading'} onClick={() => void refreshOrder()}>{state === 'loading' ? 'Verifying…' : 'Refresh verified order status'}</button>
         ) : (
           <button className="btn btn-primary" disabled={state === 'loading'} onClick={continueToPayment}>{state === 'loading' ? 'Opening secure checkout…' : state === 'failed' ? 'Try secure checkout again' : 'Continue to secure checkout'}</button>
         )}

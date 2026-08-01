@@ -11,15 +11,27 @@ function stateFromJob(job: ReportJob): ViewState {
   return job.status === 'queued' || job.status === 'generating' || job.status === 'ready' ? job.status : 'failed';
 }
 
-export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
+export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmentId: string; autoStart?: boolean }) {
   const [state, setState] = useState<ViewState>('idle');
   const [jobId, setJobId] = useState('');
   const [message, setMessage] = useState('');
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentAssessment = useRef(assessmentId);
+  const autoStartedFor = useRef('');
 
-  useEffect(() => () => {
+  useEffect(() => {
+    currentAssessment.current = assessmentId;
     if (polling.current) clearTimeout(polling.current);
-  }, []);
+    polling.current = null;
+    setState('idle');
+    setJobId('');
+    setMessage('');
+    return () => {
+      currentAssessment.current = '';
+      if (polling.current) clearTimeout(polling.current);
+      polling.current = null;
+    };
+  }, [assessmentId]);
 
   function handleFailure(error: unknown) {
     const apiError = error instanceof ApiError
@@ -39,58 +51,74 @@ export function PaidReportPanel({ assessmentId }: { assessmentId: string }) {
     }
   }
 
-  async function poll(id: string) {
+  async function poll(id: string, targetAssessment = assessmentId) {
+    if (currentAssessment.current !== targetAssessment) return;
     try {
       const job = await api.getReportJob(id);
+      if (currentAssessment.current !== targetAssessment) return;
       const next = stateFromJob(job);
       setState(next);
       setMessage(job.message || '');
       if (next === 'ready') {
-        trackCareerEvent('report_ready', { assessment_id: assessmentId });
+        trackCareerEvent('report_ready', { assessment_id: targetAssessment });
       } else if (next === 'queued' || next === 'generating') {
-        polling.current = setTimeout(() => void poll(id), 2500);
+        polling.current = setTimeout(() => void poll(id, targetAssessment), 2500);
       }
     } catch (error) {
-      handleFailure(error);
+      if (currentAssessment.current === targetAssessment) handleFailure(error);
     }
   }
 
   async function generate() {
+    const targetAssessment = assessmentId;
     setMessage('');
     setState('queued');
     try {
-      const job = await api.createReportJob(assessmentId);
+      const job = await api.createReportJob(targetAssessment);
+      if (currentAssessment.current !== targetAssessment) return;
       setJobId(job.id);
       const next = stateFromJob(job);
       setState(next);
-      if (next === 'ready') trackCareerEvent('report_ready', { assessment_id: assessmentId });
-      else if (next === 'queued' || next === 'generating') polling.current = setTimeout(() => void poll(job.id), 1000);
+      if (next === 'ready') trackCareerEvent('report_ready', { assessment_id: targetAssessment });
+      else if (next === 'queued' || next === 'generating') polling.current = setTimeout(() => void poll(job.id, targetAssessment), 1000);
     } catch (error) {
-      handleFailure(error);
+      if (currentAssessment.current === targetAssessment) handleFailure(error);
     }
   }
 
+  useEffect(() => {
+    if (!autoStart || autoStartedFor.current === assessmentId) return;
+    autoStartedFor.current = assessmentId;
+    void generate();
+    // This one-shot delivery action is keyed by the verified assessment only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assessmentId, autoStart]);
+
   async function retry() {
     if (!jobId) return void generate();
+    const targetAssessment = assessmentId;
     setState('queued');
     setMessage('');
     try {
       const job = await api.retryReportJob(jobId);
+      if (currentAssessment.current !== targetAssessment) return;
       setState(stateFromJob(job));
-      polling.current = setTimeout(() => void poll(job.id), 1000);
+      polling.current = setTimeout(() => void poll(job.id, targetAssessment), 1000);
     } catch (error) {
-      handleFailure(error);
+      if (currentAssessment.current === targetAssessment) handleFailure(error);
     }
   }
 
   async function download() {
+    const targetAssessment = assessmentId;
     setMessage('Preparing a signed download…');
     try {
-      const report = await api.getReportDownload(assessmentId);
-      trackCareerEvent('report_download', { assessment_id: assessmentId });
+      const report = await api.getReportDownload(targetAssessment);
+      if (currentAssessment.current !== targetAssessment) return;
+      trackCareerEvent('report_download', { assessment_id: targetAssessment });
       window.location.assign(report.url);
     } catch (error) {
-      handleFailure(error);
+      if (currentAssessment.current === targetAssessment) handleFailure(error);
     }
   }
 

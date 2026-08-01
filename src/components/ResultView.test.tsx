@@ -51,4 +51,21 @@ describe('ResultView Career Growth discovery', () => {
     expect(within(path).getByRole('link', { name: 'Build my resume' })).toHaveAttribute('href', '/workspace/resumes/new');
     expect(within(path).getByRole('link', { name: 'Prepare for interviews' })).toHaveAttribute('href', '/interview-prep');
   });
+
+  it('places the paid report delivery target near the top of the result page', async () => {
+    mockedApi.getAssessment.mockResolvedValue({
+      id: 'assessment-3',
+      totals: { interests: 80, personality: 70, values: 60, skills: 50 },
+      strongest: 'interests',
+      matches: ['Data Analyst'],
+      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
+      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
+    } as never);
+    render(<ResultView id="assessment-3" />);
+
+    const delivery = await screen.findByTestId('full-report');
+    expect(delivery).toHaveTextContent('Paid report options');
+    const summary = screen.getByText(/Your strongest signal is interests/i).closest('section');
+    expect(summary?.nextElementSibling).toBe(delivery);
+  });
 });

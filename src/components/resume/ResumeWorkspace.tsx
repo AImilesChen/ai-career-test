@@ -26,6 +26,17 @@ const careerTools = [
   ['Negotiation Planner', 'Plan compensation goals, evidence, and fallback positions.', '/workspace/negotiations'],
 ] as const;
 
+type VerifiedReportStatus = 'Ready' | 'Generating' | 'Payment pending' | 'Refunded' | 'Needs attention';
+
+function verifiedReportStatus(resource: WorkspaceResource): VerifiedReportStatus {
+  if (resource.status === 'refunded' || resource.entitlement === 'revoked') return 'Refunded';
+  if (resource.status === 'failed' || resource.reportStatus === 'failed' || resource.reportStatus === 'failed_final') return 'Needs attention';
+  if (resource.reportStatus === 'ready' && resource.status === 'fulfilled' && resource.entitlement === 'active') return 'Ready';
+  if (['queued', 'generating', 'retry_wait'].includes(resource.reportStatus || '')) return 'Generating';
+  if (resource.status === 'fulfilled' && resource.entitlement === 'active') return 'Needs attention';
+  return 'Payment pending';
+}
+
 export function ResumeWorkspace() {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get('tab');
@@ -54,7 +65,8 @@ export function ResumeWorkspace() {
       }
     }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
   }, []);
-  const activeReports = resources.filter((resource) => resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
+  const reportResources = resources.filter((resource) => resource.plan === 'report');
+  const activeReports = reportResources.filter((resource) => resource.status === 'fulfilled' && resource.entitlement === 'active');
   const growthEligible = resources.filter((resource) => ['report', 'resume', 'report_to_resume_addon'].includes(resource.plan) && resource.status === 'fulfilled' && resource.entitlement === 'active');
 
   return (
@@ -86,7 +98,32 @@ export function ResumeWorkspace() {
           {loaded && !error && !session?.user && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Google OAuth returns you here. Anonymous scans remain accessible only through their scan-owner key.</p><Link className="btn btn-primary" href="/v1/auth/google/start?return_to=%2Fworkspace">Sign in with Google</Link></div>}
 
           {loaded && !error && session?.user && <section className="workspace-account-strip" aria-label="Verified account"><div><span>Signed in</span><h2>Welcome back{session.user.name ? `, ${session.user.name}` : ''}</h2></div><div><span>Career Coach</span><strong>Requires verified entitlement</strong></div><div><span>Job Feed</span><strong>Requires verified entitlement</strong></div></section>}
-          {loaded && !error && session?.user && tab === 'reports' && <div id="workspace-reports" role="tabpanel" aria-labelledby="workspace-tab-reports">{activeReports.length ? activeReports.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">{resource.reportStatus === 'terminal' ? 'Ready' : resource.reportStatus || 'Processing'}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · verified active entitlement</p></div><Link className="btn btn-primary" href={`/results/${resource.assessmentId}`}>Open result</Link></article>) : <div className="workspace-status-card"><span className="workspace-empty-icon" aria-hidden="true">◎</span><h2>No active reports yet</h2><p>Completed report purchases tied to this Google account will appear here.</p><Link className="btn btn-primary" href="/test">Start a new assessment</Link></div>}</div>}
+          {loaded && !error && session?.user && tab === 'reports' && (
+            <div id="workspace-reports" role="tabpanel" aria-labelledby="workspace-tab-reports" aria-live="polite">
+              {reportResources.length ? reportResources.map((resource) => {
+                const reportStatus = verifiedReportStatus(resource);
+                const deliveryHref = `/results/${encodeURIComponent(resource.assessmentId)}#full-report`;
+                const canRetry = reportStatus === 'Needs attention' && resource.status === 'fulfilled' && resource.entitlement === 'active';
+                const actionLabel = reportStatus === 'Ready' ? 'View report' : canRetry ? 'Retry report' : reportStatus === 'Needs attention' ? 'Contact support' : null;
+                const actionHref = reportStatus === 'Needs attention' && !canRetry ? 'mailto:support@aicareertest.work' : deliveryHref;
+                const statusCopy = reportStatus === 'Ready'
+                  ? 'secure report available'
+                  : reportStatus === 'Generating'
+                    ? 'report generation is in progress'
+                    : reportStatus === 'Payment pending'
+                      ? 'payment is not yet fulfilled'
+                      : reportStatus === 'Refunded'
+                        ? 'access revoked after refund'
+                        : 'open the delivery panel to retry';
+                return (
+                  <article className="workspace-tool-card" key={resource.orderId}>
+                    <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p></div>
+                    {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}
+                  </article>
+                );
+              }) : <div className="workspace-status-card"><span className="workspace-empty-icon" aria-hidden="true">◎</span><h2>No reports yet</h2><p>Report purchases tied to this Google account will appear here with their verified delivery status.</p><Link className="btn btn-primary" href="/test">Start a new assessment</Link></div>}
+            </div>
+          )}
           {loaded && !error && session?.user && tab === 'resume' && <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card"><div><span className="status-chip">Private processing</span><h2>ATS Resume Checker</h2><p>Upload PDF or DOCX, review an Evidence Map, and use finite Pack actions only when the service verifies access.</p><ul><li>1 anonymous scan total</li><li>1 role / JD slot</li><li>3 tailoring uses · 3 re-scans · 5 ATS exports</li></ul></div><Link className="btn btn-primary" href="/ats-resume-checker">Open resume tools</Link></div>}
           {loaded && !error && session?.user && tab === 'growth' && <div id="workspace-growth" role="tabpanel" aria-labelledby="workspace-tab-growth">{growthEligible.length ? <article className="workspace-tool-card"><div><span className="status-chip">Private workspace available</span><h2>Continue with Career Growth</h2><p>Create or continue a private 30-day or 90-day plan from an eligible assessment direction.</p><ul><li>Private check-ins and weekly reviews</li><li>Milestones and approved progress sharing</li><li>Your original assessment stays unchanged</li></ul></div><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></article> : <div className="workspace-tool-card workspace-locked"><div><span className="status-chip">Preview available</span><h2>Turn your career direction into an action plan</h2><p>Preview a 30-day or 90-day private plan with check-ins, weekly reviews, milestones, and revocable progress sharing.</p><ul><li>No subscription or automatic renewal</li><li>Plan creation requires verified one-time access</li><li>Private notes are never included in shared cards</li></ul></div><div className="growth-form-actions"><Link className="btn btn-primary" href="/growth">Preview Career Growth</Link><Link className="btn btn-secondary" href="/test">Start a free assessment</Link></div></div>}</div>}
           {loaded && !error && session?.user && tab === 'coach' && <div id="workspace-coach" role="tabpanel" aria-labelledby="workspace-tab-coach">{activeReports.length ? activeReports.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">5 questions per assessment</span><h2>Career Coach</h2><p>Ask AI-assisted career questions using locally mapped intent and restricted aggregate assessment signals.</p></div><Link className="btn btn-primary" href={`/coach?assessmentId=${encodeURIComponent(resource.assessmentId)}`}>Open Coach</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Career Coach requires an active report</h2><p>Purchase and generate a Full Career Report to unlock five Coach questions for that assessment.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}

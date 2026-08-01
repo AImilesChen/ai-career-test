@@ -215,6 +215,7 @@ body{background-color:var(--canvas);background-image:none}
 .checkout-grid>section{padding:clamp(24px,4vw,48px);border:1px solid var(--line);background:var(--surface)}
 .order-summary{border-top:4px solid var(--teal)}
 .result-state{border-left:4px solid var(--teal)}
+.checkout-delivery{display:grid;gap:22px;max-width:980px;margin:0 auto}.checkout-delivery>section{padding:clamp(24px,5vw,48px);border:1px solid var(--line);border-radius:18px;background:var(--surface)}.checkout-delivery-hero{border-top:5px solid var(--teal)!important}.checkout-delivery-hero h1{max-width:720px;margin:16px 0;font-size:clamp(2.5rem,6vw,4.7rem);line-height:1;letter-spacing:-.05em}.checkout-delivery-hero>p.muted{max-width:700px;font-size:17px;line-height:1.65}.checkout-delivery-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}.checkout-report-preview{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);gap:32px;align-items:center}.checkout-report-preview h2{margin:8px 0 12px}.checkout-preview-matches{display:grid;gap:10px}.checkout-preview-matches article{display:flex;justify-content:space-between;gap:18px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}.checkout-preview-matches span{color:var(--teal);font-weight:750;white-space:nowrap}.checkout-report-delivery>.section{padding:0}.checkout-report-delivery .result-state{max-width:none}.checkout-delivery-next{display:flex;align-items:center;justify-content:space-between;gap:28px}.checkout-delivery-next h2{margin:6px 0}.full-report-anchor{scroll-margin-top:84px}.btn-disabled{cursor:not-allowed;opacity:.58}
 .score-grid .score,.result-card{transition:border-color .18s ease,transform .18s ease}
 .score-grid .score:hover,.result-card:hover{border-color:var(--teal);transform:translateY(-2px)}
 
@@ -253,6 +254,10 @@ body{background-color:var(--canvas);background-image:none}
   .price-action-bar .price-cta{width:100%}
   .question-panel{padding:24px 18px}
   .question-panel .choice{padding:12px}
+  .checkout-report-preview{grid-template-columns:1fr;gap:20px}
+  .checkout-delivery-actions,.checkout-delivery-next{align-items:stretch;flex-direction:column}
+  .checkout-delivery-actions .btn,.checkout-delivery-next .btn{width:100%}
+  .checkout-delivery-hero h1{font-size:2.65rem}
   .test-actions .btn{min-width:0;flex:1}
   .resume-help a{display:inline-flex;align-items:center;min-height:44px}
 }

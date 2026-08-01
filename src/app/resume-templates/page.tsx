@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { AccessBadges } from '@/components/AccessBadges';
+import { ContentAnalytics } from '@/components/ContentAnalytics';
+import { TrackedLink } from '@/components/TrackedLink';
 
 export const metadata: Metadata = {
   title: 'Resume Templates',
@@ -33,7 +34,7 @@ const templates = [
 ] as const;
 
 export default function ResumeTemplatesPage() {
-  return <main id="main" className="journey-public">
+  return <main id="main" className="journey-public"><ContentAnalytics contentType="resume_template" />
     <section className="journey-public-hero"><div className="shell">
       <p className="eyebrow">Career Toolkit</p>
       <h1 className="journey-title">Resume Templates</h1>
@@ -53,7 +54,7 @@ export default function ResumeTemplatesPage() {
           <h3>Structure</h3><ul>{template.structure.map((item) => <li key={item}>{item}</li>)}</ul>
           <div className="template-context-cta">
             <AccessBadges signIn plan="Resume Direction Pack" />
-            <Link className="btn btn-secondary" href={template.href}>Use {template.name}</Link>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'resume_template', destination: '/workspace/resumes/new', placement: 'template_card' }} className="btn btn-secondary" href={template.href}>Use {template.name}</TrackedLink>
           </div>
         </article>)}
       </div>

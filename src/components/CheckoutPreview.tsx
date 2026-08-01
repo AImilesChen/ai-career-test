@@ -35,6 +35,7 @@ export function CheckoutPreview({
     try {
       const verified = await api.getOrderByCheckoutSession(checkoutSessionId);
       setOrder(verified);
+      trackCareerEvent('checkout_return', { plan: verified.plan, state: verified.status });
       if (verified.plan === 'report' && verified.status === 'fulfilled' && verified.assessmentId) {
         const eligibility = await api.getAddonEligibility(verified.assessmentId, verified.id);
         setAddonEligible(eligibility.eligible);
@@ -85,6 +86,7 @@ export function CheckoutPreview({
     if (!order?.assessmentId) return;
     setState('loading');
     setMessage('');
+    trackCareerEvent('checkout_start', { plan: 'report_to_resume_addon' });
     try {
       const checkout = await api.createCheckout('report_to_resume_addon', order.assessmentId, order.id);
       window.location.assign(checkout.url);

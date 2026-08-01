@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { AccessBadges } from '@/components/AccessBadges';
+import { TrackedLink } from '@/components/TrackedLink';
 
 const processSteps = [
   ['1', 'Take the assessment', 'Answer 40 focused questions about your interests, values, work style, and strengths.'],
@@ -86,10 +87,10 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
               <h3>{task.title}</h3>
               <p>{task.description}</p>
               <div className="public-v5-task-links">
-                {task.links.map((item) => <Link href={item.href} key={item.href}>
+                {task.links.map((item) => <TrackedLink analyticsEvent={'free' in item && item.free ? 'free_resource_click' : 'navigation_click'} analyticsProperties={{ destination: item.href, placement: 'career_toolkit' }} href={item.href} key={item.href}>
                   <span><strong>{item.title}</strong><small>{item.detail}</small></span>
                   <AccessBadges free={'free' in item && item.free} signIn={'signIn' in item && item.signIn} plan={'plan' in item ? item.plan : undefined} />
-                </Link>)}
+                </TrackedLink>)}
               </div>
             </article>)}
           </div>

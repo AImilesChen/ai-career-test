@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { AuthControls } from './AuthControls';
+import { trackCareerEvent } from '@/lib/analytics';
 
 type NavigationItem = {
   label: string;
@@ -118,6 +119,7 @@ export function Header() {
       className="nav-link"
       href={item.href}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
+      onClick={() => trackCareerEvent('navigation_click', { destination: item.href, placement: 'desktop_header' })}
     >
       <span>{item.label}</span>
       {item.free && <span className="nav-free-badge">Free</span>}
@@ -130,7 +132,7 @@ export function Header() {
       className="mobile-nav-link"
       href={item.href}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
-      onClick={() => setOpen(false)}
+      onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'mobile_menu' }); setOpen(false); }}
     >
       <span className="mobile-nav-copy">
         <strong>{item.label}</strong>
@@ -170,7 +172,7 @@ export function Header() {
                 </div>
                 <div className="career-tools-grid">
                   {careerTools.map((item) => (
-                    <Link key={item.href} className="career-tool-link" href={item.href} onClick={() => setToolsOpen(false)}>
+                    <Link key={item.href} className="career-tool-link" href={item.href} onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'career_tools_menu' }); setToolsOpen(false); }}>
                       <span className="career-tool-title">
                         <strong>{item.label}</strong>
                         {item.free && <span className="nav-free-badge">Free</span>}

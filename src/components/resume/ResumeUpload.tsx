@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { resumeApi, validateResumeFile } from '@/lib/resume-api';
+import { trackCareerEvent } from '@/lib/analytics';
 
 function requestKey() { return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `resume-${Date.now()}`; }
 
@@ -22,8 +23,10 @@ export function ResumeUpload() {
     const validation = validateResumeFile(file);
     if (validation) { setError(validation); return; }
     setBusy(true); setError('');
+    trackCareerEvent('ats_scan_start', { source: 'ats_checker' });
     try {
       const scan = await resumeApi.createScan(file, jobDescription, requestKey());
+      trackCareerEvent('ats_scan_complete', { source: 'ats_checker' });
       router.push(`/ats-resume-checker/scan/${encodeURIComponent(scan.id)}`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'The private scan could not start.');

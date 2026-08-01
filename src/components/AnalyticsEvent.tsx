@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { trackCareerEvent, type CareerAnalyticsEvent } from '@/lib/analytics';
+import { trackCareerEvent, type AnalyticsProperties, type CareerAnalyticsEvent } from '@/lib/analytics';
 
-export function AnalyticsEvent({ name }: { name: CareerAnalyticsEvent }) {
+export function AnalyticsEvent({ name, properties = {} }: { name: CareerAnalyticsEvent; properties?: AnalyticsProperties }) {
+  const propertyKey = JSON.stringify(properties);
   useEffect(() => {
-    trackCareerEvent(name);
-  }, [name]);
+    trackCareerEvent(name, JSON.parse(propertyKey) as AnalyticsProperties);
+  }, [name, propertyKey]);
   return null;
 }

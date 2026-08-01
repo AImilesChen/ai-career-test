@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { TrackedLink } from '@/components/TrackedLink';
 
 const plans = [
   {
@@ -38,7 +38,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
             <div className="public-v5-price-heading"><h2>{plan.name}</h2><strong>{plan.price}</strong><span>{plan.promise}</span></div>
             <p>{plan.desc}</p>
             <ul>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
-            <Link className={plan.featured ? 'btn btn-primary' : 'btn btn-secondary'} href={destination(plan.id)}>{plan.cta}</Link>
+            <TrackedLink analyticsEvent="pricing_cta_click" analyticsProperties={{ plan: plan.id, destination: destination(plan.id), placement: 'pricing_card' }} className={plan.featured ? 'btn btn-primary' : 'btn btn-secondary'} href={destination(plan.id)}>{plan.cta}</TrackedLink>
           </article>
         ))}
       </section>

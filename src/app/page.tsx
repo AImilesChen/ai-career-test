@@ -3,6 +3,7 @@ import { FAQ, FAQSchema } from '@/components/FAQ';
 import { AccessBadges } from '@/components/AccessBadges';
 import { HomepageSections } from '@/components/HomepageSections';
 import { SignalNavigator } from '@/components/SignalNavigator';
+import { TrackedLink } from '@/components/TrackedLink';
 
 export const metadata = { alternates: { canonical: '/' } };
 
@@ -22,9 +23,9 @@ export default function Home() {
               <Link className="btn btn-secondary" href="/report/sample">See a sample report</Link>
             </div>
             <nav className="public-v5-hero-shortcuts" aria-label="Free career resources">
-              <Link href="/careers"><span><strong>Explore Careers</strong><small>Compare reviewed career paths</small></span><AccessBadges free /></Link>
-              <Link href="/interview-prep"><span><strong>Interview Prep</strong><small>Prepare answers with reviewed guides</small></span><AccessBadges free /></Link>
-              <Link href="/resume-templates"><span><strong>Resume Templates</strong><small>Preview three supported layouts</small></span><AccessBadges free /></Link>
+              <TrackedLink analyticsEvent="free_resource_click" analyticsProperties={{ destination: '/careers', placement: 'home_hero' }} href="/careers"><span><strong>Explore Careers</strong><small>Compare reviewed career paths</small></span><AccessBadges free /></TrackedLink>
+              <TrackedLink analyticsEvent="free_resource_click" analyticsProperties={{ destination: '/interview-prep', placement: 'home_hero' }} href="/interview-prep"><span><strong>Interview Prep</strong><small>Prepare answers with reviewed guides</small></span><AccessBadges free /></TrackedLink>
+              <TrackedLink analyticsEvent="free_resource_click" analyticsProperties={{ destination: '/resume-templates', placement: 'home_hero' }} href="/resume-templates"><span><strong>Resume Templates</strong><small>Preview three supported layouts</small></span><AccessBadges free /></TrackedLink>
             </nav>
             <p className="muted public-v5-hero-note">No signup required to start. Self-exploration only; not a professional assessment or career advice.</p>
           </div>

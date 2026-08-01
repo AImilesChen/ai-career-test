@@ -16,8 +16,14 @@ export function ConsentAnalytics() {
   const isBearerShareRoute = pathname.startsWith('/growth/share/');
 
   useEffect(() => {
-    setEnabled(parseConsent(localStorage.getItem(CONSENT_STORAGE_KEY)).analytics);
-    const update = (event: Event) => setEnabled((event as CustomEvent<ConsentState>).detail.analytics);
+    const apply = (analytics: boolean) => {
+      if (analytics) localStorage.removeItem('plausible_ignore');
+      else localStorage.setItem('plausible_ignore', 'true');
+      if (gaId) (window as unknown as Record<string, unknown>)[`ga-disable-${gaId}`] = !analytics;
+      setEnabled(analytics);
+    };
+    apply(parseConsent(localStorage.getItem(CONSENT_STORAGE_KEY)).analytics);
+    const update = (event: Event) => apply((event as CustomEvent<ConsentState>).detail.analytics);
     window.addEventListener(CONSENT_CHANGE_EVENT, update);
     return () => window.removeEventListener(CONSENT_CHANGE_EVENT, update);
   }, []);

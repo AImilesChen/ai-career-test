@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { AccessBadges } from '@/components/AccessBadges';
+import { ContentAnalytics } from '@/components/ContentAnalytics';
+import { TrackedLink } from '@/components/TrackedLink';
 import { siteUrl } from '@/lib/content';
 import type { CatalogFilters } from '@/lib/journey-catalog';
 
@@ -124,7 +126,7 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
       { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: career ? 'Careers' : 'Interview Prep', item: `${siteUrl}${base}` }, { '@type': 'ListItem', position: 2, name: String(entry.title), item: `${siteUrl}${base}/${slug}` }] },
     ],
   };
-  return <main className="journey-public"><article className="shell journey-detail">
+  return <main className="journey-public"><ContentAnalytics contentType={career ? 'career' : 'interview'} /><article className="shell journey-detail">
     <script type="application/ld+json">{JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>
     <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
     <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
@@ -139,26 +141,26 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
             <AccessBadges free />
             <h3>Check your fit signals</h3>
             <p>Use your own answers to identify themes worth comparing with this path.</p>
-            <Link className="btn btn-secondary" href="/test">Take the free career test</Link>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/test', placement: 'content_detail' }} className="btn btn-secondary" href="/test">Take the free career test</TrackedLink>
           </article>
           <article className="contextual-action">
             <AccessBadges signIn plan="Resume Direction Pack" />
             <h3>Apply for this direction</h3>
             <p>Turn confirmed experience and transferable skills into a private application document.</p>
-            <Link className="btn btn-primary" href="/workspace/resumes/new">Build a resume for this direction</Link>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/resumes/new', placement: 'content_detail' }} className="btn btn-primary" href="/workspace/resumes/new">Build a resume for this direction</TrackedLink>
           </article>
         </> : <>
           <article className="contextual-action">
             <AccessBadges signIn plan="Resume Direction Pack" />
             <h3>Practice this question privately</h3>
             <p>Write an answer from evidence you can personally confirm, then keep your notes private.</p>
-            <Link className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</Link>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/interview-practice/new', placement: 'content_detail' }} className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</TrackedLink>
           </article>
           <article className="contextual-action">
             <AccessBadges signIn plan="Resume Direction Pack" />
             <h3>Rehearse a complete interview</h3>
             <p>Move from one reviewed prompt to a private text-based interview flow.</p>
-            <Link className="btn btn-secondary" href="/workspace/mock-interviews/new">Start a text mock interview</Link>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/mock-interviews/new', placement: 'content_detail' }} className="btn btn-secondary" href="/workspace/mock-interviews/new">Start a text mock interview</TrackedLink>
           </article>
         </>}
       </div>

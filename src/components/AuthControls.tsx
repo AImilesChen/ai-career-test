@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type SessionUser } from '@/lib/api';
+import { trackCareerEvent } from '@/lib/analytics';
+
+const AUTH_FLOW_KEY = 'ai-career-test-auth-flow';
 
 export function AuthControls() {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -21,6 +24,10 @@ export function AuthControls() {
         if (active) {
           setUser(session.user);
           setState('ready');
+          if (session.user && sessionStorage.getItem(AUTH_FLOW_KEY) === 'started') {
+            sessionStorage.removeItem(AUTH_FLOW_KEY);
+            trackCareerEvent('auth_complete', { source: 'google' });
+          }
         }
       })
       .catch((error: unknown) => {
@@ -53,6 +60,8 @@ export function AuthControls() {
   function signIn() {
     setMessage('');
     try {
+      sessionStorage.setItem(AUTH_FLOW_KEY, 'started');
+      trackCareerEvent('auth_start', { source: 'google' });
       window.location.assign(api.googleAuthUrl(window.location.href));
     } catch (error) {
       setState('failed');

@@ -15,6 +15,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
   const [state, setState] = useState<ViewState>('idle');
   const [jobId, setJobId] = useState('');
   const [message, setMessage] = useState('');
+  const [reportUrl, setReportUrl] = useState('');
   const polling = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentAssessment = useRef(assessmentId);
   const autoStartedFor = useRef('');
@@ -26,6 +27,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
     setState('idle');
     setJobId('');
     setMessage('');
+    setReportUrl('');
     return () => {
       currentAssessment.current = '';
       if (polling.current) clearTimeout(polling.current);
@@ -94,6 +96,22 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assessmentId, autoStart]);
 
+  useEffect(() => {
+    if (state !== 'ready' || reportUrl) return;
+    const targetAssessment = assessmentId;
+    let cancelled = false;
+    void api.getReportDownload(targetAssessment, 'viewer').then((report) => {
+      if (cancelled || currentAssessment.current !== targetAssessment) return;
+      const separator = report.url.includes('?') ? '&' : '?';
+      setReportUrl(`${report.url}${separator}view=inline`);
+    }).catch(() => {
+      if (!cancelled && currentAssessment.current === targetAssessment) {
+        setMessage('The in-site viewer could not load. Your secure PDF download remains available.');
+      }
+    });
+    return () => { cancelled = true; };
+  }, [assessmentId, reportUrl, state]);
+
   async function retry() {
     if (!jobId) return void generate();
     const targetAssessment = assessmentId;
@@ -129,6 +147,10 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
         <p className="muted">Generation starts only after the backend confirms your paid entitlement. The browser never invents an order, entitlement, AI result, or download URL.</p>
         {(state === 'queued' || state === 'generating') && <p role="status">{state === 'queued' ? 'Your report is queued…' : 'Your report is being generated…'}</p>}
         {message && <p role="alert" className={state === 'failed' || state === 'expired' || state === 'unauthorized' ? 'error' : 'muted'}>{message}</p>}
+        {state === 'ready' && <section className="report-viewer" aria-label="Complete paid report">
+          <div className="report-viewer-heading"><div><span className="eyebrow">Paid result</span><h3>Your complete report</h3></div><p className="muted">Read every page here, or keep the secure PDF for offline use.</p></div>
+          {reportUrl ? <iframe title="Complete AI Career Test report" src={reportUrl} referrerPolicy="no-referrer" /> : <p role="status">Loading your complete report…</p>}
+        </section>}
         <div className="test-actions">
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'ready' && <button className="btn btn-primary" onClick={download}>Download secure PDF</button>}

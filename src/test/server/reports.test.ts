@@ -32,6 +32,21 @@ describe('report PDFs', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
   });
+
+  it('serves the same entitled PDF inline for the in-site viewer', () => {
+    const response = createReportDownloadResponse(
+      { body: new Uint8Array([37, 80, 68, 70, 45]), httpMetadata: { contentType: 'application/pdf' } },
+      'AI Career Test Report.pdf',
+      'inline',
+    );
+    expect(response.headers.get('content-disposition')).toBe('inline; filename="AI Career Test Report.pdf"');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('x-robots-tag')).toContain('noindex');
+    expect(response.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
+  });
 });
 
 describe('download tokens', () => {
@@ -40,7 +55,13 @@ describe('download tokens', () => {
   it('signs and verifies', async () => {
     const token = await signDownloadToken('ast_1', 'reports/ast_1.pdf', secret);
     const verified = await verifyDownloadToken(token, secret);
-    expect(verified).toEqual({ assessmentId: 'ast_1', r2Key: 'reports/ast_1.pdf' });
+    expect(verified).toEqual({ assessmentId: 'ast_1', r2Key: 'reports/ast_1.pdf', purpose: 'download' });
+  });
+
+  it('binds the short-lived in-site viewer purpose into the signature', async () => {
+    const token = await signDownloadToken('ast_1', 'reports/ast_1.pdf', secret, Math.floor(Date.now() / 1000) + 600, 'viewer');
+    await expect(verifyDownloadToken(token, secret)).resolves.toEqual({ assessmentId: 'ast_1', r2Key: 'reports/ast_1.pdf', purpose: 'viewer' });
+    await expect(verifyDownloadToken(token.replace(':viewer:', ':download:'), secret)).resolves.toBeNull();
   });
 
   it('rejects tampered token', async () => {

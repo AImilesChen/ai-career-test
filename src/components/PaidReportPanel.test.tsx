@@ -17,6 +17,7 @@ describe('PaidReportPanel', () => {
   beforeEach(() => {
     createReportJob.mockReset();
     getReportDownload.mockReset();
+    getReportDownload.mockResolvedValue({ url: 'https://example.test/report.pdf?token=redacted', expiresAt: '2026-08-08T00:00:00Z' });
     resendReport.mockReset();
   });
 
@@ -45,6 +46,18 @@ describe('PaidReportPanel', () => {
     expect(await screen.findByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
     expect(screen.queryByText(/email|resend/i)).not.toBeInTheDocument();
     expect(resendReport).not.toHaveBeenCalled();
+  });
+
+  it('shows the complete paid report inside the website when the report is ready', async () => {
+    createReportJob.mockResolvedValue({ id: 'job-view', assessmentId: 'result-1', status: 'ready', message: 'Report ready' });
+    render(<PaidReportPanel assessmentId="result-1" autoStart />);
+
+    expect(await screen.findByRole('heading', { name: 'Your complete report' })).toBeInTheDocument();
+    const viewer = await screen.findByTitle('Complete AI Career Test report');
+    expect(viewer.getAttribute('src')).toMatch(/^https:\/\/example\.test\/report\.pdf\?token=.+&view=inline$/);
+    expect(viewer).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(getReportDownload).toHaveBeenCalledWith('result-1', 'viewer');
+    expect(screen.getByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
   });
 
   it('starts report generation automatically on the verified post-payment delivery screen', async () => {
@@ -83,6 +96,7 @@ describe('PaidReportPanel', () => {
       message: 'Report ready',
     });
     getReportDownload
+      .mockResolvedValueOnce({ url: 'https://example.test/report.pdf?token=viewer', expiresAt: '2026-08-08T00:00:00Z' })
       .mockRejectedValueOnce(new ApiError('Link expired.', 410, 'report_expired'))
       .mockImplementationOnce(() => new Promise(() => {}));
 
@@ -91,7 +105,7 @@ describe('PaidReportPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Download secure PDF' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Try secure PDF download again' }));
 
-    expect(getReportDownload).toHaveBeenCalledTimes(2);
+    expect(getReportDownload).toHaveBeenCalledTimes(3);
     expect(resendReport).not.toHaveBeenCalled();
   });
 });

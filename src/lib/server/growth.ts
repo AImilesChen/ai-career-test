@@ -469,6 +469,7 @@ export async function getGrowthPlan(request: Request, planId: string) {
   await ensureOrderStillActive(session.userId, String(plan.source_order_id || ''));
   const items = await database().prepare('SELECT id,sequence,phase,title,due_local_date,status,plan_version FROM growth_action_items WHERE plan_id=? AND plan_version=? ORDER BY sequence').bind(planId, plan.plan_version).all<Row>();
   const reviews = await database().prepare('SELECT id,week_index,week_start,submitted_at,completed_actions,obstacle_tags_json,private_reflection,next_action_id,version FROM growth_weekly_reviews WHERE plan_id=? ORDER BY week_index DESC').bind(planId).all<Row>();
+  const checkins = await database().prepare('SELECT id,item_id,local_date,action_type,obstacle_code,private_note,occurred_at FROM growth_checkins WHERE plan_id=? AND user_id=? ORDER BY local_date DESC, occurred_at DESC LIMIT 120').bind(planId, session.userId).all<Row>();
   const achievements = await database().prepare('SELECT badge_code,earned_at FROM growth_achievements WHERE plan_id=? AND user_id=? AND revoked_at IS NULL ORDER BY earned_at').bind(planId, session.userId).all<Row>();
   const shares = await database().prepare('SELECT id,plan_id,channel,created_at,expires_at,revoked_at,snapshot_json FROM growth_share_events WHERE plan_id=? AND user_id=? ORDER BY created_at DESC LIMIT 50').bind(planId, session.userId).all<Row>();
   const localDate = currentLocalDate(String(plan.timezone));
@@ -483,6 +484,8 @@ export async function getGrowthPlan(request: Request, planId: string) {
   return {
     plan: planDto(plan),
     items: items.results.map((row) => ({ id: row.id, sequence: row.sequence, phase: row.phase, title: row.title, dueLocalDate: row.due_local_date, status: row.status, planVersion: row.plan_version })),
+    currentLocalDate: localDate,
+    checkins: checkins.results.map((row) => ({ id: row.id, itemId: row.item_id, localDate: row.local_date, status: row.action_type, obstacleCode: row.obstacle_code || null, privateNote: row.private_note || '', occurredAt: row.occurred_at })),
     reviews: reviews.results.map((row) => ({ id: row.id, weekIndex: row.week_index, weekStart: row.week_start, submittedAt: row.submitted_at, completedActions: row.completed_actions, obstacleTags: parseJson(row.obstacle_tags_json, []), privateReflection: row.private_reflection, nextActionId: row.next_action_id, version: row.version })),
     achievements: achievements.results.map((row) => ({ badgeCode: row.badge_code, earnedAt: row.earned_at })),
     shares: shares.results.map((row) => ({ id: row.id, planId: row.plan_id, channel: row.channel, createdAt: row.created_at, expiresAt: row.expires_at, revokedAt: row.revoked_at || null, snapshot: storedSafeShareSnapshot(parseJson(row.snapshot_json, {})) })),

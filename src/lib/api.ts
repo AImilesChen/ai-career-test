@@ -238,8 +238,8 @@ export function createApiClient(
       assertString(value.id, 'report job id');
       return value as ReportJob;
     },
-    async getReportDownload(id: string): Promise<ReportDownload> {
-      const value = await request(`/v1/assessments/${encodeURIComponent(id)}/report`);
+    async getReportDownload(id: string, purpose: 'download' | 'viewer' = 'download'): Promise<ReportDownload> {
+      const value = await request(`/v1/assessments/${encodeURIComponent(id)}/report${purpose === 'viewer' ? '?purpose=viewer' : ''}`);
       assertObject(value);
       if (typeof value.url !== 'string' || !value.url.startsWith('https://')) {
         throw new ApiError('The report link is invalid or expired.', 502, 'invalid_response');

@@ -14,7 +14,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (request.method === 'OPTIONS') return handleOptions();
   const { id } = await params;
 
-  // Signed report links are self-authenticating, expire after seven days, and stream the actual PDF.
+  // Signed report links are self-authenticating. Downloads expire after seven days;
+  // in-site viewer links use a deliberately short ten-minute bearer lifetime.
   const token = request.nextUrl.searchParams.get('token');
   if (token) {
     const verified = await verifyDownloadToken(token, env().SESSION_SECRET);
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return createReportDownloadResponse(
       object as { body: BodyInit; httpMetadata?: { contentType?: string } },
       `AI-Career-Test-${id}.pdf`,
+      verified.purpose === 'viewer' && request.nextUrl.searchParams.get('view') === 'inline' ? 'inline' : 'attachment',
     );
   }
 
@@ -43,7 +45,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const job = await getReportJobByOrderId(String(order.id));
   if (!job || !job.r2Key) return errorResponse('Report not ready.', 404, 'report_not_ready');
-  const download = await generateSignedReportDownload(id, job.r2Key);
+  const viewerPurpose = request.nextUrl.searchParams.get('purpose') === 'viewer';
+  const download = await generateSignedReportDownload(id, job.r2Key, viewerPurpose ? 10 * 60 : undefined, viewerPurpose ? 'viewer' : 'download');
   return jsonResponse(download, { headers: corsHeaders() });
 }
 

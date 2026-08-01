@@ -12,11 +12,14 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: https://lh3.googleusercontent.com https://*.clarity.ms",
       "font-src 'self' data:",
       "connect-src 'self' https://plausible.io https://www.google-analytics.com https://*.google-analytics.com https://www.clarity.ms https://*.clarity.ms",
-      "frame-src https://checkout.stripe.com",
+      "frame-src 'self' https://checkout.stripe.com",
       "upgrade-insecure-requests",
     ].join('; ');
     return [{
-      source: '/:path*',
+      // The signed PDF response supplies its own narrowly-scoped SAMEORIGIN policy.
+      // Excluding both public and rewritten API paths prevents the global DENY headers
+      // from overriding that response and breaking the paid in-site viewer.
+      source: '/:path((?!v1/assessments/[^/]+/report/?$|api/v1/assessments/[^/]+/report/?$).*)',
       headers: [
         { key: 'Content-Security-Policy', value: contentSecurityPolicy },
         { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },

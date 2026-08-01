@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   buildGoogleAuthUrl,
@@ -90,6 +90,16 @@ describe('API contract', () => {
     await expect(api.getReportDownload('result-1')).resolves.toEqual({
       url: 'https://r2.example.com/signed', expiresAt: '2026-07-22T00:00:00Z',
     });
+  });
+
+  it('requests the short-lived same-site viewer purpose explicitly', async () => {
+    const fetcher = vi.fn(async () => Response.json({ url: 'https://api.example.com/signed', expiresAt: '2026-07-22T00:10:00Z' }));
+    const api = createApiClient('https://api.example.com', fetcher);
+    await api.getReportDownload('result-1', 'viewer');
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://api.example.com/v1/assessments/result-1/report?purpose=viewer',
+      expect.any(Object),
+    );
   });
 
   it('rejects malformed successful responses', async () => {

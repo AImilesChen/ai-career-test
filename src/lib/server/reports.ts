@@ -371,19 +371,24 @@ Sections 1-5 and 7-10: exactly 2 concise sentences each. Section 6: exactly 5 on
 Assessment data: ${JSON.stringify(assessmentData)}`;
 }
 
-export async function generateSignedReportDownload(assessmentId: string, r2Key: string): Promise<{ url: string; expiresAt: string }> {
+export async function generateSignedReportDownload(
+  assessmentId: string,
+  r2Key: string,
+  ttlSeconds = 7 * 24 * 60 * 60,
+  purpose: 'download' | 'viewer' = 'download',
+): Promise<{ url: string; expiresAt: string }> {
   const e = env();
   const object = await e.REPORTS_BUCKET.get(r2Key);
   if (!object) throw new Error('report_not_found');
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const token = await signDownloadToken(assessmentId, r2Key, e.SESSION_SECRET, Math.floor(expiresAt.getTime() / 1000));
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+  const token = await signDownloadToken(assessmentId, r2Key, e.SESSION_SECRET, Math.floor(expiresAt.getTime() / 1000), purpose);
   const url = `${e.BASE_URL || ''}/v1/assessments/${assessmentId}/report?token=${encodeURIComponent(token)}`;
   return { url, expiresAt: expiresAt.toISOString() };
 }
 
-export async function signDownloadToken(assessmentId: string, r2Key: string, secret: string, expiresAtOverride?: number): Promise<string> {
+export async function signDownloadToken(assessmentId: string, r2Key: string, secret: string, expiresAtOverride?: number, purpose: 'download' | 'viewer' = 'download'): Promise<string> {
   const expiresAt = expiresAtOverride ?? Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
-  const payload = `${assessmentId}:${r2Key}:${expiresAt}`;
+  const payload = `${assessmentId}:${r2Key}:${expiresAt}:${purpose}`;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
@@ -393,11 +398,16 @@ export async function signDownloadToken(assessmentId: string, r2Key: string, sec
   return `${payload}:${hex}`;
 }
 
-export async function verifyDownloadToken(token: string, secret: string): Promise<{ assessmentId: string; r2Key: string } | null> {
-  const [assessmentId, r2Key, expiresAtStr, hex] = token.split(':');
+export async function verifyDownloadToken(token: string, secret: string): Promise<{ assessmentId: string; r2Key: string; purpose: 'download' | 'viewer' } | null> {
+  const parts = token.split(':');
+  const legacy = parts.length === 4;
+  const [assessmentId, r2Key, expiresAtStr] = parts;
+  const purpose = legacy ? 'download' : parts[3];
+  const hex = legacy ? parts[3] : parts[4];
   if (!assessmentId || !r2Key || !expiresAtStr || !hex) return null;
+  if (purpose !== 'download' && purpose !== 'viewer') return null;
   if (Number(expiresAtStr) < Math.floor(Date.now() / 1000)) return null;
-  const payload = `${assessmentId}:${r2Key}:${expiresAtStr}`;
+  const payload = legacy ? `${assessmentId}:${r2Key}:${expiresAtStr}` : `${assessmentId}:${r2Key}:${expiresAtStr}:${purpose}`;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
@@ -405,21 +415,28 @@ export async function verifyDownloadToken(token: string, secret: string): Promis
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   if (!constantTimeEqual(hex, expectedHex)) return null;
-  return { assessmentId, r2Key };
+  return { assessmentId, r2Key, purpose };
 }
 
 export function createReportDownloadResponse(
   object: { body: BodyInit; httpMetadata?: { contentType?: string } },
   filename: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
 ): Response {
   const safeFilename = filename.replace(/["\r\n]/g, '_');
   return new Response(object.body, {
     status: 200,
     headers: {
-      'Content-Type': object.httpMetadata?.contentType || 'application/pdf',
-      'Content-Disposition': `attachment; filename="${safeFilename}"`,
+      'Content-Type': disposition === 'inline' ? 'application/pdf' : object.httpMetadata?.contentType || 'application/pdf',
+      'Content-Disposition': `${disposition}; filename="${safeFilename}"`,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex, nofollow, noarchive',
+      ...(disposition === 'inline' ? {
+        'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'",
+        'X-Frame-Options': 'SAMEORIGIN',
+      } : {}),
     },
   });
 }

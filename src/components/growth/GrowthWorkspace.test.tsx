@@ -11,6 +11,11 @@ const planPayload = {
   items: [{ id: 'growth_item_1', title: 'Map your strongest evidence', phase: 'orient', status: 'not_started', dueLocalDate: '2026-07-02' }],
   reviews: [],
   achievements: [{ badgeCode: 'first_checkin', earnedAt: '2026-07-02T00:00:00Z' }],
+  currentLocalDate: '2026-07-03',
+  checkins: [
+    { id: 'checkin-today', itemId: 'growth_item_1', localDate: '2026-07-03', status: 'in_progress', obstacleCode: null, privateNote: '', occurredAt: '2026-07-03T09:00:00Z' },
+    { id: 'checkin-yesterday', itemId: 'growth_item_1', localDate: '2026-07-02', status: 'not_started', obstacleCode: 'time', privateNote: 'Made space for tomorrow.', occurredAt: '2026-07-02T09:00:00Z' },
+  ],
   metrics: { actionProgress: 20, momentum: 50 },
 };
 
@@ -74,6 +79,37 @@ describe('Career Growth real API interactions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save check-in' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
     expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toEqual({ status: 'in_progress', obstacleCode: 'time', privateNote: 'Blocked by schedule.' });
+  });
+
+  it('lets the user choose any action, confirms the save, shows today and history, and names the next step', async () => {
+    const secondItem = { id: 'growth_item_2', title: 'Review two job descriptions', phase: 'validate', status: 'not_started', dueLocalDate: '2026-07-04' };
+    const initial = { ...planPayload, items: [planPayload.items[0], secondItem] };
+    const saved = {
+      ...initial,
+      items: [planPayload.items[0], { ...secondItem, status: 'done' }],
+      checkins: [
+        { id: 'checkin-new', itemId: secondItem.id, localDate: '2026-07-03', status: 'done', obstacleCode: null, privateNote: '', occurredAt: '2026-07-03T10:00:00Z' },
+        ...planPayload.checkins,
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response(initial))
+      .mockImplementationOnce(() => response({ links: [] }))
+      .mockImplementationOnce(() => response({ checkin: saved.checkins[0] }))
+      .mockImplementationOnce(() => response(saved));
+
+    render(<GrowthPlan planId="growth_plan_1" />);
+    expect(await screen.findByRole('heading', { name: 'Choose what to work on today' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check in: Review two job descriptions' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
+    fireEvent.change(within(dialog).getByLabelText('Action status'), { target: { value: 'done' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save check-in' }));
+
+    expect(await screen.findByRole('status', { name: 'Check-in saved' })).toHaveTextContent('Saved for today');
+    expect(screen.getByRole('region', { name: 'Today’s records' })).toHaveTextContent('Review two job descriptions');
+    expect(screen.getByRole('region', { name: 'Check-in history' })).toHaveTextContent('Made space for tomorrow.');
+    expect(screen.getByRole('region', { name: 'Your next step' })).toHaveTextContent('Map your strongest evidence');
+    expect(screen.getByText('You completed an action today. That is real progress.')).toBeInTheDocument();
   });
 
   it('closes the check-in dialog on Escape and restores trigger focus', async () => {

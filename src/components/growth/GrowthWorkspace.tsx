@@ -8,6 +8,7 @@ type CareerChoice = { id: string; label: string };
 type PlanSummary = { id: string; targetCareerId: string; targetCareerLabel?: string; durationDays: number; cadence: string; timezone: string; status: string; planVersion: number; startLocalDate?: string; expiresLocalDate?: string };
 type PlanItem = { id: string; title: string; phase: string; status: 'not_started' | 'in_progress' | 'done' | 'skipped'; dueLocalDate: string; rationaleCode?: string };
 type Achievement = { badgeCode: string; earnedAt: string };
+type CheckinRecord = { id: string; itemId: string; localDate: string; status: PlanItem['status']; obstacleCode: string | null; privateNote: string; occurredAt: string };
 type Review = { id: string; weekIndex: number; weekStart: string; completedActions: string; obstacleTags: string[]; privateReflection: string; nextActionId: string; version: number };
 type LibraryItem = { id: string; title: string; type: string; summary: string; sourceUrl?: string | null; sourceName?: string | null; sourceRights?: string; reviewedAt?: string; nextReviewAt?: string; intent?: string | null; structure?: string | null; example?: string | null; pitfalls?: string[]; followups?: string[]; saved: boolean; completed: boolean };
 type ShareCard = { displayNameMode: 'anonymous'; planDuration: 30 | 90; achievementCode?: string; completionBand?: string };
@@ -128,11 +129,12 @@ export function GrowthHome() {
 }
 
 export function GrowthPlan({ planId }: { planId: string }) {
-  type PlanData = { plan: PlanSummary; items: PlanItem[]; reviews: Review[]; achievements: Achievement[]; shares?: OwnerShare[]; metrics: { actionProgress: number; momentum: number } | null };
+  type PlanData = { plan: PlanSummary; items: PlanItem[]; currentLocalDate: string; checkins: CheckinRecord[]; reviews: Review[]; achievements: Achievement[]; shares?: OwnerShare[]; metrics: { actionProgress: number; momentum: number } | null };
   const [data, setData] = useState<PlanData | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [dialogItem, setDialogItem] = useState<PlanItem | null>(null);
   const [checkin, setCheckin] = useState({ status: 'in_progress', obstacleCode: '', privateNote: '' });
+  const [checkinSaved, setCheckinSaved] = useState('');
   const [saving, setSaving] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [review, setReview] = useState({ completedActions: '', obstacleTags: [] as string[], privateReflection: '', nextActionId: '', confirmed: false });
@@ -143,7 +145,18 @@ export function GrowthPlan({ planId }: { planId: string }) {
   const [journeyLinks, setJourneyLinks] = useState<JourneyActionLink[]>([]);
   const [linksVisible, setLinksVisible] = useState(true);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const load = useCallback(() => api<PlanData>(`/v1/growth/plans/${planId}`).then((value) => { setData(value); setShares(value.shares || []); setReview((current) => ({ ...current, nextActionId: current.nextActionId || value.items.find((item) => !['done', 'skipped'].includes(item.status))?.id || value.items[0]?.id || '' })); }).catch(setError), [planId]);
+  const load = useCallback(async (): Promise<boolean> => {
+    try {
+      const value = await api<PlanData>(`/v1/growth/plans/${planId}`);
+      setData(value);
+      setShares(value.shares || []);
+      setReview((current) => ({ ...current, nextActionId: current.nextActionId || value.items.find((item) => !['done', 'skipped'].includes(item.status))?.id || value.items[0]?.id || '' }));
+      return true;
+    } catch (caught) {
+      setError(caught as ApiError);
+      return false;
+    }
+  }, [planId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { api<{ links: JourneyActionLink[] }>('/v1/journey-task-links').then((value) => setJourneyLinks(value.links.filter((link) => link.growthPlanId === planId))).catch(() => undefined); }, [planId]);
   const loadShares = useCallback(() => api<{ shares: OwnerShare[] }>('/v1/growth/shares').then((value) => setShares(value.shares.filter((share) => share.planId === planId))).catch(setError), [planId]);
@@ -155,8 +168,14 @@ export function GrowthPlan({ planId }: { planId: string }) {
     try { await api<{ plan: PlanSummary }>(`/v1/growth/plans/${planId}`, { method: 'PATCH', headers: { 'If-Match': String(data.plan.planVersion), 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ status }) }); await load(); } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
   async function saveCheckin() {
-    if (!dialogItem) return; setSaving(true); setError(null);
-    try { await api(`/v1/growth/plans/${planId}/items/${dialogItem.id}/checkins`, { method: 'POST', headers: { 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ status: checkin.status, obstacleCode: checkin.obstacleCode || null, privateNote: checkin.privateNote }) }); closeDialog(); await load(); } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
+    if (!dialogItem) return; setSaving(true); setError(null); setCheckinSaved('');
+    const savedTitle = dialogItem.title;
+    try {
+      await api(`/v1/growth/plans/${planId}/items/${dialogItem.id}/checkins`, { method: 'POST', headers: { 'Idempotency-Key': newIdempotencyKey() }, body: JSON.stringify({ status: checkin.status, obstacleCode: checkin.obstacleCode || null, privateNote: checkin.privateNote }) });
+      const refreshed = await load();
+      setCheckinSaved(refreshed ? `Saved for today: ${savedTitle}.` : `Saved for today: ${savedTitle}. Refresh to reload today’s records.`);
+      closeDialog();
+    } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
   }
   async function saveReview(event: React.FormEvent) {
     event.preventDefault();
@@ -188,17 +207,26 @@ export function GrowthPlan({ planId }: { planId: string }) {
 
   if (error && !data) return <main id="main" className="growth-shell"><GrowthErrorState error={error} /></main>;
   if (!data) return <main id="main" className="growth-shell"><GrowthLoading /></main>;
-  const { plan, items, metrics, achievements, reviews } = data;
+  const { plan, items, metrics, achievements, reviews, checkins = [], currentLocalDate } = data;
   const nextItem = items.find((item) => !['done', 'skipped'].includes(item.status));
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const todayCheckins = checkins.filter((item) => item.localDate === currentLocalDate);
+  const historyCheckins = checkins.filter((item) => item.localDate !== currentLocalDate);
+  const completedToday = todayCheckins.some((item) => item.status === 'done');
+  const checkinRefreshNeeded = checkinSaved.includes('Refresh');
   const shareAchievement = plan.status === 'completed' ? achievements.find((item) => item.badgeCode === `plan_${plan.durationDays}_complete`) : achievements[0];
   return <main id="main" className="growth-shell">
     <section className="growth-plan-header"><div><Link className="growth-back" href="/growth">← Career Growth</Link><span className="growth-eyebrow">{plan.durationDays}-day private plan</span><h1>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h1><p>{plan.startLocalDate} – {plan.expiresLocalDate}</p></div><div className="growth-hero-actions">{plan.status === 'draft' && <button className="btn btn-primary" disabled={saving} onClick={() => changePlan('active')}>Activate plan</button>}{plan.status === 'active' && <button className="btn btn-secondary" disabled={saving} onClick={() => changePlan('paused')}>Pause plan</button>}{plan.status === 'paused' && <button className="btn btn-primary" disabled={saving} onClick={() => changePlan('active')}>Resume plan</button>}{['active', 'paused'].includes(plan.status) && items.length > 0 && items.every((item) => item.status === 'done') && <button className="btn btn-primary" disabled={saving} onClick={() => { if (window.confirm('Complete this plan? Completed plans become read-only.')) void changePlan('completed'); }}>Complete plan</button>}</div></section>
     {error && <div className="growth-inline-error" role="alert">{error.message}</div>}
     <section className="growth-metrics" aria-label="Private progress summary"><article><strong>{metrics?.actionProgress ?? 0}%</strong><span>Action progress</span></article><article><strong>{metrics?.momentum ?? 0}%</strong><span>Momentum</span></article><p>Progress summarizes plan activity only. It is not a credential, ranking, or forecast.</p></section>
     {linksVisible && journeyLinks.length > 0 && <section className="growth-panel" aria-label="Linked private practices"><div className="growth-section-heading"><div><span className="growth-eyebrow">Private references</span><h2>Linked interview practices</h2><p>References only. Private answers and reflections are never shown here.</p></div><button className="btn btn-secondary" onClick={() => setLinksVisible(false)}>Dismiss</button></div><div className="growth-action-list">{journeyLinks.map((link) => <article className="growth-action" key={link.id}><div><strong>{link.label}</strong><p>{link.actionTitle}</p></div><Link className="growth-text-link" href={`/workspace/interview-practice/${link.sourceId}`}>Open private practice</Link></article>)}</div></section>}
-    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Action plan</span><h2>Your next actions</h2></div><button ref={triggerRef} className="btn btn-primary" disabled={plan.status !== 'active' || !nextItem} onClick={() => { setDialogItem(nextItem || null); setCheckin({ status: nextItem?.status === 'in_progress' ? 'in_progress' : 'in_progress', obstacleCode: '', privateNote: '' }); }}>Record today’s check-in</button></div>
-      <div className="growth-action-list">{items.map((item) => <article className="growth-action" key={item.id}><div><span className="growth-phase">{item.phase}</span><h3>{item.title}</h3><p>Due {item.dueLocalDate}</p></div><span className={`growth-status growth-status-${item.status}`}>{item.status.replaceAll('_', ' ')}</span></article>)}</div>
+    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Today’s check-in</span><h2>Choose what to work on today</h2><p>Pick any action. A short status is enough; obstacle and note are optional.</p></div>{nextItem && <button ref={triggerRef} className="btn btn-primary" disabled={plan.status !== 'active'} onClick={() => { setDialogItem(nextItem); setCheckin({ status: 'in_progress', obstacleCode: '', privateNote: '' }); }}>Record today’s check-in</button>}</div>
+      {checkinSaved && <div className="growth-success" role="status" aria-label="Check-in saved"><strong>{checkinSaved}</strong><span>{checkinRefreshNeeded ? ' The save succeeded, but the refreshed list is temporarily unavailable.' : completedToday ? ' You completed an action today. That is real progress.' : ' Your record is now visible below.'}</span></div>}
+      <div className="growth-action-list">{items.map((item) => { const terminal = ['done', 'skipped'].includes(item.status); return <article className="growth-action growth-action-checkin" key={item.id}><div><span className="growth-phase">{item.phase}</span><h3>{item.title}</h3><p>Due {item.dueLocalDate}</p></div><div className="growth-action-controls"><span className={`growth-status growth-status-${item.status}`}>{item.status.replaceAll('_', ' ')}</span><button className="btn btn-secondary" disabled={plan.status !== 'active' || saving || terminal} aria-label={`Check in: ${item.title}`} onClick={(event) => { triggerRef.current = event.currentTarget; setCheckinSaved(''); setDialogItem(item); const existing = todayCheckins.find((record) => record.itemId === item.id); setCheckin({ status: existing?.status || 'in_progress', obstacleCode: existing?.obstacleCode || '', privateNote: existing?.privateNote || '' }); }}>{terminal ? 'Completed' : todayCheckins.some((record) => record.itemId === item.id) ? 'Edit today' : 'Check in'}</button></div></article>; })}</div>
     </section>
+    <section className="growth-panel growth-today-summary" role="region" aria-label="Today’s records"><div className="growth-section-heading"><div><span className="growth-eyebrow">Saved today</span><h2>Today’s records</h2></div></div>{todayCheckins.length ? <div className="growth-record-list">{todayCheckins.map((record) => <article key={record.id}><strong>{itemById.get(record.itemId)?.title || 'Plan action'}</strong><span className={`growth-status growth-status-${record.status}`}>{record.status.replaceAll('_', ' ')}</span>{record.privateNote && <p>{record.privateNote}</p>}</article>)}</div> : <p>No check-in saved today yet. Choose any action above when you are ready.</p>}</section>
+    <section className="growth-panel growth-next-step" role="region" aria-label="Your next step"><span className="growth-eyebrow">Keep moving</span><h2>{nextItem ? 'Your next step is clear' : 'Today’s plan is complete'}</h2><p>{nextItem ? nextItem.title : 'Review what you learned and choose the smallest useful follow-up.'}</p>{nextItem && <button className="btn btn-primary" disabled={plan.status !== 'active'} onClick={(event) => { triggerRef.current = event.currentTarget; setDialogItem(nextItem); setCheckin({ status: 'in_progress', obstacleCode: '', privateNote: '' }); }}>Check in this action</button>}</section>
+    <section className="growth-panel" role="region" aria-label="Check-in history"><div className="growth-section-heading"><div><span className="growth-eyebrow">Private history</span><h2>Look back without losing context</h2><p>Your 120 most recent daily records stay attached to the action you chose.</p></div></div>{historyCheckins.length ? <div className="growth-record-list">{historyCheckins.map((record) => <article key={record.id}><div><strong>{itemById.get(record.itemId)?.title || 'Plan action'}</strong><small>{record.localDate}</small></div><span className={`growth-status growth-status-${record.status}`}>{record.status.replaceAll('_', ' ')}</span>{record.privateNote && <p>{record.privateNote}</p>}{record.obstacleCode && <p className="muted">Obstacle: {record.obstacleCode}</p>}</article>)}</div> : <p>Your earlier check-ins will appear here after the first day.</p>}</section>
     <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Weekly review</span><h2>Review the week without judging it.</h2><p>Notice what you completed, what got in the way, and one action to carry forward.</p></div><button className="btn btn-secondary" disabled={plan.status !== 'active' || !items.length} onClick={() => setReviewOpen(true)}>Start review</button></div>
       {reviews.map((item) => <article className="growth-review" key={item.id}><strong>Week {item.weekIndex}</strong><p>{item.completedActions}</p></article>)}
       {reviewOpen && <form className="growth-review-form" onSubmit={saveReview}>

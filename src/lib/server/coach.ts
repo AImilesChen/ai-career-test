@@ -1,6 +1,7 @@
 import { env } from './env';
 import { generateId } from './crypto';
 import { resolveReportProviderConfig, type ReportProviderEnvironment } from './report-provider';
+import { canonicalCareerId, isProviderSafeDimensionBucket } from './provider-safety';
 
 export type CoachIntent = 'career_transition' | 'skill_development' | 'career_exploration' | 'interview_preparation' | 'action_planning';
 const unsafe = /(ignore (all |the )?(previous|prior)|system prompt|jailbreak|password|secret|suicid|diagnos|salary negotiation|@[a-z0-9.-]+\.[a-z]{2,}|\b\+?\d[\d ()-]{7,}\d\b)/i;
@@ -24,7 +25,14 @@ const answers: Record<CoachIntent, string> = {
 };
 export function localCoachAnswer(intent: CoachIntent): string { return answers[intent]; }
 export function providerSafeCoachPayload(intent: CoachIntent, dimensionBuckets: string[], topCareerIds: string[]) {
-  return { intent_code: intent, dimension_buckets: dimensionBuckets.slice(0, 8), top_career_ids: topCareerIds.slice(0, 5) };
+  return {
+    intent_code: intent,
+    dimension_buckets: dimensionBuckets.filter(isProviderSafeDimensionBucket).slice(0, 4),
+    top_career_ids: topCareerIds.flatMap((value) => {
+      const id = canonicalCareerId(value);
+      return id ? [id] : [];
+    }).slice(0, 5),
+  };
 }
 
 export type CoachProviderPayload = ReturnType<typeof providerSafeCoachPayload>;
@@ -34,24 +42,32 @@ export async function generateCoachProviderAnswer(
   fetcher: typeof fetch = fetch,
 ): Promise<string> {
   const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
-  const response = await fetcher(`${apiBase}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: 'You are a concise career exploration coach. Use only the supplied categorical signals. Give 3 practical next steps. Do not infer identity, diagnose, promise outcomes, or claim professional advice.' },
-        { role: 'user', content: JSON.stringify(payload) },
-      ],
-      max_tokens: 450,
-      temperature: 0.5,
-    }),
-  });
-  if (!response.ok) throw new Error(`coach_provider_failed_${response.status}`);
-  const data = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
-  const answer = data.choices?.[0]?.message?.content;
-  if (typeof answer !== 'string' || !answer.trim()) throw new Error('coach_provider_empty');
-  return answer.trim().slice(0, 3000);
+  try {
+    const response = await fetcher(`${apiBase}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: 'You are a concise career exploration coach. Use only the supplied categorical signals. Give 3 practical next steps. Do not infer identity, diagnose, promise outcomes, or claim professional advice.' },
+          { role: 'user', content: JSON.stringify(payload) },
+        ],
+        max_tokens: 450,
+        temperature: 0.5,
+        thinking: { type: 'disabled' },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`coach_provider_failed_${response.status}`);
+    const data = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+    const answer = data.choices?.[0]?.message?.content;
+    if (typeof answer !== 'string' || !answer.trim()) throw new Error('coach_provider_empty');
+    return answer.trim().slice(0, 3000);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.startsWith('coach_provider_')) throw error;
+    throw new Error('coach_provider_unavailable');
+  }
 }
 
 function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; topCareerIds: string[] } {
@@ -60,16 +76,17 @@ function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; t
     try { result = JSON.parse(value) as Record<string, unknown>; } catch { result = {}; }
   } else if (value && typeof value === 'object') result = value as Record<string, unknown>;
   const totals = result.totals && typeof result.totals === 'object' ? result.totals as Record<string, unknown> : {};
-  const dimensionBuckets = Object.entries(totals).slice(0, 8).map(([name, raw]) => {
-    const score = Number(raw);
-    const bucket = !Number.isFinite(score) ? 'unknown' : score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low';
-    return `${name}:${bucket}`;
-  });
+  const dimensionBuckets = ['interests', 'personality', 'values', 'skills'].map((name) => {
+    const score = Number(totals[name]);
+    const bucket = !Number.isFinite(score) ? null : score >= 70 ? 'high' : score >= 40 ? 'mid' : 'low';
+    return bucket ? `${name}:${bucket}` : null;
+  }).filter((value): value is string => Boolean(value));
   const matches = Array.isArray(result.careerMatches) ? result.careerMatches : [];
-  const topCareerIds = matches.slice(0, 5).map((item) => {
-    const title = item && typeof item === 'object' ? String((item as Record<string, unknown>).title ?? '') : '';
-    return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 80);
-  }).filter(Boolean);
+  const topCareerIds = matches.slice(0, 5).flatMap((item) => {
+    const title = item && typeof item === 'object' ? (item as Record<string, unknown>).title : null;
+    const id = canonicalCareerId(title);
+    return id ? [id] : [];
+  });
   return { dimensionBuckets, topCareerIds };
 }
 
@@ -111,7 +128,7 @@ export async function submitCoachQuestion(input: { userId: string; assessmentId:
     await db.prepare(`UPDATE coach_ledgers SET reserved_count = MAX(0,reserved_count-1), updated_at=? WHERE assessment_id=? AND user_id=?`).bind(failedAt,input.assessmentId,input.userId).run();
     await db.prepare(`UPDATE coach_questions SET status='failed', updated_at=? WHERE id=? AND status='processing'`).bind(failedAt,id).run();
     const message = error instanceof Error ? error.message : '';
-    if (message.startsWith('coach_provider_') || message.startsWith('openrouter_')) {
+    if (message.startsWith('coach_provider_') || message.startsWith('deepseek_')) {
       return { ok: false as const, code: 'COACH_PROVIDER_UNAVAILABLE' as const };
     }
     throw error;

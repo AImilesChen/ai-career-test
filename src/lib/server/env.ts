@@ -26,9 +26,9 @@ export interface CloudflareEnv {
   STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON?: string;
   ADZUNA_APP_ID?: string;
   ADZUNA_APP_KEY?: string;
-  OPENROUTER_API_KEY?: string;
-  OPENROUTER_BASE_URL?: string;
-  OPENROUTER_MODEL?: string;
+  DEEPSEEK_API_KEY?: string;
+  DEEPSEEK_BASE_URL?: string;
+  DEEPSEEK_MODEL?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
 

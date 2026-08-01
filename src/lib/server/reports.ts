@@ -1,8 +1,9 @@
 import { env } from './env';
 import { constantTimeEqual, generateId } from './crypto';
-import { resolveReportProviderConfig } from './report-provider';
+import { buildDeepSeekChatRequest, resolveReportProviderConfig } from './report-provider';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { recordTerminalReportFailure } from './commerce-remediation';
+import { canonicalCareerId } from './provider-safety';
 
 export type ReportJobStatus = 'queued' | 'generating' | 'retry_wait' | 'ready' | 'failed' | 'failed_final';
 
@@ -265,17 +266,13 @@ export async function generateReportContent(assessmentId: string, assessmentData
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: 'You are a career psychology report writer.' }, { role: 'user', content: prompt }],
-      max_tokens: 6000,
-      temperature: 0.7,
-    }),
+    body: JSON.stringify(buildDeepSeekChatRequest(model, prompt)),
+    signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) throw new Error(`report_provider_failed_${response.status}`);
-  const data = (await response.json()) as { choices: { message: { content: string } }[] };
+  const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
   const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error('OpenRouter returned empty content');
+  if (typeof content !== 'string' || !content.trim()) throw new Error('report_provider_empty_content');
   const r2Key = `reports/${assessmentId}_${Date.now()}.pdf`;
   const pdf = await createReportPdf(content);
   await env().REPORTS_BUCKET.put(r2Key, pdf, {
@@ -285,19 +282,75 @@ export async function generateReportContent(assessmentId: string, assessmentData
   return { r2Key, content };
 }
 
+const REPORT_SCORE_KEYS = {
+  riasec: ['realistic', 'investigative', 'artistic', 'social', 'enterprising', 'conventional'],
+  bigFive: ['openness', 'conscientiousness', 'extraversion', 'agreeableness', 'emotionalStability'],
+  workValues: ['stability', 'autonomy', 'impact', 'compensation', 'growth', 'creativity'],
+  skills: ['communication', 'analysis', 'digitalFluency', 'planning', 'adaptability'],
+  aiReadiness: ['learning', 'taskIdentification', 'outputJudgment', 'privacy', 'execution', 'experimentation', 'overall'],
+  totals: ['interests', 'personality', 'values', 'skills'],
+} as const;
+const REPORT_MATCH_SCORE_KEYS = ['matchScore', 'interestFit', 'personalityFit', 'valuesFit', 'skillsFit', 'aiLeverageScore'] as const;
+const REPORT_DIMENSIONS = new Set(REPORT_SCORE_KEYS.totals);
+
+function parseJsonValue(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return null; }
+}
+
+function allowlistedScores(value: unknown, keys: readonly string[]): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const source = value as Record<string, unknown>;
+  return Object.fromEntries(keys.flatMap((key) => {
+    const score = source[key];
+    return typeof score === 'number' && Number.isFinite(score) ? [[key, score]] : [];
+  }));
+}
+
+function safeVersion(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(value) ? value : null;
+}
+
 export function anonymousAssessmentData(row: Record<string, unknown>) {
-  const parse = (value: unknown) => {
-    if (typeof value !== 'string') return value;
-    try { return JSON.parse(value); } catch { return value; }
+  const rawScoring = parseJsonValue(row.result_json);
+  const scoringSource = rawScoring && typeof rawScoring === 'object' && !Array.isArray(rawScoring)
+    ? rawScoring as Record<string, unknown>
+    : {};
+  const strongest = typeof scoringSource.strongest === 'string' && REPORT_DIMENSIONS.has(scoringSource.strongest as typeof REPORT_SCORE_KEYS.totals[number])
+    ? scoringSource.strongest
+    : null;
+  const careerMatches = Array.isArray(scoringSource.careerMatches)
+    ? scoringSource.careerMatches.slice(0, 5).flatMap((candidate) => {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
+      const match = candidate as Record<string, unknown>;
+      const id = canonicalCareerId(match.title);
+      if (!id) return [];
+      return [{ careerId: id, ...allowlistedScores(match, REPORT_MATCH_SCORE_KEYS) }];
+    })
+    : [];
+  const scoring = {
+    riasec: allowlistedScores(scoringSource.riasec, REPORT_SCORE_KEYS.riasec),
+    bigFive: allowlistedScores(scoringSource.bigFive, REPORT_SCORE_KEYS.bigFive),
+    workValues: allowlistedScores(scoringSource.workValues, REPORT_SCORE_KEYS.workValues),
+    skills: allowlistedScores(scoringSource.skills, REPORT_SCORE_KEYS.skills),
+    aiReadiness: allowlistedScores(scoringSource.aiReadiness, REPORT_SCORE_KEYS.aiReadiness),
+    totals: allowlistedScores(scoringSource.totals, REPORT_SCORE_KEYS.totals),
+    ...(strongest ? { strongest } : {}),
+    careerMatches,
   };
+
+  const legacyMatches = parseJsonValue(row.matches);
+  const legacyStrongest = typeof row.strongest === 'string' && REPORT_DIMENSIONS.has(row.strongest as typeof REPORT_SCORE_KEYS.totals[number])
+    ? row.strongest
+    : null;
   return {
-    scoring: parse(row.result_json),
-    algorithmVersion: row.algorithm_version,
-    dataVersion: row.data_version,
+    scoring,
+    algorithmVersion: safeVersion(row.algorithm_version),
+    dataVersion: safeVersion(row.data_version),
     legacySummary: {
-      totals: parse(row.totals),
-      strongest: row.strongest,
-      matches: parse(row.matches),
+      totals: allowlistedScores(parseJsonValue(row.totals), REPORT_SCORE_KEYS.totals),
+      strongest: legacyStrongest,
+      careerIds: Array.isArray(legacyMatches) ? legacyMatches.slice(0, 5).map(canonicalCareerId).filter((id): id is string => Boolean(id)) : [],
     },
   };
 }

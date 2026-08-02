@@ -75,6 +75,48 @@ describe('CheckoutPreview return state', () => {
     expect(screen.queryByText(/Your report is available/i)).not.toBeInTheDocument();
   });
 
+  it('turns a fulfilled $10 add-on return into an unambiguous upgrade receipt', async () => {
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
+      id: 'order-addon-1',
+      status: 'fulfilled',
+      entitlement: 'active',
+      plan: 'report_to_resume_addon',
+      assessmentId: 'ast-test-123',
+    });
+
+    render(<CheckoutPreview initial="report" assessmentId="ast-test-123" checkoutSessionId="cs-addon-1" returnStatus="success" />);
+
+    expect(await screen.findByRole('heading', { name: 'Your Resume Direction Pack is active' })).toBeInTheDocument();
+    expect(screen.getByText('Upgrade complete · Access active')).toBeInTheDocument();
+    expect(screen.getByText('Paid today')).toBeInTheDocument();
+    expect(screen.getByText('$10.00')).toBeInTheDocument();
+    expect(screen.getByText('Current package total')).toBeInTheDocument();
+    expect(screen.getByText('$19.99')).toBeInTheDocument();
+    expect(screen.getByText(/Included with your Resume Direction Pack\. No additional payment required\./i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Activate included 90-day plan' })).toHaveAttribute('href', '/growth');
+    expect(screen.getByRole('link', { name: 'Build my resume' })).toHaveAttribute('href', '/workspace/resumes/new');
+    expect(screen.getByRole('link', { name: 'View my report' })).toHaveAttribute('href', '/results/ast-test-123#full-report');
+    expect(screen.queryByRole('radiogroup', { name: 'Report option' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh verified order status' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Review your purchase option')).not.toBeInTheDocument();
+  });
+
+  it('does not replace the purchase screen when an add-on session is verified outside a success return', async () => {
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
+      id: 'order-addon-2',
+      status: 'fulfilled',
+      entitlement: 'active',
+      plan: 'report_to_resume_addon',
+      assessmentId: 'ast-test-123',
+    });
+
+    render(<CheckoutPreview initial="report" assessmentId="ast-test-123" checkoutSessionId="cs-addon-2" />);
+
+    expect(await screen.findByText(/Resume Direction Pack is active/i)).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Report option' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your Resume Direction Pack is active' })).not.toBeInTheDocument();
+  });
+
   it('automatically refreshes a verified processing order until the report is fulfilled', async () => {
     vi.useFakeTimers();
     vi.spyOn(api, 'getOrderByCheckoutSession')

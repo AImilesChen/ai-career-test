@@ -157,10 +157,60 @@ export function CheckoutPreview({
             : 'The webhook-backed order is still processing. Refresh before expecting access.'
     : '';
 
+  const addonDelivered = returnStatus === 'success'
+    && order?.plan === 'report_to_resume_addon'
+    && order.status === 'fulfilled'
+    && order.entitlement === 'active'
+    && Boolean(order.assessmentId);
+
   const deliveredReport = order?.plan === 'report'
     && order.status === 'fulfilled'
     && order.entitlement === 'active'
     && Boolean(order.assessmentId);
+
+  if (addonDelivered && order?.assessmentId) {
+    const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;
+    return (
+      <div className="checkout-delivery">
+        <section className="checkout-delivery-hero" aria-labelledby="upgrade-title">
+          <span className="status-chip">Upgrade complete · Access active</span>
+          <p className="eyebrow">Your upgrade is complete</p>
+          <h1 id="upgrade-title">Your Resume Direction Pack is active</h1>
+          <p className="muted">You paid only the $10 upgrade today. Together with your Full Career Report purchase, your current package total is $19.99.</p>
+          <div className="checkout-delivery-actions">
+            <Link className="btn btn-primary" href="/growth">Activate included 90-day plan</Link>
+            <Link className="btn btn-secondary" href="/workspace/resumes/new">Build my resume</Link>
+            <Link className="text-link" href={reportHref}>View my report</Link>
+          </div>
+          <p className="muted">Included with your Resume Direction Pack. No additional payment required.</p>
+        </section>
+
+        <section className="panel order-summary" aria-labelledby="upgrade-summary-title">
+          <p className="eyebrow">Upgrade summary</p>
+          <h2 id="upgrade-summary-title">Resume Direction Pack</h2>
+          <div className="summary-line"><span>Full Career Report</span><strong>$9.99</strong></div>
+          <div className="summary-line"><span>Paid today</span><strong>$10.00</strong></div>
+          <div className="summary-line"><span>Tax</span><span>Included</span></div>
+          <div className="summary-line total"><span>Current package total</span><strong>$19.99</strong></div>
+          <p className="muted">One-time purchase. No automatic renewal.</p>
+        </section>
+
+        <section className="checkout-delivery-next" aria-labelledby="included-access-title">
+          <div>
+            <p className="eyebrow">Included access</p>
+            <h2 id="included-access-title">What your upgrade adds</h2>
+            <ul>
+              <li>1 role/JD slot</li>
+              <li>3 resume tailoring uses</li>
+              <li>3 ATS re-scans</li>
+              <li>5 ATS PDF exports</li>
+              <li>90-day Career Growth plan with private application, interview, and Negotiation Planner tools</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (deliveredReport && order?.assessmentId) {
     const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;

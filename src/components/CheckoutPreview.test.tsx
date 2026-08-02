@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '@/lib/api';
 import { CheckoutPreview } from './CheckoutPreview';
@@ -41,6 +41,7 @@ describe('CheckoutPreview return state', () => {
       assessmentId: 'ast-test-123',
     });
     vi.spyOn(api, 'getAddonEligibility').mockResolvedValue({ eligible: true });
+    const createCheckout = vi.spyOn(api, 'createCheckout').mockImplementation(() => new Promise(() => {}));
 
     render(<CheckoutPreview initial="report" assessmentId="ast-test-123" checkoutSessionId="cs-test-1" />);
 
@@ -48,7 +49,13 @@ describe('CheckoutPreview return state', () => {
     expect(screen.getByText(/total across both purchases stays \$19\.99/i)).toBeInTheDocument();
     expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports/i)).toBeInTheDocument();
     expect(screen.getByText(/does not add another report or another Career Coach quota/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Upgrade to Resume Direction Pack — $10' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Resume Direction Pack — $10' }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledWith(
+      'report_to_resume_addon',
+      'ast-test-123',
+      'order-report-1',
+      'addon-checkout:order-report-1',
+    ));
   });
 
   it('sends a fulfilled Resume Direction Pack buyer to activate the included plan instead of claiming a report', async () => {

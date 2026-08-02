@@ -157,6 +157,33 @@ export async function revokeOrderEntitlement(orderId: string): Promise<void> {
   await syncResumeEntitlement({ ...order, entitlement: 'revoked', status: 'refunded', updatedAt: now });
 }
 
+export async function getStripeCheckoutSessionState(checkoutSessionId: string): Promise<{ status: string; url: string | null } | null> {
+  const e = env();
+  if (!e.STRIPE_TEST_SECRET_KEY) return null;
+  const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(checkoutSessionId)}`, {
+    headers: { Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}` },
+  });
+  if (!response.ok) return null;
+  const data = (await response.json()) as { status?: string; url?: string | null };
+  return typeof data.status === 'string' ? { status: data.status, url: typeof data.url === 'string' ? data.url : null } : null;
+}
+
+export async function expireStripeCheckoutSession(checkoutSessionId: string): Promise<boolean> {
+  const e = env();
+  if (!e.STRIPE_TEST_SECRET_KEY) return false;
+  const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(checkoutSessionId)}/expire`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: '',
+  });
+  if (!response.ok) return false;
+  const data = (await response.json()) as { status?: string };
+  return data.status === 'expired';
+}
+
 export async function createCheckoutSession(plan: Plan, assessmentId: string, originalOrderId?: string, idempotencyKey?: string): Promise<{ url: string; sessionId: string }> {
   const e = env();
   if (!e.STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
@@ -186,6 +213,7 @@ export async function createCheckoutSession(plan: Plan, assessmentId: string, or
       'metadata[plan]': plan,
       'metadata[assessment_id]': assessmentId,
       ...(originalOrderId ? { 'metadata[original_order_id]': originalOrderId } : {}),
+      ...(plan === 'report_to_resume_addon' ? { expires_at: String(Math.floor(Date.now() / 1000) + 23 * 60 * 60) } : {}),
       // no subscription, no automatic renewal
     }).toString(),
   });

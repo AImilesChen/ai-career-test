@@ -1,0 +1,91 @@
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkoutRequestKey, DELETE_STALE_CHECKOUT_CLAIM_SQL, shouldReplaceAddonClaim, STORE_CHECKOUT_RESPONSE_SQL } from './route';
+
+describe('add-on checkout idempotency', () => {
+  it('uses one server-owned operation key across clients and entry points', () => {
+    const first = checkoutRequestKey('user-1', 'assessment-1', 'report_to_resume_addon', 'order-1', 'client-a');
+    const retry = checkoutRequestKey('user-1', 'assessment-1', 'report_to_resume_addon', 'order-2', 'client-b');
+    expect(first).toBe(retry);
+    expect(first).toContain('addon-current');
+  });
+
+  it('keeps independent full-price checkout requests separately idempotent', () => {
+    expect(checkoutRequestKey('user-1', 'assessment-1', 'report', undefined, 'client-a'))
+      .not.toBe(checkoutRequestKey('user-1', 'assessment-1', 'report', undefined, 'client-b'));
+  });
+
+  it('replays a completed claim until Stripe confirms that the prior session expired', () => {
+    const now = 2_000_000;
+    expect(shouldReplaceAddonClaim(now - (24 * 60 * 60) + 1, true, now, 'expired')).toBe(false);
+    expect(shouldReplaceAddonClaim(now - 24 * 60 * 60, true, now, null)).toBe(false);
+    expect(shouldReplaceAddonClaim(now - 24 * 60 * 60, true, now, 'complete')).toBe(false);
+    expect(shouldReplaceAddonClaim(now - 24 * 60 * 60, true, now, 'expired')).toBe(true);
+  });
+
+  it('recovers an abandoned in-progress claim after one minute', () => {
+    const now = 2_000_000;
+    expect(shouldReplaceAddonClaim(now - 59, false, now)).toBe(false);
+    expect(shouldReplaceAddonClaim(now - 60, false, now)).toBe(true);
+  });
+
+  it('fences a stale takeover after the original owner has stored its response', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE idempotency_keys(key TEXT PRIMARY KEY,created_at INTEGER,status INTEGER,response TEXT,claim_token TEXT)');
+    db.prepare('INSERT INTO idempotency_keys VALUES (?,?,?,?,?)').run('key-1', 1, 102, null, 'owner-1');
+    expect(db.prepare(STORE_CHECKOUT_RESPONSE_SQL).run('{"url":"first"}', 'key-1', 'owner-1').changes).toBe(1);
+    expect(db.prepare(DELETE_STALE_CHECKOUT_CLAIM_SQL).run('key-1', 1, 'owner-1').changes).toBe(0);
+    db.close();
+  });
+
+  it('prevents an old owner from publishing after a successor takes the stale claim', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE idempotency_keys(key TEXT PRIMARY KEY,created_at INTEGER,status INTEGER,response TEXT,claim_token TEXT)');
+    db.prepare('INSERT INTO idempotency_keys VALUES (?,?,?,?,?)').run('key-1', 1, 102, null, 'owner-1');
+    expect(db.prepare(DELETE_STALE_CHECKOUT_CLAIM_SQL).run('key-1', 1, 'owner-1').changes).toBe(1);
+    db.prepare('INSERT INTO idempotency_keys VALUES (?,?,?,?,?)').run('key-1', 2, 102, null, 'owner-2');
+    expect(db.prepare(STORE_CHECKOUT_RESPONSE_SQL).run('{"url":"first"}', 'key-1', 'owner-1').changes).toBe(0);
+    expect(db.prepare(STORE_CHECKOUT_RESPONSE_SQL).run('{"url":"second"}', 'key-1', 'owner-2').changes).toBe(1);
+    db.close();
+  });
+
+  it('bridges a payable legacy checkout into the canonical key before worker deployment', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+      CREATE TABLE idempotency_keys(key TEXT PRIMARY KEY,created_at INTEGER,status INTEGER,response TEXT);
+      CREATE TABLE orders(id TEXT PRIMARY KEY,user_id TEXT,assessment_id TEXT,plan TEXT,status TEXT,entitlement TEXT,checkout_session_id TEXT,original_order_id TEXT);
+      INSERT INTO orders VALUES('addon-1','user-1','assessment-1','report_to_resume_addon','checkout_pending','pending','cs_test_legacy','report-1');
+      INSERT INTO idempotency_keys VALUES('legacy-random-key',100,200,'{"url":"https://checkout.stripe.com/c/pay/cs_test_legacy"}');
+    `);
+    const migration = readFileSync(`${process.cwd()}/migrations/0017_checkout_claim_ownership.sql`, 'utf8');
+    db.exec(migration);
+    const row = db.prepare("SELECT response,claim_token FROM idempotency_keys WHERE key='checkout:user-1:assessment-1:report_to_resume_addon:addon-current'").get() as { response: string; claim_token: string };
+    expect(JSON.parse(row.response)).toEqual({
+      url: 'https://checkout.stripe.com/c/pay/cs_test_legacy',
+      checkoutSessionId: 'cs_test_legacy',
+      originalOrderId: 'report-1',
+    });
+    expect(row.claim_token).toMatch(/^bridge-/);
+    db.close();
+  });
+
+  it('blocks deployment instead of allowing two legacy payable add-ons for one entitlement', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`
+      CREATE TABLE idempotency_keys(key TEXT PRIMARY KEY,created_at INTEGER,status INTEGER,response TEXT);
+      CREATE TABLE orders(id TEXT PRIMARY KEY,user_id TEXT,assessment_id TEXT,plan TEXT,status TEXT,entitlement TEXT,checkout_session_id TEXT,original_order_id TEXT);
+      INSERT INTO orders VALUES('addon-1','user-1','assessment-1','report_to_resume_addon','checkout_pending','pending','cs_test_1','report-1');
+      INSERT INTO orders VALUES('addon-2','user-1','assessment-1','report_to_resume_addon','checkout_pending','pending','cs_test_2','report-2');
+    `);
+    const migration = readFileSync(`${process.cwd()}/migrations/0017_checkout_claim_ownership.sql`, 'utf8');
+    expect(() => db.exec(migration)).toThrow();
+    db.close();
+  });
+
+  it('ships additive claim ownership needed for stale-request fencing', () => {
+    const migration = readFileSync(`${process.cwd()}/migrations/0017_checkout_claim_ownership.sql`, 'utf8');
+    expect(migration).toContain('ADD COLUMN claim_token TEXT');
+    expect(migration).not.toMatch(/DROP\s+(TABLE|COLUMN)/i);
+  });
+});

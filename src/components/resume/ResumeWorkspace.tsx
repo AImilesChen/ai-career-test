@@ -17,6 +17,9 @@ type WorkspaceResource = {
   createdAt: string;
 };
 type AddonEligibility = { eligible: boolean; expiresAt?: string; code?: string };
+function addonCheckoutKey(orderId: string): string {
+  return `addon-checkout:${orderId}`;
+}
 const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['tools', 'Career Toolkit'], ['resume', 'Resume Direction'], ['growth', 'Career Growth'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
 const careerTools = [
   ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes'],
@@ -87,7 +90,7 @@ export function ResumeWorkspace() {
     setUpgradeOrderId(resource.orderId);
     setUpgradeError((current) => ({ ...current, [resource.orderId]: '' }));
     try {
-      const checkout = await api.createCheckout('report_to_resume_addon', resource.assessmentId, resource.orderId);
+      const checkout = await api.createCheckout('report_to_resume_addon', resource.assessmentId, resource.orderId, addonCheckoutKey(resource.orderId));
       window.location.assign(checkout.url);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : 'Upgrade checkout could not be started.';

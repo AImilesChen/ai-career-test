@@ -30,7 +30,7 @@ export type Order = {
 };
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type ErrorPayload = { code?: string; message?: string };
+type ErrorPayload = { code?: string; message?: string; error?: { code?: string; message?: string } };
 
 export class ApiConfigurationError extends Error {
   code = 'api_not_configured';
@@ -69,9 +69,9 @@ async function parseError(response: Response): Promise<ApiError> {
     // The HTTP status still provides a stable failure state.
   }
   return new ApiError(
-    body.message || 'The secure service could not complete this request.',
+    body.error?.message || body.message || 'The secure service could not complete this request.',
     response.status,
-    body.code || 'request_failed',
+    body.error?.code || body.code || 'request_failed',
   );
 }
 
@@ -196,12 +196,12 @@ export function createApiClient(
       assertObject(value);
       return value as AssessmentResult;
     },
-    async createCheckout(plan: 'report' | 'resume' | 'report_to_resume_addon', assessmentId: string, originalOrderId?: string): Promise<{ url: string }> {
+    async createCheckout(plan: 'report' | 'resume' | 'report_to_resume_addon', assessmentId: string, originalOrderId?: string, idempotencyKey = crypto.randomUUID()): Promise<{ url: string }> {
       if (!assessmentId) throw new ApiError('Assessment ID is required for checkout.', 400, 'assessment_id_required');
       const value = await request('/v1/checkout/sessions', {
         method: 'POST',
         body: JSON.stringify({ plan, assessmentId, originalOrderId }),
-        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Idempotency-Key': idempotencyKey },
       });
       assertObject(value);
       if (typeof value.url !== 'string' || !value.url.startsWith('https://')) {

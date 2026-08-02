@@ -68,7 +68,7 @@ describe('resume workspace access states', () => {
   it('offers an eligible report owner a durable $10 upgrade action from My Reports', async () => {
     mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
     mockedApi.getAddonEligibility.mockResolvedValue({ eligible: true, expiresAt: '2026-08-31T00:00:00Z' });
-    mockedApi.createCheckout.mockImplementation(() => new Promise(() => {}));
+    mockedApi.createCheckout.mockRejectedValueOnce(new ApiError('Checkout is temporarily unavailable.', 502, 'checkout_failed'));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
       orderId: 'order-eligible', assessmentId: 'assessment-eligible', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
     }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
@@ -79,7 +79,14 @@ describe('resume workspace access states', () => {
     expect(screen.getByText(/pay \$10 more within 30 days/i)).toBeInTheDocument();
     expect(screen.getByText(/resume, cover letter, interview, negotiation, and ATS tools/i)).toBeInTheDocument();
     fireEvent.click(upgrade);
-    await waitFor(() => expect(mockedApi.createCheckout).toHaveBeenCalledWith('report_to_resume_addon', 'assessment-eligible', 'order-eligible'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Checkout is temporarily unavailable.');
+    mockedApi.createCheckout.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade for $10' }));
+    await waitFor(() => expect(mockedApi.createCheckout).toHaveBeenCalledTimes(2));
+    const calls = mockedApi.createCheckout.mock.calls as unknown as string[][];
+    expect(calls[0].slice(0, 3)).toEqual(['report_to_resume_addon', 'assessment-eligible', 'order-eligible']);
+    expect(calls[0][3]).toBe('addon-checkout:order-eligible');
+    expect(calls[1][3]).toBe(calls[0][3]);
   });
 
   it('does not describe an unpaid checkout as report generation', async () => {

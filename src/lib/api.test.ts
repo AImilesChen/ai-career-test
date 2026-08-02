@@ -73,6 +73,27 @@ describe('API contract', () => {
     });
   });
 
+  it('surfaces the nested error contract returned by route handlers', async () => {
+    const api = createApiClient('https://api.example.com', async () =>
+      Response.json({ error: { code: 'checkout_failed', message: 'Checkout is temporarily unavailable.' } }, { status: 502 }),
+    );
+    await expect(api.createCheckout('report_to_resume_addon', 'assessment-1', 'order-1', 'stable-key')).rejects.toMatchObject({
+      status: 502,
+      code: 'checkout_failed',
+      message: 'Checkout is temporarily unavailable.',
+    });
+  });
+
+  it('uses a caller-supplied checkout idempotency key for redirect recovery', async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+    const api = createApiClient('https://api.example.com', async (url, init) => {
+      calls.push([url, init]);
+      return Response.json({ url: 'https://checkout.stripe.com/test' });
+    });
+    await api.createCheckout('report_to_resume_addon', 'assessment-1', 'order-1', 'stable-key');
+    expect(calls[0][1]?.headers).toEqual(expect.objectContaining({ 'Idempotency-Key': 'stable-key' }));
+  });
+
   it('loads only backend-verified order and entitlement state', async () => {
     const api = createApiClient('https://api.example.com', async (url) => {
       expect(url).toBe('https://api.example.com/v1/orders/by-checkout-session/test_session');

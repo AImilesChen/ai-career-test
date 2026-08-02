@@ -132,7 +132,7 @@ export function CheckoutPreview({
     setMessage('');
     trackCareerEvent('checkout_start', { plan: 'report_to_resume_addon' });
     try {
-      const checkout = await api.createCheckout('report_to_resume_addon', order.assessmentId, order.id);
+      const checkout = await api.createCheckout('report_to_resume_addon', order.assessmentId, order.id, `addon-checkout:${order.id}`);
       window.location.assign(checkout.url);
     } catch (error) {
       setState('failed');

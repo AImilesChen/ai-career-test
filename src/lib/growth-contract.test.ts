@@ -8,6 +8,7 @@ import {
   validateItemTransition,
   validatePlanTransition,
 } from '@/lib/growth-contract';
+import { buildCoachValuePlan } from '@/lib/coach-value-plan';
 
 describe('growth plan contract', () => {
   it('normalizes supported 30 and 90 day plan inputs with an IANA timezone', () => {
@@ -31,6 +32,22 @@ describe('growth plan contract', () => {
     expect(first).toHaveLength(12);
     expect(first[0]).toMatchObject({ sequence: 1, phase: 'orient', status: 'not_started', planVersion: 1 });
     expect(first.at(-1)?.dueDayOffset).toBeLessThanOrEqual(89);
+  });
+
+  it('uses the same career-specific advice for a Coach-created 30-day plan', () => {
+    const input = normalizeGrowthPlanInput({ targetCareerId: 'data-analyst', durationDays: 30, cadence: 'balanced', timezone: 'UTC', source: 'coach', assessmentId: 'assessment-1' });
+    const tasks = buildGrowthPlanTemplate(input);
+    const coachTasks = buildCoachValuePlan('data-analyst').weeks.flatMap((week) => week.tasks);
+
+    expect(tasks).toHaveLength(8);
+    expect(tasks.map((item) => item.title)).toEqual(coachTasks.map((item) => item.title));
+  });
+
+  it('keeps the ordinary 30-day Growth template unchanged and isolates Coach advice by source', () => {
+    const ordinary = normalizeGrowthPlanInput({ targetCareerId: 'data-analyst', durationDays: 30, cadence: 'balanced', timezone: 'UTC' });
+    expect(buildGrowthPlanTemplate(ordinary)).toHaveLength(6);
+    expect(buildGrowthPlanTemplate(ordinary)[0].rationaleCode).toBe('define_outcome');
+    expect(() => normalizeGrowthPlanInput({ ...ordinary, source: 'coach' })).toThrow('INVALID_PLAN_INPUT');
   });
 
   it('uses only the frozen action statuses and keeps terminal states immutable', () => {

@@ -1,7 +1,8 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { buildCoachValuePlan } from '@/lib/coach-value-plan';
 
 type CoachContext = {
   topCareer: string | null;
@@ -38,6 +39,9 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
   const [question, setQuestion] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planResult, setPlanResult] = useState<{ id?: string; message?: string; error?: string }>({});
+  const planIdempotencyKey = useRef<string>('');
   const load = useCallback(async () => {
     setError('');
     try {
@@ -72,6 +76,39 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
     }
   }
 
+  async function addToPlan(targetCareerId: string) {
+    setPlanBusy(true);
+    setPlanResult({});
+    try {
+      if (!planIdempotencyKey.current) planIdempotencyKey.current = crypto.randomUUID();
+      const response = await fetch('/v1/growth/plans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': planIdempotencyKey.current },
+        body: JSON.stringify({
+          targetCareerId,
+          durationDays: 30,
+          cadence: 'balanced',
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          source: 'coach',
+          assessmentId,
+        }),
+      });
+      const body = await response.json() as { plan?: { id?: string }; error?: { code?: string; message?: string } };
+      if (!response.ok || !body.plan?.id) {
+        if (body.error?.code === 'ACTIVE_PLAN_EXISTS') {
+          setPlanResult({ error: 'You already have an active plan. Open Career Growth to review it before adding another.' });
+          return;
+        }
+        throw new Error(body.error?.message || 'This advice could not be added to a plan.');
+      }
+      setPlanResult({ id: body.plan.id, message: 'Added to your private 30-day plan.' });
+    } catch (cause) {
+      setPlanResult({ error: cause instanceof Error ? cause.message : 'This advice could not be added to a plan.' });
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
   if (!state && !error) {
     return <main id="main" className="coach-main"><div className="shell coach-shell"><p className="muted" role="status">Loading your career context…</p></div></main>;
   }
@@ -90,9 +127,11 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
 
   const context = state?.context;
   const topCareer = context?.topCareer || 'your top career direction';
+  const valuePlan = buildCoachValuePlan(topCareer);
   const starters = questionStarters(topCareer);
   const remaining = state ? Math.max(0, state.quota.limit - state.quota.used - state.quota.reserved) : 0;
   const exhausted = remaining <= 0;
+  const hasAnsweredGuidance = Boolean(state?.questions.some((item) => item.status === 'answered' && item.answer));
 
   return (
     <main id="main" className="coach-main">
@@ -192,13 +231,73 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
               </form>
             </section>
 
+            {hasAnsweredGuidance && (
+              <section className="coach-value-plan" aria-labelledby="coach-value-plan-title">
+                <div className="coach-value-heading">
+                  <div>
+                    <p className="eyebrow">Career-specific route</p>
+                    <h2 id="coach-value-plan-title">{valuePlan.careerLabel} skill route</h2>
+                    <p>Use this as a focused sequence—not a checklist you must finish all at once.</p>
+                  </div>
+                  <div className="coach-plan-action">
+                    <button className="btn btn-primary" type="button" disabled={planBusy || Boolean(planResult.id)} onClick={() => void addToPlan(valuePlan.targetCareerId)}>
+                      {planBusy ? 'Adding to your plan…' : planResult.id ? 'Added to 30-day plan' : 'Add this advice to my 30-day plan'}
+                    </button>
+                    <span>This creates a private draft you can review before activating.</span>
+                  </div>
+                </div>
+
+                {planResult.message && planResult.id && (
+                  <div className="coach-plan-success" role="status"><strong>{planResult.message}</strong><Link href={`/growth/plans/${planResult.id}`}>Open my 30-day plan</Link></div>
+                )}
+                {planResult.error && (
+                  <div className="resume-alert resume-alert-error" role="alert">{planResult.error} <Link href="/growth">Open Career Growth</Link></div>
+                )}
+
+                <div className="coach-skill-grid">
+                  {valuePlan.skills.map((skill) => (
+                    <article key={skill.stage}><span>{skill.stage}</span><h3>{skill.name}</h3><p>{skill.outcome}</p></article>
+                  ))}
+                </div>
+
+                <section className="coach-resource-section" aria-labelledby="coach-resources-title">
+                  <div className="coach-section-heading"><p className="eyebrow">Learn and build</p><h2 id="coach-resources-title">Books, courses, site content, and a project</h2></div>
+                  <div className="coach-resource-grid">
+                    {valuePlan.resources.map((resource) => (
+                      <article key={resource.kind}><span>{resource.kind}</span><h3>{resource.title}</h3><p>{resource.why}</p>{resource.href && <Link href={resource.href}>Open on-site content →</Link>}</article>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="coach-weeks" aria-labelledby="coach-weeks-title">
+                  <div className="coach-section-heading"><p className="eyebrow">30-day execution</p><h2 id="coach-weeks-title">Your four-week route</h2></div>
+                  <div className="coach-week-list">
+                    {valuePlan.weeks.map((week) => (
+                      <article className="coach-week" key={week.week}>
+                        <header><span>Week {week.week}</span><h3>{week.outcome}</h3></header>
+                        <div>
+                          {week.tasks.map((task) => (
+                            <section className="coach-day-task" key={task.day}>
+                              <span>{task.day}</span><h4>{task.title}</h4>
+                              <p><strong>Done when:</strong> {task.doneWhen}</p>
+                              <p className="coach-alternative"><strong>If blocked:</strong> {task.alternative}</p>
+                            </section>
+                          ))}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              </section>
+            )}
+
             <section className="coach-history" aria-label="Coach answers">
               <div className="coach-history-heading"><p className="eyebrow">Your workspace</p><h2>Your previous guidance</h2></div>
               {!state.questions.length && <div className="coach-empty"><strong>No guidance yet</strong><p>Choose a recommended question above to get started.</p></div>}
               <div className="coach-answer-list">
                 {state.questions.map((item) => (
                   <article className="panel" key={item.id}>
-                    <span className="status-chip">{item.intent_code.replaceAll('_', ' ')}</span>
+                    <span className="status-chip">{(item.intent_code || 'career_guidance').replaceAll('_', ' ')}</span>
                     <p>{item.answer || (item.status === 'processing' ? 'Preparing your guidance…' : 'This question could not be completed.')}</p>
                   </article>
                 ))}

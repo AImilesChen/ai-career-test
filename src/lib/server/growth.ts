@@ -12,6 +12,7 @@ import {
   type GrowthPlanStatus,
   type SafeShareSnapshot,
 } from '@/lib/growth-contract';
+import { buildCoachValuePlan, storedCoachValuePlan } from '@/lib/coach-value-plan';
 
 type Row = Record<string, unknown>;
 interface GrowthStatement {
@@ -194,20 +195,22 @@ function orderFromActivation(activation: Activation): EligibleOrder {
   };
 }
 
-async function pickGrowthContext(userId: string, timezone?: string, activate = false): Promise<{ order: EligibleOrder; activation: Activation | null; careers: Array<{ id: string; label: string }>; allowance: 30 | 90; newActivation: boolean }> {
+async function pickGrowthContext(userId: string, timezone?: string, activate = false, assessmentId?: string): Promise<{ order: EligibleOrder; activation: Activation | null; careers: Array<{ id: string; label: string }>; allowance: 30 | 90; newActivation: boolean }> {
   const now = nowIso();
   const active = await database().prepare(`SELECT ga.*,o.plan FROM growth_entitlement_activations ga
     JOIN orders o ON o.id=ga.source_order_id AND o.user_id=ga.user_id
     WHERE ga.user_id=? AND ga.expiry_at>? AND o.status='fulfilled' AND o.entitlement='active'
     ORDER BY ga.duration_days DESC,ga.activated_at DESC LIMIT 1`).bind(userId, now).first<Activation>();
   if (active) {
+    if (assessmentId && String(active.source_assessment_id) !== assessmentId) error('GROWTH_ASSESSMENT_MISMATCH', 409);
     const order = orderFromActivation(active);
     return { order, activation: active, careers: careerChoices(order.matches), allowance: active.duration_days as 30 | 90, newActivation: false };
   }
 
   const orders = await eligibleOrders(userId);
   if (!orders.length) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
-  const firstUnactivated = orders[0];
+  const firstUnactivated = assessmentId ? orders.find((order) => String(order.assessment_id) === assessmentId) : orders[0];
+  if (!firstUnactivated) error('GROWTH_ASSESSMENT_MISMATCH', 409);
   if (!activate) return { order: firstUnactivated, activation: null, careers: careerChoices(firstUnactivated.matches), allowance: orderDays(firstUnactivated), newActivation: false };
   if (!timezone) error('INVALID_PLAN_INPUT', 422);
   const allowance = orderDays(firstUnactivated);
@@ -412,13 +415,28 @@ export async function createGrowthPlan(request: Request) {
   return withIdempotency(request, session.userId, 'plan-create', input, async (lease) => {
     const active = await database().prepare("SELECT id FROM growth_action_plans WHERE user_id=? AND status='active' LIMIT 1").bind(session.userId).first<Row>();
     if (active) error('ACTIVE_PLAN_EXISTS', 409);
-    const context = await pickGrowthContext(session.userId, input.timezone, true);
+    const context = await pickGrowthContext(session.userId, input.timezone, true, input.assessmentId);
     if (!context.activation || input.durationDays > context.allowance) error('GROWTH_DURATION_NOT_ALLOWED', 403);
     if (context.activation.timezone !== input.timezone) error('GROWTH_TIMEZONE_LOCKED', 409);
     const career = context.careers.find((choice) => choice.id === input.targetCareerId);
     if (!career) error('INVALID_PLAN_INPUT', 422);
+    if (input.source === 'coach') {
+      const checkAt = nowIso();
+      const existing = await database().prepare(`SELECT gap.* FROM growth_action_plans gap
+        JOIN orders o ON o.id=gap.source_order_id AND o.user_id=gap.user_id
+        WHERE gap.user_id=? AND gap.source_order_id=? AND gap.source_assessment_id=? AND gap.target_career_id=?
+          AND gap.status='draft' AND gap.template_version='coach-route-v1' AND gap.expiry_at>? AND gap.delete_at>?
+          AND o.status='fulfilled' AND o.entitlement='active' ORDER BY gap.created_at DESC LIMIT 1`)
+        .bind(session.userId, context.order.id, input.assessmentId, input.targetCareerId, checkAt, checkAt).first<Row>();
+      if (existing) {
+        const response = { plan: planDto(existing) };
+        await finalize(lease, response, nowIso()).run();
+        return response;
+      }
+    }
     const sourceVersion = `${String(context.order.algorithm_version || 'legacy-v0')}:${String(context.order.data_version || 'legacy-v0')}`;
-    const sourceSnapshot = { assessmentId: context.order.assessment_id, assessmentVersion: sourceVersion, targetCareer: career, strongestBucket: String(context.order.strongest || 'balanced'), snapshotVersion: 'growth-source-v1' };
+    const coachValuePlan = input.source === 'coach' ? buildCoachValuePlan(input.targetCareerId) : null;
+    const sourceSnapshot = { assessmentId: context.order.assessment_id, assessmentVersion: sourceVersion, targetCareer: career, strongestBucket: String(context.order.strongest || 'balanced'), snapshotVersion: 'growth-source-v1', ...(coachValuePlan ? { coachValuePlan } : {}) };
     const resultHash = await sha256Text(JSON.stringify({
       assessmentId: context.order.assessment_id,
       algorithmVersion: context.order.algorithm_version || 'legacy-v0',
@@ -429,14 +447,17 @@ export async function createGrowthPlan(request: Request) {
       selectedCareer: career,
       sourceSnapshot,
     }));
-    const planId = id('growth_plan');
+    const planId = input.source === 'coach'
+      ? `growth_plan_coach_${(await sha256Text(`${session.userId}:${context.order.id}:${input.targetCareerId}:coach-route-v1`)).slice(0, 24)}`
+      : id('growth_plan');
     const items = buildGrowthPlanTemplate(input);
+    const templateVersion = input.source === 'coach' ? 'coach-route-v1' : 'growth-v1';
     const start = context.activation.start_local_date;
     const planExpires = dueLocalDate(start, input.durationDays);
     const expiryAt = zonedLocalMidnightUtc(planExpires, input.timezone);
     const deleteAt = zonedLocalMidnightUtc(dueLocalDate(planExpires, 14), input.timezone);
     const at = nowIso();
-    const response = { plan: { id: planId, ...input, targetCareerLabel: career.label, status: 'draft', templateVersion: 'growth-v1', planVersion: 1, startLocalDate: start, expiresLocalDate: planExpires } };
+    const response = { plan: { id: planId, targetCareerId: input.targetCareerId, durationDays: input.durationDays, cadence: input.cadence, timezone: input.timezone, targetCareerLabel: career.label, status: 'draft', templateVersion, planVersion: 1, startLocalDate: start, expiresLocalDate: planExpires } };
     const activationStatements = context.newActivation ? [
       database().prepare('INSERT INTO growth_entitlement_consumptions (user_id,source_order_id,consumed_at) VALUES (?,?,?)')
         .bind(session.userId, context.activation.source_order_id, context.activation.activated_at),
@@ -450,8 +471,8 @@ export async function createGrowthPlan(request: Request) {
       ...activationStatements,
       database().prepare(`INSERT INTO growth_action_plans
         (id,user_id,source_order_id,source_assessment_id,source_assessment_version,source_assessment_hash,source_snapshot_json,target_career_id,target_career_label,duration_days,cadence,timezone,status,template_version,plan_version,start_local_date,expires_local_date,expiry_at,delete_at,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'draft','growth-v1',1,?,?,?,?,?,?)`)
-        .bind(planId, session.userId, context.order.id, context.order.assessment_id, sourceVersion, resultHash, JSON.stringify(sourceSnapshot), input.targetCareerId, career.label, input.durationDays, input.cadence, input.timezone, start, planExpires, expiryAt, deleteAt, at, at),
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,1,?,?,?,?,?,?)`)
+        .bind(planId, session.userId, context.order.id, context.order.assessment_id, sourceVersion, resultHash, JSON.stringify(sourceSnapshot), input.targetCareerId, career.label, input.durationDays, input.cadence, input.timezone, templateVersion, start, planExpires, expiryAt, deleteAt, at, at),
       ...items.map((item) => database().prepare("INSERT INTO growth_action_items (id,plan_id,sequence,phase,title,rationale_code,due_local_date,status,evidence_policy,plan_version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'not_started','private_optional',1,?,?)")
         .bind(id('growth_item'), planId, item.sequence, item.phase, item.title, item.rationaleCode, dueLocalDate(start, item.dueDayOffset), at, at)),
       audit(session.userId, 'plan', planId, 'plan_created', at),
@@ -467,12 +488,14 @@ export async function getGrowthPlan(request: Request, planId: string) {
   await rateLimit(session.userId, 'plan_read', 120, 60);
   const plan = await ownedPlan(session.userId, planId);
   await ensureOrderStillActive(session.userId, String(plan.source_order_id || ''));
-  const items = await database().prepare('SELECT id,sequence,phase,title,due_local_date,status,plan_version FROM growth_action_items WHERE plan_id=? AND plan_version=? ORDER BY sequence').bind(planId, plan.plan_version).all<Row>();
+  const items = await database().prepare('SELECT id,sequence,phase,title,rationale_code,due_local_date,status,plan_version FROM growth_action_items WHERE plan_id=? AND plan_version=? ORDER BY sequence').bind(planId, plan.plan_version).all<Row>();
   const reviews = await database().prepare('SELECT id,week_index,week_start,submitted_at,completed_actions,obstacle_tags_json,private_reflection,next_action_id,version FROM growth_weekly_reviews WHERE plan_id=? ORDER BY week_index DESC').bind(planId).all<Row>();
   const checkins = await database().prepare('SELECT id,item_id,local_date,action_type,obstacle_code,private_note,occurred_at FROM growth_checkins WHERE plan_id=? AND user_id=? ORDER BY local_date DESC, occurred_at DESC LIMIT 120').bind(planId, session.userId).all<Row>();
   const achievements = await database().prepare('SELECT badge_code,earned_at FROM growth_achievements WHERE plan_id=? AND user_id=? AND revoked_at IS NULL ORDER BY earned_at').bind(planId, session.userId).all<Row>();
   const shares = await database().prepare('SELECT id,plan_id,channel,created_at,expires_at,revoked_at,snapshot_json FROM growth_share_events WHERE plan_id=? AND user_id=? ORDER BY created_at DESC LIMIT 50').bind(planId, session.userId).all<Row>();
   const localDate = currentLocalDate(String(plan.timezone));
+  const sourceSnapshot = parseJson<Row>(plan.source_snapshot_json, {});
+  const coachValuePlan = String(plan.template_version) === 'coach-route-v1' ? storedCoachValuePlan(sourceSnapshot.coachValuePlan) : null;
   const latestMetric = await database().prepare('SELECT * FROM growth_metric_snapshots WHERE plan_id=? AND as_of_local_date=? ORDER BY created_at DESC LIMIT 1').bind(planId, localDate).first<Row>();
   let metric: Row | ReturnType<typeof calculateGrowthMetrics>;
   if (latestMetric) metric = latestMetric;
@@ -483,7 +506,8 @@ export async function getGrowthPlan(request: Request, planId: string) {
   }
   return {
     plan: planDto(plan),
-    items: items.results.map((row) => ({ id: row.id, sequence: row.sequence, phase: row.phase, title: row.title, dueLocalDate: row.due_local_date, status: row.status, planVersion: row.plan_version })),
+    items: items.results.map((row) => ({ id: row.id, sequence: row.sequence, phase: row.phase, title: row.title, rationaleCode: row.rationale_code, dueLocalDate: row.due_local_date, status: row.status, planVersion: row.plan_version })),
+    ...(coachValuePlan ? { coachValuePlan } : {}),
     currentLocalDate: localDate,
     checkins: checkins.results.map((row) => ({ id: row.id, itemId: row.item_id, localDate: row.local_date, status: row.action_type, obstacleCode: row.obstacle_code || null, privateNote: row.private_note || '', occurredAt: row.occurred_at })),
     reviews: reviews.results.map((row) => ({ id: row.id, weekIndex: row.week_index, weekStart: row.week_start, submittedAt: row.submitted_at, completedActions: row.completed_actions, obstacleTags: parseJson(row.obstacle_tags_json, []), privateReflection: row.private_reflection, nextActionId: row.next_action_id, version: row.version })),

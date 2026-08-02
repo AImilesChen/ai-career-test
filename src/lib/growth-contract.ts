@@ -1,3 +1,5 @@
+import { buildCoachValuePlan } from './coach-value-plan';
+
 export type GrowthCadence = 'balanced' | 'focused';
 export type GrowthPlanStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived_readonly' | 'revoked_locked' | 'deletion_requested' | 'deleted';
 export type GrowthItemStatus = 'not_started' | 'in_progress' | 'done' | 'skipped';
@@ -7,6 +9,8 @@ export interface GrowthPlanInput {
   durationDays: 30 | 90;
   cadence: GrowthCadence;
   timezone: string;
+  source?: 'coach';
+  assessmentId?: string;
 }
 
 export interface GrowthTemplateItem {
@@ -38,10 +42,13 @@ export function normalizeGrowthPlanInput(value: unknown): GrowthPlanInput {
   const durationDays = Number(input.durationDays);
   const cadence = input.cadence;
   const timezone = typeof input.timezone === 'string' ? input.timezone.trim() : '';
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(targetCareerId) || targetCareerId.length > 80 || ![30, 90].includes(durationDays) || !['balanced', 'focused'].includes(String(cadence)) || !isIanaTimezone(timezone)) {
+  const source = input.source === 'coach' ? 'coach' : undefined;
+  const assessmentId = typeof input.assessmentId === 'string' ? input.assessmentId.trim() : undefined;
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(targetCareerId) || targetCareerId.length > 80 || ![30, 90].includes(durationDays) || !['balanced', 'focused'].includes(String(cadence)) || !isIanaTimezone(timezone)
+    || (source === 'coach' && (!assessmentId || !/^[A-Za-z0-9_-]{8,120}$/.test(assessmentId) || durationDays !== 30))) {
     throw contractError('INVALID_PLAN_INPUT');
   }
-  return { targetCareerId, durationDays: durationDays as 30 | 90, cadence: cadence as GrowthCadence, timezone };
+  return { targetCareerId, durationDays: durationDays as 30 | 90, cadence: cadence as GrowthCadence, timezone, ...(source ? { source, assessmentId } : {}) };
 }
 
 const baseTasks: Array<Omit<GrowthTemplateItem, 'sequence' | 'dueDayOffset' | 'status' | 'planVersion'>> = [
@@ -60,6 +67,19 @@ const baseTasks: Array<Omit<GrowthTemplateItem, 'sequence' | 'dueDayOffset' | 's
 ];
 
 export function buildGrowthPlanTemplate(input: GrowthPlanInput): GrowthTemplateItem[] {
+  if (input.durationDays === 30 && input.source === 'coach') {
+    const tasks = buildCoachValuePlan(input.targetCareerId).weeks.flatMap((week) => week.tasks);
+    const phases: GrowthTemplateItem['phase'][] = ['orient', 'orient', 'prepare', 'practice', 'practice', 'apply', 'apply', 'review'];
+    return tasks.map((task, index) => ({
+      sequence: index + 1,
+      phase: phases[index],
+      title: task.title,
+      rationaleCode: `coach_route_${index + 1}`,
+      dueDayOffset: Math.min(29, Number(task.day.replace(/\D/g, '')) || index + 1),
+      status: 'not_started',
+      planVersion: 1,
+    }));
+  }
   const count = input.durationDays === 90 ? 12 : 6;
   return baseTasks.slice(0, count).map((task, index) => ({
     ...task,

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GrowthHome, GrowthLibrary, GrowthPlan, GrowthShare } from './GrowthWorkspace';
+import { buildCoachValuePlan } from '@/lib/coach-value-plan';
 
 const response = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 
@@ -58,6 +59,19 @@ describe('Career Growth real API interactions', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/v1/growth/plans');
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toMatchObject({ targetCareerId: 'data-analyst', durationDays: 30, cadence: 'balanced' });
     expect(storageSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows saved Coach completion standards and fallback actions only for Coach-created plans', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response({
+        ...planPayload,
+        coachValuePlan: buildCoachValuePlan('data-analyst'),
+        items: [{ ...planPayload.items[0], sequence: 1, rationaleCode: 'coach_route_1', title: 'Review three current Data Analyst role descriptions' }],
+      }))
+      .mockImplementationOnce(() => response({ links: [] }));
+    render(<GrowthPlan planId="growth_plan_1" />);
+    expect(await screen.findByText('Done when:', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('If blocked:', { exact: false })).toBeInTheDocument();
   });
 
   it('records only frozen check-in statuses plus optional obstacle and private note', async () => {

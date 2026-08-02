@@ -170,6 +170,11 @@ export function CheckoutPreview({
 
   if (addonDelivered && order?.assessmentId) {
     const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;
+    const activeGrowth = order.growth?.state === 'active' ? order.growth : null;
+    const growthStatus = activeGrowth
+      ? `Active until ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${activeGrowth.expiresLocalDate}T00:00:00Z`))}`
+      : '90-day plan included · Ready to activate';
+    const growthHref = activeGrowth ? `/growth/plans/${encodeURIComponent(activeGrowth.planId)}` : '/growth';
     return (
       <div className="checkout-delivery">
         <section className="checkout-delivery-hero" aria-labelledby="upgrade-title">
@@ -177,12 +182,13 @@ export function CheckoutPreview({
           <p className="eyebrow">Your upgrade is complete</p>
           <h1 id="upgrade-title">Your Resume Direction Pack is active</h1>
           <p className="muted">You paid only the $10 upgrade today. Together with your Full Career Report purchase, your current package total is $19.99.</p>
+          <p className="status-chip">{growthStatus}</p>
           <div className="checkout-delivery-actions">
-            <Link className="btn btn-primary" href="/growth">Activate included 90-day plan</Link>
+            <Link className="btn btn-primary" href={growthHref}>{activeGrowth ? 'Open my plan' : 'Activate included 90-day plan'}</Link>
             <Link className="btn btn-secondary" href="/workspace/resumes/new">Build my resume</Link>
             <Link className="text-link" href={reportHref}>View my report</Link>
           </div>
-          <p className="muted">Included with your Resume Direction Pack. No additional payment required.</p>
+          {!activeGrowth ? <p className="muted">Included with your Resume Direction Pack. No additional payment required.</p> : null}
         </section>
 
         <section className="panel order-summary" aria-labelledby="upgrade-summary-title">

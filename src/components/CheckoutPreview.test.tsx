@@ -82,6 +82,7 @@ describe('CheckoutPreview return state', () => {
       entitlement: 'active',
       plan: 'report_to_resume_addon',
       assessmentId: 'ast-test-123',
+      growth: { state: 'ready_to_activate', allowanceDays: 90 },
     });
 
     render(<CheckoutPreview initial="report" assessmentId="ast-test-123" checkoutSessionId="cs-addon-1" returnStatus="success" />);
@@ -99,6 +100,23 @@ describe('CheckoutPreview return state', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Report option' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Refresh verified order status' })).not.toBeInTheDocument();
     expect(screen.queryByText('Review your purchase option')).not.toBeInTheDocument();
+  });
+
+  it('shows the upgraded 90-day plan expiry and opens the existing plan without another activation', async () => {
+    vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
+      id: 'order-addon-active',
+      status: 'fulfilled',
+      entitlement: 'active',
+      plan: 'report_to_resume_addon',
+      assessmentId: 'ast-test-123',
+      growth: { state: 'active', allowanceDays: 90, expiresLocalDate: '2026-10-30', planId: 'growth-plan-1' },
+    });
+
+    render(<CheckoutPreview initial="report" assessmentId="ast-test-123" checkoutSessionId="cs-addon-active" returnStatus="success" />);
+
+    expect(await screen.findByText('Active until Oct 30, 2026')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open my plan' })).toHaveAttribute('href', '/growth/plans/growth-plan-1');
+    expect(screen.queryByRole('link', { name: /Activate included 90-day plan/i })).not.toBeInTheDocument();
   });
 
   it('does not replace the purchase screen when an add-on session is verified outside a success return', async () => {

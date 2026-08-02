@@ -1,5 +1,6 @@
 import { env } from './env';
 import { generateId } from './crypto';
+import { downgradeGrowthUpgrade, reconcileGrowthUpgrade } from './growth-upgrade';
 
 export type OrderStatus = 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
 export type Entitlement = 'pending' | 'active' | 'revoked';
@@ -151,9 +152,13 @@ export async function revokeOrderEntitlement(orderId: string): Promise<void> {
   const order = await getOrderById(orderId);
   if (!order) return;
   const now = new Date().toISOString();
-  await env().DB.prepare("UPDATE orders SET entitlement = 'revoked', status = 'refunded', updated_at = ? WHERE id = ?")
-    .bind(now, orderId)
-    .run();
+  if (order.plan === 'report_to_resume_addon') {
+    await downgradeGrowthUpgrade(orderId);
+  } else {
+    await env().DB.prepare("UPDATE orders SET entitlement = 'revoked', status = 'refunded', updated_at = ? WHERE id = ?")
+      .bind(now, orderId)
+      .run();
+  }
   await syncResumeEntitlement({ ...order, entitlement: 'revoked', status: 'refunded', updatedAt: now });
 }
 
@@ -286,6 +291,11 @@ export async function fulfillOrder(orderId: string): Promise<void> {
     return;
   }
   const now = new Date().toISOString();
+  if (order.plan === 'report_to_resume_addon') {
+    await reconcileGrowthUpgrade(order.id);
+    await syncResumeEntitlement({ ...order, status: 'fulfilled', entitlement: 'active', updatedAt: now });
+    return;
+  }
   await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ? WHERE id = ? AND status <> 'refunded'")
     .bind(now, now, orderId)
     .run();

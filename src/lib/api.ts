@@ -27,6 +27,9 @@ export type Order = {
   entitlement: 'pending' | 'active' | 'revoked';
   plan: 'report' | 'resume' | 'report_to_resume_addon';
   assessmentId: string | null;
+  growth?:
+    | { state: 'ready_to_activate'; allowanceDays: 90 }
+    | { state: 'active'; allowanceDays: 90; expiresLocalDate: string; planId: string };
 };
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

@@ -7,7 +7,11 @@ vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
   return { ...actual, api: { ...actual.api, getAssessment: vi.fn() } };
 });
-vi.mock('@/components/PaidReportPanel', () => ({ PaidReportPanel: () => <div>Paid report options</div> }));
+vi.mock('@/components/PaidReportPanel', () => ({
+  PaidReportPanel: ({ autoStart }: { autoStart?: boolean }) => (
+    <div>Paid report options {autoStart ? 'starts automatically' : 'waits for manual start'}</div>
+  ),
+}));
 
 const mockedApi = vi.mocked(api);
 
@@ -65,6 +69,7 @@ describe('ResultView Career Growth discovery', () => {
 
     const delivery = await screen.findByTestId('full-report');
     expect(delivery).toHaveTextContent('Paid report options');
+    expect(delivery).toHaveTextContent('starts automatically');
     const summary = screen.getByText(/Your strongest signal is interests/i).closest('section');
     expect(summary).toHaveClass('result-summary-section');
     expect(summary?.nextElementSibling).toBe(delivery);

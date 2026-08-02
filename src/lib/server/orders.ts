@@ -184,7 +184,13 @@ export async function expireStripeCheckoutSession(checkoutSessionId: string): Pr
   return data.status === 'expired';
 }
 
-export async function createCheckoutSession(plan: Plan, assessmentId: string, originalOrderId?: string, idempotencyKey?: string): Promise<{ url: string; sessionId: string }> {
+export async function createCheckoutSession(
+  plan: Plan,
+  assessmentId: string,
+  originalOrderId?: string,
+  idempotencyKey?: string,
+  stableExpiresAt?: number,
+): Promise<{ url: string; sessionId: string }> {
   const e = env();
   if (!e.STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
   const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : plan === 'resume' ? e.STRIPE_TEST_PRICE_RESUME : e.STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON;
@@ -213,7 +219,7 @@ export async function createCheckoutSession(plan: Plan, assessmentId: string, or
       'metadata[plan]': plan,
       'metadata[assessment_id]': assessmentId,
       ...(originalOrderId ? { 'metadata[original_order_id]': originalOrderId } : {}),
-      ...(plan === 'report_to_resume_addon' ? { expires_at: String(Math.floor(Date.now() / 1000) + 23 * 60 * 60) } : {}),
+      ...(plan === 'report_to_resume_addon' ? { expires_at: String(stableExpiresAt || Math.floor(Date.now() / 1000) + 23 * 60 * 60) } : {}),
       // no subscription, no automatic renewal
     }).toString(),
   });
@@ -222,6 +228,20 @@ export async function createCheckoutSession(plan: Plan, assessmentId: string, or
   }
   const data = (await response.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
+}
+
+export async function getPendingAddonOrderForEntitlement(userId: string, assessmentId: string): Promise<Order | null> {
+  const row = await env().DB.prepare(`
+    SELECT * FROM orders
+    WHERE user_id = ?
+      AND assessment_id = ?
+      AND plan = 'report_to_resume_addon'
+      AND status = 'checkout_pending'
+      AND entitlement = 'pending'
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).bind(userId, assessmentId).first();
+  return row ? mapOrder(row) : null;
 }
 
 export async function findOrCreateOrderByCheckoutSessionId(

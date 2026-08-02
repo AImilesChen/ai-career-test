@@ -17,7 +17,7 @@ import {
   revokeReportAccess,
 } from './reports';
 import { beginWebhookEvent, finishWebhookEvent } from './webhook-events';
-import { enqueueDependentRefunds, processRefundOutbox } from './commerce-remediation';
+import { enqueueDependentRefunds, getAddonEligibility, processRefundOutbox, recordIneligibleAddonPayment } from './commerce-remediation';
 import { revokeCoachForOrder } from './coach-revocation';
 
 let stripeClient: Stripe | null = null;
@@ -65,6 +65,21 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     if (!paymentIntentId) throw new Error('paid_session_missing_payment_relation');
     await bindOrderPayment(session.id, paymentIntentId);
+    const pendingOrder = await getOrderByCheckoutSessionId(session.id);
+    if (pendingOrder?.plan === 'report_to_resume_addon') {
+      const eligibility = pendingOrder.userId && pendingOrder.assessmentId && pendingOrder.originalOrderId
+        ? await getAddonEligibility(pendingOrder.userId, pendingOrder.assessmentId, pendingOrder.originalOrderId)
+        : { eligible: false as const, code: 'ORIGINAL_ORDER_NOT_FOUND' as const };
+      if (!eligibility.eligible) {
+        await recordIneligibleAddonPayment(pendingOrder.id, `addon_paid_${eligibility.code.toLowerCase()}`);
+        await processRefundOutbox(pendingOrder.id);
+        await auditOrderUpdate(pendingOrder.id, 'webhook_addon_ineligible_refund', 'stripe', {
+          ...safeAudit,
+          reason: eligibility.code,
+        });
+        return { status: 'refund_queued', orderId: pendingOrder.id };
+      }
+    }
     const order = await updateOrderFromStripeWebhook(session.id, 'complete');
     if (order) {
       await auditOrderUpdate(order.id, 'webhook_checkout_completed', 'stripe', safeAudit);

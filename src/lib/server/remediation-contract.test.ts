@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ADDON_WINDOW_MS,
@@ -24,6 +25,16 @@ describe('hidden report-to-resume add-on', () => {
   it('revokes only dependent add-ons when a report is revoked', () => {
     expect(dependentRevocation('report', ['addon-1', 'addon-2'])).toEqual({ revokeBase: true, refundOrderIds: ['addon-1', 'addon-2'] });
     expect(dependentRevocation('report_to_resume_addon', [])).toEqual({ revokeBase: false, refundOrderIds: [] });
+  });
+  it('revalidates add-on eligibility before webhook fulfillment and refunds invalid paid sessions', () => {
+    const source = readFileSync(`${process.cwd()}/src/lib/server/stripe.ts`, 'utf8');
+    const eligibilityCheck = source.indexOf('await getAddonEligibility(');
+    const normalActivation = source.indexOf("updateOrderFromStripeWebhook(session.id, 'complete')");
+    expect(eligibilityCheck).toBeGreaterThan(0);
+    expect(normalActivation).toBeGreaterThan(eligibilityCheck);
+    expect(source).toContain('recordIneligibleAddonPayment(');
+    expect(source).toContain('await processRefundOutbox(pendingOrder.id)');
+    expect(source).toContain("return { status: 'refund_queued', orderId: pendingOrder.id }");
   });
 });
 

@@ -30,6 +30,15 @@ export async function getAddonEligibility(userId: string, assessmentId: string, 
   const owned = await db.prepare(`SELECT id FROM orders WHERE user_id = ? AND assessment_id = ? AND plan IN ('resume','report_to_resume_addon') AND entitlement = 'active' LIMIT 1`).bind(userId, assessmentId).first();
   return owned ? { eligible: false as const, code: 'ALREADY_OWNED' as const } : result;
 }
+export async function recordIneligibleAddonPayment(orderId: string, reason: string, db: Db = env().DB): Promise<void> {
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare("UPDATE orders SET status='paid', entitlement='revoked', refund_status='pending', updated_at=? WHERE id=? AND plan='report_to_resume_addon' AND status!='refunded'").bind(now, orderId),
+    db.prepare("INSERT OR IGNORE INTO refund_outbox (id,order_id,reason,status,attempts,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?)")
+      .bind(generateId('rfnd'), orderId, reason.slice(0, 100), now, now),
+  ]);
+}
+
 export async function enqueueDependentRefunds(baseOrderId: string, db: Db = env().DB): Promise<number> {
   const now = new Date().toISOString();
   const dependents = await db.prepare(`SELECT id FROM orders WHERE original_order_id = ? AND plan = 'report_to_resume_addon' AND status IN ('checkout_pending','processing','paid','fulfilled')`).bind(baseOrderId).all();

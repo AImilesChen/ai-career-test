@@ -32,6 +32,24 @@ describe('PLAN_AMOUNTS', () => {
     expect(expiresAt - Math.floor(Date.now() / 1000)).toBe(23 * 60 * 60);
   });
 
+  it('reuses identical Stripe idempotency headers and expiry parameters after a D1 claim takeover', async () => {
+    process.env.STRIPE_TEST_SECRET_KEY = 'test-secret';
+    process.env.STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON = 'price-addon';
+    const fetcher = vi.fn<typeof fetch>();
+    fetcher.mockImplementation(async () => Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/test' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await createCheckoutSession('report_to_resume_addon', 'assessment-1', 'order-1', 'stable-generation', 2_100_000);
+    await createCheckoutSession('report_to_resume_addon', 'assessment-1', 'order-1', 'stable-generation', 2_100_000);
+
+    const first = fetcher.mock.calls[0][1] as RequestInit;
+    const second = fetcher.mock.calls[1][1] as RequestInit;
+    expect((first.headers as Record<string, string>)['Idempotency-Key'])
+      .toBe((second.headers as Record<string, string>)['Idempotency-Key']);
+    expect(new URLSearchParams(String(first.body)).get('expires_at')).toBe('2100000');
+    expect(String(second.body)).toBe(String(first.body));
+  });
+
   it('checks Stripe before replacing a completed add-on checkout claim', async () => {
     process.env.STRIPE_TEST_SECRET_KEY='***';
     const fetcher = vi.fn<typeof fetch>();

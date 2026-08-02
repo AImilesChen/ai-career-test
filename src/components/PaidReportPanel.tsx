@@ -141,24 +141,35 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
   }
 
   return (
-    <section className="section">
-      <div className="shell prose panel result-state">
-        <h2>Paid AI report</h2>
-        <p className="muted">Generation starts only after the backend confirms your paid entitlement. The browser never invents an order, entitlement, AI result, or download URL.</p>
+    <section className="section paid-report-section" aria-label="Complete paid report delivery">
+      <div className="shell panel result-state paid-report-shell">
+        <header className="paid-report-heading">
+          <div>
+            <span className="eyebrow">Paid report</span>
+            <h2>Your Complete Career Report</h2>
+            <p className="muted">Your full career report is available here after your paid access is securely confirmed.</p>
+          </div>
+          {state === 'ready' && <span className="paid-report-status">Ready to read</span>}
+        </header>
         {(state === 'queued' || state === 'generating') && <p role="status">{state === 'queued' ? 'Your report is queued…' : 'Your report is being generated…'}</p>}
         {message && <p role="alert" className={state === 'failed' || state === 'expired' || state === 'unauthorized' ? 'error' : 'muted'}>{message}</p>}
         {state === 'ready' && <section className="report-viewer" aria-label="Complete paid report">
-          <div className="report-viewer-heading"><div><span className="eyebrow">Paid result</span><h3>Your complete report</h3></div><p className="muted">Read every page here, or keep the secure PDF for offline use.</p></div>
+          <div className="report-viewer-heading">
+            <div><span className="eyebrow">Secure report</span><h3>Read every page here</h3><p className="muted">Use the larger reader below, open it full screen, or keep the secure PDF for offline use.</p></div>
+            <div className="report-viewer-actions">
+              {reportUrl && <a className="btn btn-secondary" href={reportUrl} target="_blank" rel="noreferrer">Open full screen</a>}
+              <button className="btn btn-primary" onClick={download}>Download secure PDF</button>
+            </div>
+          </div>
           {reportUrl ? <iframe title="Complete AI Career Test report" src={reportUrl} referrerPolicy="no-referrer" /> : <p role="status">Loading your complete report…</p>}
         </section>}
-        <div className="test-actions">
+        {(state === 'idle' || state === 'failed' || state === 'expired' || state === 'unauthorized') && <div className="test-actions">
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
-          {state === 'ready' && <button className="btn btn-primary" onClick={download}>Download secure PDF</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}
           {state === 'expired' && <button className="btn btn-primary" onClick={download}>Try secure PDF download again</button>}
           {state === 'unauthorized' && <Link className="btn btn-primary" href="/pricing">View report options</Link>}
-        </div>
-        <p className="privacy-note">Signed PDF links expire after seven days. Unauthorized, expired, refunded, and revoked access are enforced by the backend.</p>
+        </div>}
+        <p className="privacy-note">Secure PDF links expire after seven days. Refunded or revoked access is disabled automatically.</p>
       </div>
     </section>
   );

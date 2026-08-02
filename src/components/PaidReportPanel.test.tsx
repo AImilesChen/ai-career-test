@@ -48,15 +48,28 @@ describe('PaidReportPanel', () => {
     expect(resendReport).not.toHaveBeenCalled();
   });
 
-  it('shows the complete paid report inside the website when the report is ready', async () => {
+  it('shows the complete paid report as a full-width product reading surface', async () => {
     createReportJob.mockResolvedValue({ id: 'job-view', assessmentId: 'result-1', status: 'ready', message: 'Report ready' });
     render(<PaidReportPanel assessmentId="result-1" autoStart />);
 
-    expect(await screen.findByRole('heading', { name: 'Your complete report' })).toBeInTheDocument();
+    const delivery = screen.getByRole('region', { name: 'Complete paid report delivery' });
+    expect(delivery).toHaveClass('paid-report-section');
+    const shell = delivery.querySelector('.paid-report-shell');
+    expect(shell).toBeInTheDocument();
+    expect(shell).not.toHaveClass('prose');
+    expect(await screen.findByRole('heading', { name: 'Your Complete Career Report' })).toBeInTheDocument();
+    expect(screen.getByText('Ready to read')).toBeInTheDocument();
+    expect(screen.queryByText(/browser never invents|backend confirms/i)).not.toBeInTheDocument();
+
     const viewer = await screen.findByTitle('Complete AI Career Test report');
     expect(viewer.getAttribute('src')).toMatch(/^https:\/\/example\.test\/report\.pdf\?token=.+&view=inline$/);
     expect(viewer).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(getReportDownload).toHaveBeenCalledWith('result-1', 'viewer');
+
+    const fullScreen = screen.getByRole('link', { name: 'Open full screen' });
+    expect(fullScreen).toHaveAttribute('href', viewer.getAttribute('src'));
+    expect(fullScreen).toHaveAttribute('target', '_blank');
+    expect(fullScreen).toHaveAttribute('rel', 'noreferrer');
     expect(screen.getByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
   });
 

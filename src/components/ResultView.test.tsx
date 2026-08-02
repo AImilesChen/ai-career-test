@@ -66,6 +66,7 @@ describe('ResultView Career Growth discovery', () => {
     const delivery = await screen.findByTestId('full-report');
     expect(delivery).toHaveTextContent('Paid report options');
     const summary = screen.getByText(/Your strongest signal is interests/i).closest('section');
+    expect(summary).toHaveClass('result-summary-section');
     expect(summary?.nextElementSibling).toBe(delivery);
   });
 });

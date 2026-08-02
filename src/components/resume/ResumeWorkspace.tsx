@@ -16,6 +16,7 @@ type WorkspaceResource = {
   fulfilledAt: string | null;
   createdAt: string;
 };
+type AddonEligibility = { eligible: boolean; expiresAt?: string; code?: string };
 const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['tools', 'Career Toolkit'], ['resume', 'Resume Direction'], ['growth', 'Career Growth'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
 const careerTools = [
   ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes'],
@@ -53,6 +54,9 @@ export function ResumeWorkspace() {
     }
   }, [tab]);
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
+  const [addonEligibility, setAddonEligibility] = useState<Record<string, AddonEligibility>>({});
+  const [upgradeOrderId, setUpgradeOrderId] = useState('');
+  const [upgradeError, setUpgradeError] = useState<Record<string, string>>({});
   useEffect(() => {
     api.getSession().then(async (value) => {
       setSession(value);
@@ -61,13 +65,36 @@ export function ResumeWorkspace() {
         const response = await fetch('/v1/workspace');
         if (!response.ok) throw new ApiError('Workspace resources could not be loaded.', response.status, 'workspace_load_failed');
         const body = await response.json() as { resources?: WorkspaceResource[] };
-        setResources(body.resources || []);
+        const nextResources = body.resources || [];
+        setResources(nextResources);
+        const reportOrders = nextResources.filter((resource) => resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
+        void Promise.all(reportOrders.map(async (resource) => {
+          try {
+            return [resource.orderId, await api.getAddonEligibility(resource.assessmentId, resource.orderId)] as const;
+          } catch {
+            return [resource.orderId, { eligible: false, code: 'eligibility_unavailable' }] as const;
+          }
+        })).then((eligibilityPairs) => setAddonEligibility(Object.fromEntries(eligibilityPairs)));
       }
     }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
   }, []);
   const reportResources = resources.filter((resource) => resource.plan === 'report' && resource.status !== 'refunded' && resource.entitlement !== 'revoked');
   const activeReports = reportResources.filter((resource) => resource.status === 'fulfilled' && resource.entitlement === 'active');
   const growthEligible = resources.filter((resource) => ['report', 'resume', 'report_to_resume_addon'].includes(resource.plan) && resource.status === 'fulfilled' && resource.entitlement === 'active');
+
+  async function startAddonCheckout(resource: WorkspaceResource) {
+    if (!addonEligibility[resource.orderId]?.eligible || upgradeOrderId) return;
+    setUpgradeOrderId(resource.orderId);
+    setUpgradeError((current) => ({ ...current, [resource.orderId]: '' }));
+    try {
+      const checkout = await api.createCheckout('report_to_resume_addon', resource.assessmentId, resource.orderId);
+      window.location.assign(checkout.url);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'Upgrade checkout could not be started.';
+      setUpgradeError((current) => ({ ...current, [resource.orderId]: message }));
+      setUpgradeOrderId('');
+    }
+  }
 
   return (
     <main id="main" className="resume-main workspace-page">
@@ -117,8 +144,13 @@ export function ResumeWorkspace() {
                         : 'open the delivery panel to retry';
                 return (
                   <article className="workspace-tool-card" key={resource.orderId}>
-                    <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p></div>
-                    {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}
+                    <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p>
+                      {addonEligibility[resource.orderId]?.eligible && <div className="workspace-addon-offer"><strong>Resume Direction Pack upgrade</strong><p>Pay $10 more within 30 days to add resume, cover letter, interview, negotiation, and ATS tools. Your total stays $19.99.</p>{upgradeError[resource.orderId] && <p className="error" role="alert">{upgradeError[resource.orderId]}</p>}</div>}
+                    </div>
+                    <div className="workspace-report-actions">
+                      {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}
+                      {addonEligibility[resource.orderId]?.eligible && <button className="btn btn-secondary" type="button" disabled={Boolean(upgradeOrderId)} onClick={() => void startAddonCheckout(resource)}>{upgradeOrderId === resource.orderId ? 'Opening secure checkout…' : 'Upgrade for $10'}</button>}
+                    </div>
                   </article>
                 );
               }) : <div className="workspace-status-card"><span className="workspace-empty-icon" aria-hidden="true">◎</span><h2>No reports yet</h2><p>Report purchases tied to this Google account will appear here with their verified delivery status.</p><Link className="btn btn-primary" href="/test">Start a new assessment</Link></div>}

@@ -71,6 +71,7 @@ describe('PaidReportPanel', () => {
     expect(fullScreen).toHaveAttribute('target', '_blank');
     expect(fullScreen).toHaveAttribute('rel', 'noreferrer');
     expect(screen.getByRole('button', { name: 'Download secure PDF' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Check $10 upgrade eligibility' })).toHaveAttribute('href', '/workspace?tab=reports');
   });
 
   it('starts report generation automatically on the verified post-payment delivery screen', async () => {

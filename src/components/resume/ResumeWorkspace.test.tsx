@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from '@/lib/api';
 import { ResumeWorkspace } from './ResumeWorkspace';
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
-  return { ...actual, api: { getSession: vi.fn() } };
+  return { ...actual, api: { ...actual.api, getSession: vi.fn(), getAddonEligibility: vi.fn(), createCheckout: vi.fn() } };
 });
 
 const mockedApi = vi.mocked(api);
@@ -13,6 +13,7 @@ const mockedApi = vi.mocked(api);
 describe('resume workspace access states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedApi.getAddonEligibility.mockResolvedValue({ eligible: false });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
   });
 
@@ -60,6 +61,25 @@ describe('resume workspace access states', () => {
 
     expect(await screen.findByText('Ready')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/results/assessment-1#full-report');
+    await waitFor(() => expect(mockedApi.getAddonEligibility).toHaveBeenCalledWith('assessment-1', 'order-1'));
+    expect(screen.queryByRole('button', { name: 'Upgrade for $10' })).not.toBeInTheDocument();
+  });
+
+  it('offers an eligible report owner a durable $10 upgrade action from My Reports', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    mockedApi.getAddonEligibility.mockResolvedValue({ eligible: true, expiresAt: '2026-08-31T00:00:00Z' });
+    mockedApi.createCheckout.mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
+      orderId: 'order-eligible', assessmentId: 'assessment-eligible', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    const upgrade = await screen.findByRole('button', { name: 'Upgrade for $10' });
+    expect(screen.getByText(/pay \$10 more within 30 days/i)).toBeInTheDocument();
+    expect(screen.getByText(/resume, cover letter, interview, negotiation, and ATS tools/i)).toBeInTheDocument();
+    fireEvent.click(upgrade);
+    await waitFor(() => expect(mockedApi.createCheckout).toHaveBeenCalledWith('report_to_resume_addon', 'assessment-eligible', 'order-eligible'));
   });
 
   it('does not describe an unpaid checkout as report generation', async () => {

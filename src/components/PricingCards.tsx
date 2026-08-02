@@ -43,8 +43,11 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
         ))}
       </section>
       <div className="public-v5-addon-note">
-        <strong>Upgrade later for $10</strong>
-        <span>Already bought the $9.99 Full Career Report? Within 30 days, add the Resume Direction Pack for $10 for the same user and assessment—your total stays $19.99. Activate the included 90-day Career Growth plan to use Resume Builder, three templates, Cover Letter Builder, private interview tools, and Negotiation Planner. The add-on also includes an ATS allowance of 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports. It adds no extra report or Career Coach quota.</span>
+        <div>
+          <strong>Already bought the $9.99 Full Career Report?</strong>
+          <span>Upgrade within 30 days for $10. Your total stays $19.99, and the pack adds resume, cover letter, interview, negotiation, and ATS tools for the same assessment.</span>
+        </div>
+        <TrackedLink analyticsEvent="pricing_cta_click" analyticsProperties={{ plan: 'report_to_resume_addon', destination: '/workspace?tab=reports', placement: 'pricing_upgrade_note' }} className="btn btn-secondary" href="/workspace?tab=reports">Check upgrade eligibility</TrackedLink>
       </div>
       <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Payments are not currently live.</p>
     </div>

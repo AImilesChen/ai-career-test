@@ -163,6 +163,10 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
           </div>
           {reportUrl ? <iframe title="Complete AI Career Test report" src={reportUrl} referrerPolicy="no-referrer" /> : <p role="status">Loading your complete report…</p>}
         </section>}
+        {state === 'ready' && <aside className="paid-report-upgrade" aria-label="Resume Direction Pack upgrade">
+          <div><strong>Want to turn this report into application materials?</strong><p>Eligible $9.99 report owners can pay $10 more within 30 days. Your account will verify the same user and assessment before checkout.</p></div>
+          <Link className="btn btn-secondary" href="/workspace?tab=reports">Check $10 upgrade eligibility</Link>
+        </aside>}
         {(state === 'idle' || state === 'failed' || state === 'expired' || state === 'unauthorized') && <div className="test-actions">
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}

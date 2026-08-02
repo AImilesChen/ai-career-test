@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PricingCards } from './PricingCards';
 
@@ -8,8 +8,8 @@ describe('PricingCards', () => {
     cleanup();
   });
 
-  it('shows the frozen free and one-time paid options', () => {
-    render(<PricingCards />);
+  it('shows the frozen free and one-time paid options with a concise upgrade recovery path', () => {
+    const { container } = render(<PricingCards />);
 
     expect(screen.getByText('Free')).toBeInTheDocument();
     expect(screen.getByText('Full Career Report')).toBeInTheDocument();
@@ -19,10 +19,13 @@ describe('PricingCards', () => {
     expect(screen.getByText('$19.99')).toBeInTheDocument();
     expect(screen.getByText(/no subscription or automatic renewal/i)).toBeInTheDocument();
     expect(screen.getAllByText('Tax included · one-time purchase')).toHaveLength(2);
-    expect(screen.getByText('Upgrade later for $10')).toBeInTheDocument();
-    expect(screen.getByText(/your total stays \$19\.99/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports/i)).toBeInTheDocument();
-    expect(screen.getByText(/no extra report or Career Coach quota/i)).toBeInTheDocument();
+    const upgradeNote = container.querySelector('.public-v5-addon-note');
+    expect(upgradeNote).toBeInTheDocument();
+    expect(within(upgradeNote as HTMLElement).getByText('Already bought the $9.99 Full Career Report?')).toBeInTheDocument();
+    expect(within(upgradeNote as HTMLElement).getByText(/upgrade within 30 days for \$10/i)).toBeInTheDocument();
+    expect(within(upgradeNote as HTMLElement).getByText(/your total stays \$19\.99/i)).toBeInTheDocument();
+    expect(within(upgradeNote as HTMLElement).getByRole('link', { name: 'Check upgrade eligibility' })).toHaveAttribute('href', '/workspace?tab=reports');
+    expect(within(upgradeNote as HTMLElement).queryByText(/1 role\/JD slot|3 tailoring uses|no extra report/i)).not.toBeInTheDocument();
     expect(screen.getByText('30-day Career Growth plan')).toBeInTheDocument();
     expect(screen.getByText('90-day Career Growth plan')).toBeInTheDocument();
     expect(screen.getByText('Resume Builder from scratch')).toBeInTheDocument();

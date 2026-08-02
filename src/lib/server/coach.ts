@@ -70,11 +70,31 @@ export async function generateCoachProviderAnswer(
   }
 }
 
-function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; topCareerIds: string[] } {
-  let result: Record<string, unknown> = {};
+function parsedAssessmentResult(value: unknown): Record<string, unknown> {
   if (typeof value === 'string') {
-    try { result = JSON.parse(value) as Record<string, unknown>; } catch { result = {}; }
-  } else if (value && typeof value === 'object') result = value as Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch { return {}; }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+export function coachContextFromAssessment(value: unknown): { topCareer: string | null; otherMatches: string[]; strongestSignal: string | null } {
+  const result = parsedAssessmentResult(value);
+  const matches = Array.isArray(result.careerMatches) ? result.careerMatches : [];
+  const titles = matches.flatMap((item) => {
+    const title = item && typeof item === 'object' ? (item as Record<string, unknown>).title : null;
+    return typeof title === 'string' && title.trim() ? [title.trim().slice(0, 120)] : [];
+  }).filter((title, index, all) => all.indexOf(title) === index).slice(0, 3);
+  const strongest = typeof result.strongest === 'string' && ['interests', 'personality', 'values', 'skills'].includes(result.strongest)
+    ? result.strongest
+    : null;
+  return { topCareer: titles[0] ?? null, otherMatches: titles.slice(1), strongestSignal: strongest };
+}
+
+function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; topCareerIds: string[] } {
+  const result = parsedAssessmentResult(value);
   const totals = result.totals && typeof result.totals === 'object' ? result.totals as Record<string, unknown> : {};
   const dimensionBuckets = ['interests', 'personality', 'values', 'skills'].map((name) => {
     const score = Number(totals[name]);
@@ -93,10 +113,17 @@ function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; t
 type Db = ReturnType<typeof env>['DB'];
 export async function getCoachState(userId: string, assessmentId: string, db: Db = env().DB) {
   const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND plan = 'report' AND status = 'fulfilled' AND entitlement = 'active' LIMIT 1`).bind(userId, assessmentId).first();
-  if (!access) return { access: 'locked' as const, quota: { used: 0, reserved: 0, limit: 5 }, questions: [] };
+  const emptyContext = { topCareer: null, otherMatches: [], strongestSignal: null };
+  if (!access) return { access: 'locked' as const, quota: { used: 0, reserved: 0, limit: 5 }, context: emptyContext, questions: [] };
+  const assessment = await db.prepare('SELECT result_json FROM assessments WHERE id = ? AND user_id = ? LIMIT 1').bind(assessmentId, userId).first();
   const ledger = await db.prepare(`SELECT used_count, reserved_count, status FROM coach_ledgers WHERE assessment_id = ? AND user_id = ?`).bind(assessmentId, userId).first();
   const questions = await db.prepare(`SELECT id, intent_code, status, answer, created_at, answered_at FROM coach_questions WHERE assessment_id = ? AND user_id = ? AND expires_at > ? ORDER BY created_at DESC`).bind(assessmentId, userId, new Date().toISOString()).all();
-  return { access: 'active' as const, quota: { used: Number(ledger?.used_count || 0), reserved: Number(ledger?.reserved_count || 0), limit: 5 }, questions: questions.results || [] };
+  return {
+    access: 'active' as const,
+    quota: { used: Number(ledger?.used_count || 0), reserved: Number(ledger?.reserved_count || 0), limit: 5 },
+    context: coachContextFromAssessment(assessment?.result_json),
+    questions: questions.results || [],
+  };
 }
 export async function submitCoachQuestion(input: { userId: string; assessmentId: string; text: string; idempotencyKey: string }, db: Db = env().DB) {
   const intent = classifyCoachIntent(input.text);

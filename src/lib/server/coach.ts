@@ -228,14 +228,14 @@ async function submitCoachSessionCore(
     if (!evaluation.intent) return { ok: false as const, code: 'SUPPORTED_INTENT_REQUIRED' as const };
     if (!resumeGenerating) {
       const claim = await db.prepare(`UPDATE coach_questions SET session_state='generating',follow_up_used=1,updated_at=? WHERE id=? AND user_id=? AND assessment_id=? AND status='answered' AND follow_up_used=0 AND (session_state='follow_up_available' OR session_state IS NULL OR session_state='generating')`).bind(now, input.sessionId, input.userId, input.assessmentId).run();
-      if (Number(claim.meta?.changes || 0) !== 1) return { ok: false as const, code: 'FOLLOW_UP_ALREADY_USED' as const };
+      if (Number(claim.meta?.changes || 0) < 1) return { ok: false as const, code: 'FOLLOW_UP_ALREADY_USED' as const };
     }
     try {
       const priorIntent = intents.some(([intent]) => intent === session.intentCode) ? session.intentCode as CoachIntent : undefined;
       const answer = await provider(providerSafeCoachPayload(evaluation.intent, signals.dimensionBuckets, signals.topCareerIds, { stage: 'follow_up', priorIntent }));
       const completedAt = new Date().toISOString();
       const complete = await db.prepare(`UPDATE coach_questions SET session_state='completed',follow_up_answer=?,updated_at=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM orders WHERE id=coach_questions.order_id AND status='fulfilled' AND entitlement='active')`).bind(answer, completedAt, input.sessionId, input.userId).run();
-      if (Number(complete.meta?.changes || 0) !== 1) {
+      if (Number(complete.meta?.changes || 0) < 1) {
         await db.prepare(`UPDATE coach_questions SET status='cancelled',session_state='revoked',follow_up_used=0,updated_at=? WHERE id=? AND user_id=? AND session_state='generating'`).bind(completedAt, input.sessionId, input.userId).run();
         return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
       }
@@ -260,7 +260,7 @@ async function submitCoachSessionCore(
         resumeStart = true; recoveredStartId = existingSession.id;
       } else if (input.replayRecovery && existingSession.state === 'failed') {
         const resumed = await db.prepare(`UPDATE coach_questions SET status='processing',session_state='generating',updated_at=? WHERE id=? AND user_id=? AND status='failed' AND session_state='failed'`).bind(now, existingSession.id, input.userId).run();
-        if (Number(resumed.meta?.changes || 0) !== 1) return { ok: false as const, code: 'COACH_LEDGER_INCONSISTENT' as const };
+        if (Number(resumed.meta?.changes || 0) < 1) return { ok: false as const, code: 'COACH_LEDGER_INCONSISTENT' as const };
         resumeStart = true; recoveredStartId = existingSession.id;
       } else return { ok: true as const, session: existingSession, duplicate: true };
     }
@@ -274,7 +274,7 @@ async function submitCoachSessionCore(
         ? await db.prepare(`SELECT id,intent_code,status,answer,created_at,answered_at,session_state,clarification_prompt,clarification_used,follow_up_used,follow_up_answer FROM coach_questions WHERE id=?`).bind(id).first()
         : await db.prepare(`SELECT id,intent_code,status,answer,created_at,answered_at,session_state,clarification_prompt,clarification_used,follow_up_used,follow_up_answer FROM coach_questions WHERE assessment_id=? AND user_id=? AND status='reserved' AND session_state='clarifying' AND expires_at>? ORDER BY created_at DESC LIMIT 1`).bind(input.assessmentId, input.userId, now).first();
       if (!created) return { ok: false as const, code: 'COACH_LEDGER_INCONSISTENT' as const };
-      return { ok: true as const, session: coachSessionFromRow(created as CoachRow), duplicate: Number(inserted.meta?.changes || 0) !== 1 };
+      return { ok: true as const, session: coachSessionFromRow(created as CoachRow), duplicate: Number(inserted.meta?.changes || 0) < 1 };
     }
   }
 
@@ -291,7 +291,7 @@ async function submitCoachSessionCore(
         if (recoveredSession.clarificationUsed && recoveredSession.state === 'generating' && (recovered as CoachRow).status === 'processing') resumeClarification = true;
         if (recoveredSession.clarificationUsed && recoveredSession.state === 'failed') {
           const resumed = await db.prepare(`UPDATE coach_questions SET status='processing',session_state='generating',updated_at=? WHERE id=? AND user_id=? AND status='failed' AND session_state='failed'`).bind(now, sessionId, input.userId).run();
-          if (Number(resumed.meta?.changes || 0) !== 1) return { ok: false as const, code: 'COACH_LEDGER_INCONSISTENT' as const };
+          if (Number(resumed.meta?.changes || 0) < 1) return { ok: false as const, code: 'COACH_LEDGER_INCONSISTENT' as const };
           resumeClarification = true;
         }
       }
@@ -311,7 +311,7 @@ async function submitCoachSessionCore(
   try {
     if (input.action === 'clarify' && !resumeClarification) {
       const claim = await db.prepare(`UPDATE coach_questions SET intent_code=?,status='processing',session_state='generating',clarification_used=1,updated_at=? WHERE id=? AND user_id=? AND assessment_id=? AND status='reserved' AND session_state='clarifying' AND clarification_used=0`).bind(intent, now, sessionId, input.userId, input.assessmentId).run();
-      if (Number(claim.meta?.changes || 0) !== 1) {
+      if (Number(claim.meta?.changes || 0) < 1) {
         return { ok: false as const, code: 'CLARIFICATION_ALREADY_USED' as const };
       }
     } else if (input.action === 'start' && !resumeStart) {
@@ -320,7 +320,7 @@ async function submitCoachSessionCore(
     const answer = await provider(providerSafeCoachPayload(intent, signals.dimensionBuckets, signals.topCareerIds, { stage: 'initial' }));
     const answeredAt = new Date().toISOString();
     const save = await db.prepare(`UPDATE coach_questions SET status='answered',answer=?,answered_at=?,updated_at=?,consumed_at=?,session_state='follow_up_available' WHERE id=? AND user_id=? AND status='processing' AND EXISTS (SELECT 1 FROM orders WHERE id=coach_questions.order_id AND status='fulfilled' AND entitlement='active')`).bind(answer, answeredAt, answeredAt, answeredAt, sessionId, input.userId).run();
-    if (Number(save.meta?.changes || 0) !== 1) {
+    if (Number(save.meta?.changes || 0) < 1) {
       await db.prepare(`UPDATE coach_questions SET status='cancelled',answer=NULL,session_state='revoked',updated_at=? WHERE id=? AND user_id=? AND session_state='generating'`).bind(answeredAt, sessionId, input.userId).run();
       return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
     }
@@ -357,7 +357,7 @@ export async function submitCoachSession(
   await db.prepare(`DELETE FROM coach_session_actions WHERE user_id=? AND assessment_id=? AND expires_at<=?`).bind(input.userId, input.assessmentId, now).run();
   let replayRecovery = false;
   const insert = await db.prepare(`INSERT OR IGNORE INTO coach_session_actions(id,user_id,assessment_id,order_id,idempotency_key,action,payload_hash,session_id,status,response_json,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'processing',NULL,?,?,?)`).bind(generateId('coachact'), input.userId, input.assessmentId, actionOrder.id, input.idempotencyKey, input.action, payloadHash, input.sessionId ?? null, now, now, expires).run();
-  if (Number(insert.meta?.changes || 0) !== 1) {
+  if (Number(insert.meta?.changes || 0) < 1) {
     const existing = await db.prepare(`SELECT order_id,payload_hash,status,response_json,updated_at FROM coach_session_actions WHERE user_id=? AND assessment_id=? AND idempotency_key=? LIMIT 1`).bind(input.userId, input.assessmentId, input.idempotencyKey).first();
     if (!existing || existing.payload_hash !== payloadHash) return { ok: false as const, code: 'IDEMPOTENCY_KEY_REUSED' as const };
     const replayOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(existing.order_id, input.userId, input.assessmentId).first();
@@ -367,7 +367,7 @@ export async function submitCoachSession(
     }
     const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
     const reclaim = await db.prepare(`UPDATE coach_session_actions SET updated_at=? WHERE user_id=? AND assessment_id=? AND idempotency_key=? AND status='processing' AND updated_at<?`).bind(now, input.userId, input.assessmentId, input.idempotencyKey, staleBefore).run();
-    if (Number(reclaim.meta?.changes || 0) !== 1) return { ok: false as const, code: 'IDEMPOTENCY_IN_PROGRESS' as const };
+    if (Number(reclaim.meta?.changes || 0) < 1) return { ok: false as const, code: 'IDEMPOTENCY_IN_PROGRESS' as const };
     replayRecovery = true;
   }
   const result = await submitCoachSessionCore({ ...input, replayRecovery }, db, provider);

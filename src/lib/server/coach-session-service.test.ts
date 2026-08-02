@@ -24,7 +24,9 @@ class Statement {
     return { results: output ? JSON.parse(output) : [] };
   }
   async run() {
-    const output = execFileSync('sqlite3', ['-json', this.file, `${this.bound()}; SELECT changes() AS changes;`], { encoding: 'utf8' }).trim();
+    // Cloudflare D1 reports top-level writes plus trigger side effects in meta.changes.
+    // total_changes() reproduces that production behavior; changes() would hide it.
+    const output = execFileSync('sqlite3', ['-json', this.file, `${this.bound()}; SELECT total_changes() AS changes;`], { encoding: 'utf8' }).trim();
     const rows = output ? JSON.parse(output) : [];
     return { meta: { changes: Number(rows.at(-1)?.changes || 0) } };
   }

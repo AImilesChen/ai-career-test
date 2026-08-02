@@ -1,3 +1,5 @@
+import { coachRevocationStatements } from './src/lib/server/coach-revocation';
+
 type D1Result = { meta?: { changes?: number } };
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
@@ -147,12 +149,14 @@ export async function processRefundOutboxBatch(
         await environment.DB.batch([
           environment.DB.prepare("UPDATE refund_outbox SET status='processing', stripe_refund_id=?, last_error_code=NULL, updated_at=? WHERE id=?").bind(refund.id, nowIso, row.refund_id),
           environment.DB.prepare("UPDATE orders SET entitlement='revoked', refund_status='processing', updated_at=? WHERE id=?").bind(nowIso, row.order_id),
+          ...coachRevocationStatements(environment.DB, row.order_id, nowIso),
         ]);
         result.processing += 1;
       } else {
         await environment.DB.batch([
           environment.DB.prepare("UPDATE refund_outbox SET status='refunded', stripe_refund_id=?, last_error_code=NULL, updated_at=? WHERE id=?").bind(refund.id, nowIso, row.refund_id),
           environment.DB.prepare("UPDATE orders SET status='refunded', entitlement='revoked', refund_status='refunded', updated_at=? WHERE id=?").bind(nowIso, row.order_id),
+          ...coachRevocationStatements(environment.DB, row.order_id, nowIso),
         ]);
         result.refunded += 1;
       }

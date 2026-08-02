@@ -10,7 +10,7 @@ const plans = [
   {
     id: 'report', name: 'Full Career Report', price: '$9.99', promise: 'Tax included · one-time purchase',
     desc: 'Unlock the complete fit explanation and assessment-based exploration support for one result.',
-    features: ['Everything in Free', 'Full HTML/PDF career report', '30-day Career Growth plan', '5 Career Coach questions', 'Job Feed for matched career directions'],
+    features: ['Everything in Free', 'Full HTML/PDF career report', '30-day Career Growth plan', '5 structured Career Coach sessions', 'Each session: opening, up to one clarification, guidance, and one follow-up', 'Job Feed for matched career directions'],
     cta: 'Get the full report', featured: true,
   },
   {

@@ -17,7 +17,7 @@ describe('product discoverability and offer contract', () => {
 
   it('keeps the Full Career Report offer aligned to report-only access', () => {
     const pricing = source('src/components/PricingCards.tsx');
-    for (const label of ['30-day Career Growth plan', '5 Career Coach questions', 'Job Feed']) {
+    for (const label of ['30-day Career Growth plan', '5 structured Career Coach sessions', 'Job Feed']) {
       expect(pricing).toContain(label);
     }
   });

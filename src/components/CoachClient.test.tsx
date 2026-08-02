@@ -10,6 +10,7 @@ const activeState = {
     otherMatches: ['Product Analyst', 'Business Intelligence Analyst'],
     strongestSignal: 'interests',
   },
+  sessions: [],
   questions: [],
 };
 
@@ -66,12 +67,116 @@ describe('CoachClient guided start', () => {
     expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
   });
 
-  it('keeps the fixed five-question entitlement visible without making it the primary page message', async () => {
+  it('shows the fixed five-session entitlement and explains the included turns', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ...activeState, quota: { used: 2, reserved: 0, limit: 5 } }), { status: 200 }));
     render(<CoachClient assessmentId="assessment-1" />);
 
-    expect(await screen.findByText('3 questions remaining')).toBeInTheDocument();
-    expect(screen.getByText(/Each submitted question uses one of the five included/i)).toBeInTheDocument();
+    expect(await screen.findByText('3 sessions remaining')).toBeInTheDocument();
+    expect(screen.getByText(/Each session includes your opening question, up to one clarification, structured guidance, and one follow-up/i)).toBeInTheDocument();
+  });
+
+  it('shows a refresh action for a generating session and a no-debit restart path for a failed session', async () => {
+    const generating = {
+      ...activeState,
+      quota: { used: 1, reserved: 1, limit: 5 },
+      sessions: [
+        { id: 'coach-generating', intentCode: 'action_planning', state: 'generating', guidance: null, clarificationPrompt: null, clarificationUsed: false, followUpUsed: false, followUpAnswer: null },
+        { id: 'coach-failed', intentCode: 'skill_development', state: 'failed', guidance: null, clarificationPrompt: null, clarificationUsed: false, followUpUsed: false, followUpAnswer: null },
+      ],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(generating), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(generating), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+
+    expect(await screen.findByText('Generating your structured guidance…')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh session status' }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/This failed attempt did not use one of your five sessions/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start a new session' })).toBeEnabled();
+  });
+
+  it('disables new-session starters when quota is exhausted but keeps an included follow-up usable', async () => {
+    const exhausted = {
+      ...activeState,
+      quota: { used: 5, reserved: 0, limit: 5 },
+      sessions: [{ id: 'coach-follow', intentCode: 'skill_development', state: 'follow_up_available', guidance: 'Build one evidence project.', clarificationPrompt: null, clarificationUsed: false, followUpUsed: false, followUpAnswer: null }],
+    };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(exhausted), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+
+    expect(await screen.findByText('0 sessions remaining')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Which skills should I learn first/i })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Your career question' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Follow-up for coaching session' })).toBeEnabled();
+  });
+
+  it('renders a completed session as read-only history', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      ...activeState,
+      quota: { used: 1, reserved: 0, limit: 5 },
+      sessions: [{ id: 'coach-complete', intentCode: 'career_transition', state: 'completed', guidance: 'Use a two-step transition plan.', clarificationPrompt: null, clarificationUsed: false, followUpUsed: true, followUpAnswer: 'Start with one informational interview.' }],
+    }), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+
+    expect(await screen.findByText('Session complete')).toBeInTheDocument();
+    expect(screen.getByText('Start with one informational interview.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Follow-up for coaching session/i })).not.toBeInTheDocument();
+  });
+
+  it('starts one structured session instead of submitting a standalone question', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(activeState), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...activeState, quota: { used: 1, reserved: 0, limit: 5 } }), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Your career question' }), { target: { value: 'Which skills should I learn first?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start my coaching session' }));
+    await screen.findByText('4 sessions remaining');
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      action: 'start', assessmentId: 'assessment-1', message: 'Which skills should I learn first?',
+    });
+  });
+
+  it('continues a clarifying session without spending a second session', async () => {
+    const clarifying = {
+      ...activeState,
+      quota: { used: 0, reserved: 0, limit: 5 },
+      sessions: [{ id: 'coach-clarify', intentCode: 'needs_clarification', state: 'clarifying', guidance: null, clarificationPrompt: 'Which career outcome matters most right now?', clarificationUsed: false, followUpUsed: false, followUpAnswer: null }],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(clarifying), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...activeState, quota: { used: 1, reserved: 0, limit: 5 } }), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+    expect(await screen.findByText('Which career outcome matters most right now?')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Clarification for coaching session' }), { target: { value: 'I want to move into data analysis.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this session' }));
+    await screen.findByText('4 sessions remaining');
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      action: 'clarify', assessmentId: 'assessment-1', sessionId: 'coach-clarify', message: 'I want to move into data analysis.',
+    });
+  });
+
+  it('allows one follow-up in the same answered session without another quota debit', async () => {
+    const answered = {
+      ...activeState,
+      quota: { used: 1, reserved: 0, limit: 5 },
+      sessions: [{ id: 'coach-answered', intentCode: 'skill_development', state: 'follow_up_available', guidance: 'Build one small SQL project.', clarificationPrompt: null, clarificationUsed: false, followUpUsed: false, followUpAnswer: null }],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(answered), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...answered, sessions: [{ ...answered.sessions[0], state: 'completed', followUpUsed: true, followUpAnswer: 'Use a public dataset and explain one decision.' }] }), { status: 200 }));
+    render(<CoachClient assessmentId="assessment-1" />);
+    expect(await screen.findByText('4 sessions remaining')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Follow-up for coaching session' }), { target: { value: 'What should the project include?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask my included follow-up' }));
+    expect(await screen.findByText('Use a public dataset and explain one decision.')).toBeInTheDocument();
+    expect(screen.getByText('4 sessions remaining')).toBeInTheDocument();
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      action: 'follow_up', assessmentId: 'assessment-1', sessionId: 'coach-answered', message: 'What should the project include?',
+    });
   });
 
   it('shows career-specific skills, resources, weekly and daily tasks, completion standards, and alternatives', async () => {

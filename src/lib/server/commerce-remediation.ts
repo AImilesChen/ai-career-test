@@ -1,5 +1,6 @@
 import { env } from './env';
 import { generateId } from './crypto';
+import { revokeCoachForOrder } from './coach-revocation';
 
 export const ADDON_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export type AddonError = 'ORIGINAL_ORDER_NOT_FOUND' | 'ASSESSMENT_MISMATCH' | 'ORIGINAL_ORDER_INACTIVE' | 'UPGRADE_WINDOW_EXPIRED' | 'ALREADY_OWNED';
@@ -46,6 +47,7 @@ export async function recordTerminalReportFailure(orderId: string, reportJobId: 
   const job = await db.prepare('SELECT attempt_count, status FROM report_jobs WHERE id = ?').bind(reportJobId).first();
   if (job?.status !== 'failed_final') return { changed: true, refundQueued: false };
   await db.prepare(`UPDATE orders SET entitlement = 'revoked', refund_status = 'pending', updated_at = ? WHERE id = ? AND plan = 'report' AND entitlement <> 'revoked'`).bind(now, orderId).run();
+  await revokeCoachForOrder(orderId, db, now);
   const insert = await db.prepare(`INSERT OR IGNORE INTO refund_outbox (id, order_id, report_job_id, reason, status, attempts, created_at, updated_at) VALUES (?, ?, ?, 'report_generation_failed_final', 'pending', 0, ?, ?)`).bind(generateId('rfnd'), orderId, reportJobId, now, now).run();
   return { changed: true, refundQueued: Number(insert.meta?.changes || 0) === 1 };
 }
@@ -67,6 +69,7 @@ export async function processRefundOutbox(orderId: string, fetcher: typeof fetch
     if (!value.id) throw new Error('stripe_refund_invalid_response');
     await db.prepare(`UPDATE refund_outbox SET status='refunded',stripe_refund_id=?,last_error_code=NULL,updated_at=? WHERE id=?`).bind(value.id,now,row.refund_id).run();
     await db.prepare(`UPDATE orders SET status='refunded',entitlement='revoked',refund_status='refunded',updated_at=? WHERE id=?`).bind(now,orderId).run();
+    await revokeCoachForOrder(orderId, db, now);
     return { status: 'refunded' as const };
   } catch (error) {
     const code = error instanceof Error ? error.message.slice(0,100) : 'stripe_refund_failed';

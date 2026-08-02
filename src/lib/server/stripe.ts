@@ -18,6 +18,7 @@ import {
 } from './reports';
 import { beginWebhookEvent, finishWebhookEvent } from './webhook-events';
 import { enqueueDependentRefunds, processRefundOutbox } from './commerce-remediation';
+import { revokeCoachForOrder } from './coach-revocation';
 
 let stripeClient: Stripe | null = null;
 
@@ -101,9 +102,7 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
         await enqueueDependentRefunds(order.id);
         if (order.assessmentId) {
           await revokeReportAccess(order.id);
-          const now = new Date().toISOString();
-          await env().DB.prepare("UPDATE coach_ledgers SET status='frozen', reserved_count=0, updated_at=? WHERE assessment_id=?").bind(now, order.assessmentId).run();
-          await env().DB.prepare("UPDATE coach_questions SET status='cancelled', updated_at=? WHERE assessment_id=? AND status IN ('reserved','processing')").bind(now, order.assessmentId).run();
+          await revokeCoachForOrder(order.id);
         }
       }
       const action = event.type === 'charge.refunded' ? 'webhook_refunded' : 'webhook_dispute_opened';

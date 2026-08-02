@@ -62,7 +62,7 @@ const plans = [
   },
   {
     name: 'Full Career Report', price: '$9.99', note: 'Tax included · one-time purchase',
-    detail: 'Full fit rationale, expanded matches, watch-outs, roadmap, a 30-day Career Growth plan, five Career Coach questions, and assessment-based Job Feed access.',
+    detail: 'Full fit rationale, expanded matches, watch-outs, roadmap, a 30-day Career Growth plan, five structured Career Coach sessions, and assessment-based Job Feed access.',
     href: '/report/sample', cta: 'View Sample', featured: true,
   },
   {

@@ -13,6 +13,7 @@ import {
   type SafeShareSnapshot,
 } from '@/lib/growth-contract';
 import { buildCoachValuePlan, storedCoachValuePlan } from '@/lib/coach-value-plan';
+import { getEligibleInterviewCatalogItem, listEligibleInterviewCatalogItems } from '@/lib/server/journey-catalog';
 
 type Row = Record<string, unknown>;
 interface GrowthStatement {
@@ -691,15 +692,35 @@ export async function listGrowthLibrary(request: Request, kind: 'career' | 'inte
   const session = await requireGrowthSession(request);
   await rateLimit(session.userId, `${kind}_library_read`, 120, 60);
   await pickGrowthContext(session.userId);
-  const table = kind === 'career' ? 'growth_career_content' : 'growth_interview_questions';
-  const rows = await database().prepare(`SELECT * FROM ${table} WHERE review_status IN ('reviewed','updated') AND published_at IS NOT NULL AND reviewed_at IS NOT NULL AND next_review_at > ? ${kind === 'career' ? 'AND offline_at IS NULL' : ''} ORDER BY sort_order,id`).bind(nowIso().slice(0, 10)).all<Row>();
   const states = await database().prepare('SELECT target_id,saved_at,completed_at FROM growth_library_status WHERE user_id=? AND target_type=?').bind(session.userId, kind).all<Row>();
   const stateMap = new Map(states.results.map((row) => [String(row.target_id), row]));
-  return { items: rows.results.filter((row) => kind !== 'career' || !row.source_url || safeExternalUrl(row.source_url)).map((row) => ({
-    id: row.id, slug: row.slug, title: row.title, type: kind === 'career' ? row.type : row.content_group, summary: row.summary,
-    careerTags: parseJson<unknown[]>(row.career_tags_json, []).slice(0, 20), skillTags: parseJson<unknown[]>(kind === 'career' ? row.skill_tags_json : row.competency_tags_json, []).slice(0, 20),
-    sourceUrl: kind === 'career' ? safeExternalUrl(row.source_url) : null, sourceName: kind === 'career' ? row.source_name || null : null,
-    sourceRights: kind === 'career' ? row.license_attribution_note : row.source_copyright_note,
+  if (kind === 'interview') {
+    const rows = await listEligibleInterviewCatalogItems(database());
+    return { items: rows.map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      version: Number(row.version),
+      title: row.title,
+      type: row.interview_type,
+      summary: row.intent,
+      careerTags: parseJson<unknown[]>(row.career_tags_json, []).slice(0, 20),
+      skillTags: parseJson<unknown[]>(row.competency_tags_json, []).slice(0, 20),
+      intent: row.intent,
+      structure: row.structure,
+      evidencePrompts: parseJson<unknown[]>(row.evidence_prompts_json, []).slice(0, 20),
+      pitfalls: parseJson<unknown[]>(row.pitfalls_json, []).slice(0, 20),
+      reviewedAt: row.reviewed_at,
+      publishedAt: row.published_at,
+      saved: Boolean(stateMap.get(String(row.id))?.saved_at),
+      completed: Boolean(stateMap.get(String(row.id))?.completed_at),
+    })) };
+  }
+  const rows = await database().prepare(`SELECT * FROM growth_career_content WHERE review_status IN ('reviewed','updated') AND published_at IS NOT NULL AND reviewed_at IS NOT NULL AND next_review_at > ? AND offline_at IS NULL ORDER BY sort_order,id`).bind(nowIso().slice(0, 10)).all<Row>();
+  return { items: rows.results.filter((row) => !row.source_url || safeExternalUrl(row.source_url)).map((row) => ({
+    id: row.id, slug: row.slug, title: row.title, type: row.type, summary: row.summary,
+    careerTags: parseJson<unknown[]>(row.career_tags_json, []).slice(0, 20), skillTags: parseJson<unknown[]>(row.skill_tags_json, []).slice(0, 20),
+    sourceUrl: safeExternalUrl(row.source_url), sourceName: row.source_name || null,
+    sourceRights: row.license_attribution_note,
     reviewStatus: row.review_status, publishedAt: row.published_at, reviewedAt: row.reviewed_at, nextReviewAt: row.next_review_at,
     intent: row.intent || null, structure: row.structure || null, example: row.example || null,
     pitfalls: row.pitfalls ? parseJson(row.pitfalls, []) : [], followups: row.followups ? parseJson(row.followups, []) : [],
@@ -717,8 +738,12 @@ export async function updateGrowthLibraryStatus(request: Request, kind: 'career'
   const completed = body.completed === true;
   return withIdempotency(request, session.userId, `library:${kind}:${itemId}`, { saved, completed }, async (lease) => {
     await pickGrowthContext(session.userId);
-    const table = kind === 'career' ? 'growth_career_content' : 'growth_interview_questions';
-    const item = await database().prepare(`SELECT id FROM ${table} WHERE id=? AND review_status IN ('reviewed','updated') AND published_at IS NOT NULL AND next_review_at > ? ${kind === 'career' ? 'AND offline_at IS NULL' : ''}`).bind(itemId, nowIso().slice(0, 10)).first<Row>();
+    let item: Row | null;
+    if (kind === 'interview') {
+      item = await getEligibleInterviewCatalogItem(database(), itemId);
+    } else {
+      item = await database().prepare(`SELECT id FROM growth_career_content WHERE id=? AND review_status IN ('reviewed','updated') AND published_at IS NOT NULL AND next_review_at > ? AND offline_at IS NULL`).bind(itemId, nowIso().slice(0, 10)).first<Row>();
+    }
     if (!item) error('LIBRARY_ITEM_NOT_FOUND', 404);
     const at = nowIso();
     const response = { itemId, kind, saved, completed };

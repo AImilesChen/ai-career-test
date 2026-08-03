@@ -9,7 +9,7 @@ const db = {
     return {
       bind(...values: unknown[]) { call.values = values; return this; },
       async first() {
-        if (sql.includes('FROM growth_entitlement_activations')) return { plan_days: 30 };
+        if (sql.includes('FROM orders o')) return { direct: 1, plan_days: 30 };
         if (sql.includes('INSERT INTO growth_rate_limits')) return { request_count: 1 };
         if (sql.includes('growth_idempotency_keys WHERE scope=')) return null;
         if (sql.includes('FROM journey_targets')) return allowTarget ? { target_id: 'target_owner', target_type: 'job', career_entry_id: null, role_title: 'Platform Engineer', company_name: 'Example Co', version: 2 } : null;

@@ -99,6 +99,21 @@ function eligibleSql(kind: CatalogKind): string {
   return catalogPublicationEligibilitySql(kind);
 }
 
+export async function listEligibleInterviewCatalogItems(db: Pick<JourneyDb, 'prepare'>): Promise<Row[]> {
+  const rows = await db.prepare(`SELECT e.id,e.slug,e.title,e.interview_type,e.career_tags_json,e.competency_tags_json,
+      e.intent,e.structure,e.evidence_prompts_json,e.pitfalls_json,e.version,e.reviewed_at,e.published_at
+    FROM interview_catalog_entries e WHERE ${eligibleSql('interview')}
+    ORDER BY e.interview_type,e.title,e.id`).all<Row>();
+  return rows.results;
+}
+
+export async function getEligibleInterviewCatalogItem(db: Pick<JourneyDb, 'prepare'>, itemId: string, version?: number): Promise<Row | null> {
+  const versionClause = version === undefined ? '' : ' AND e.version=?';
+  const statement = db.prepare(`SELECT e.id,e.version FROM interview_catalog_entries e
+    WHERE ${eligibleSql('interview')} AND e.id=?${versionClause} LIMIT 1`);
+  return version === undefined ? statement.bind(itemId).first<Row>() : statement.bind(itemId, version).first<Row>();
+}
+
 async function assertCorpusReady(kind: CatalogKind, db: JourneyDb) {
   const { table, group } = config[kind];
   const counts = await db.prepare(`SELECT COUNT(*) AS entries, COUNT(DISTINCT e.${group}) AS groups FROM ${table} e WHERE ${eligibleSql(kind)}`)

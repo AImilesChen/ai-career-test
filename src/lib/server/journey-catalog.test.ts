@@ -46,7 +46,7 @@ vi.mock('./env', () => ({
   env: () => ({ DB: db, CAREER_CATALOG_PUBLIC_ENABLED: state.flag, INTERVIEW_CATALOG_PUBLIC_ENABLED: state.flag }),
 }));
 
-import { getPublicCatalogEntry, listPublicCatalog, listSitemapCatalogSlugs } from './journey-catalog';
+import { getPublicCatalogEntry, listEligibleInterviewCatalogItems, listPublicCatalog, listSitemapCatalogSlugs } from './journey-catalog';
 
 describe('public catalog D1 publication gates', () => {
   beforeEach(() => {
@@ -81,6 +81,19 @@ describe('public catalog D1 publication gates', () => {
     await expect(listPublicCatalog('career', {})).rejects.toMatchObject({ code: 'CONTENT_NOT_READY', status: 503 } satisfies Partial<JourneyError>);
     state.counts = { entries: 60, groups: 3 };
     await expect(listPublicCatalog('interview', {})).rejects.toMatchObject({ code: 'CONTENT_NOT_READY', status: 503 } satisfies Partial<JourneyError>);
+  });
+
+  it('lists every eligible interview item for the private Growth library without weakening the publication predicate', async () => {
+    state.rows = Array.from({ length: 60 }, (_, index) => ({ id: `interview_${index}`, version: 1 }));
+    const rows = await listEligibleInterviewCatalogItems(db as unknown as Parameters<typeof listEligibleInterviewCatalogItems>[0]);
+    expect(rows).toHaveLength(60);
+    const sql = state.sql.at(-1) || '';
+    expect(sql).toContain('FROM interview_catalog_entries e');
+    expect(sql).toContain("e.status='published'");
+    expect(sql).toContain("source_url LIKE 'https://%'");
+    expect(sql).toContain("decision='approved'");
+    expect(sql).toContain('r.version=e.version');
+    expect(sql).not.toContain('LIMIT');
   });
 
   it('requires approved matching-version review and complete HTTPS source/license/date/region', async () => {

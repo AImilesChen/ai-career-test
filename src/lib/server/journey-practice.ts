@@ -1,6 +1,7 @@
 import { JourneyError, validateJourneyLink } from '@/lib/journey-contract';
 import { env } from './env';
 import { journeyJson, publicJourneyEnabled, requireJourneyAccess, type JourneyDb } from './journey';
+import { getEligibleInterviewCatalogItem } from './journey-catalog';
 
 type Row = Record<string, unknown>;
 type PracticeInput = { catalogItemId: string; catalogItemVersion: number; targetId: string };
@@ -101,8 +102,7 @@ export async function createInterviewPractice(request: Request): Promise<Row> {
   const target = await db().prepare(`SELECT target_id,target_type,career_entry_id,role_title,company_name,version FROM journey_targets
     WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1`).bind(input.targetId, session.userId, now()).first<Row>();
   if (!target) fail('RESOURCE_NOT_FOUND', 404);
-  const catalog = await db().prepare(`SELECT id,version FROM interview_catalog_entries
-    WHERE id=? AND version=? AND status='published' LIMIT 1`).bind(input.catalogItemId, input.catalogItemVersion).first<Row>();
+  const catalog = await getEligibleInterviewCatalogItem(db(), input.catalogItemId, input.catalogItemVersion);
   if (!catalog) fail('RESOURCE_NOT_FOUND', 404);
   const id = opaqueId('practice');
   const at = now();

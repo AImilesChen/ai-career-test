@@ -38,6 +38,16 @@ describe('Batch3 P1 private-practice UI repairs', () => {
     expect(source).toContain('<Link className="btn btn-secondary" prefetch={false} href="/interview-prep">Choose from catalog</Link>');
   });
 
+  it.each([
+    ['FEATURE_NOT_INCLUDED', 'Resume Direction Pack is required for private interview practice.', 'View Resume Direction Pack', '/pricing'],
+    ['ACTIVE_PLAN_REQUIRED', 'Your Resume Direction Pack is already available. Start or resume its included 90-day Career Growth plan—do not purchase it again.', 'Open Career Growth', '/growth'],
+  ] as const)('gives a package-specific recovery path for %s without telling an existing owner to repurchase', async (code, message, linkName, href) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ error: { code, message: code } }, 403));
+    render(<NewPractice initialItem="interview_impact" initialVersion={2} />);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: linkName })).toHaveAttribute('href', href);
+  });
+
   it('keeps a dedicated save-status rail visible without replacing the editor controls', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({
       practice: { id: 'practice_1', targetId: 'target_job', catalogItemId: 'interview_impact', catalogItemVersion: 1, status: 'active', version: 1, answer: '', reflection: '', createdAt: '2026-07-30T00:00:00Z', updatedAt: '2026-07-30T00:00:00Z' },

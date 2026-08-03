@@ -64,15 +64,18 @@ export async function requireJourneyAccess(request: Request, flag: JourneyFlag):
   const session = await requireSession(request);
   if (!session?.userId) throw new JourneyError('AUTH_REQUIRED', 401);
   const now = new Date().toISOString();
-  const row = await (env().DB as JourneyDb).prepare(`SELECT gap.duration_days AS plan_days
-    FROM growth_entitlement_activations gap
-    JOIN orders o ON o.id=gap.source_order_id AND o.user_id=gap.user_id
-    JOIN growth_action_plans gp ON gp.user_id=gap.user_id AND gp.source_order_id=gap.source_order_id
-    WHERE gap.user_id=? AND gap.expiry_at>? AND gp.status='active'
-      AND o.status='fulfilled' AND o.entitlement='active' AND o.plan IN ('resume','report_to_resume_addon')
-    ORDER BY gap.duration_days DESC LIMIT 1`).bind(session.userId, now).first<DirectPlanRow>();
+  const row = await (env().DB as JourneyDb).prepare(`SELECT
+      MAX(CASE WHEN consumed.source_order_id IS NULL OR
+        (gap.expiry_at>? AND gp.expiry_at>? AND gp.status='active') THEN 1 ELSE 0 END) AS direct,
+      MAX(CASE WHEN gap.expiry_at>? AND gp.expiry_at>? AND gp.status='active' THEN gap.duration_days ELSE 0 END) AS plan_days
+    FROM orders o
+    LEFT JOIN growth_entitlement_consumptions consumed ON consumed.user_id=o.user_id AND consumed.source_order_id=o.id
+    LEFT JOIN growth_entitlement_activations gap ON gap.user_id=o.user_id AND gap.source_order_id=o.id
+    LEFT JOIN growth_action_plans gp ON gp.user_id=o.user_id AND gp.source_order_id=o.id
+    WHERE o.user_id=? AND o.status='fulfilled' AND o.entitlement='active'
+      AND o.plan IN ('resume','report_to_resume_addon')`).bind(now, now, now, now, session.userId).first<DirectPlanRow & { direct?: number }>();
   const planDays = row?.plan_days === 90 ? 90 : row?.plan_days === 30 ? 30 : 0;
-  const decision = journeyAccessPolicy({ flag: true, userId: session.userId, direct: Boolean(row), planDays });
+  const decision = journeyAccessPolicy({ flag: true, userId: session.userId, direct: Number(row?.direct || 0) > 0, planDays });
   if (!decision.allowed) throw new JourneyError(decision.code as 'FEATURE_NOT_INCLUDED' | 'ACTIVE_PLAN_REQUIRED', 403);
   return { ...session, userId: session.userId, planDays: planDays as 30 | 90 };
 }

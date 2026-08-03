@@ -169,13 +169,20 @@ describe('Career Growth real API interactions', () => {
     expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toMatchObject({ weekStart: '2026-07-01', completedActions: 'Mapped one evidence example.', obstacleTags: ['time'], privateReflection: 'A smaller step helped.', nextActionId: 'growth_item_1', confirmed: true });
   });
 
-  it('persists library state with an idempotency key and keeps practice unavailable', async () => {
+  it('persists private state and connects a reviewed guide to existing practice tools', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockImplementationOnce(() => response({ items: [{ id: 'interview_impact', title: 'Tell me about impact', type: 'common_questions', summary: 'Prepare supported evidence.', intent: 'Assess evidence', structure: 'Situation, action, result', example: 'Example only', pitfalls: [], followups: [], saved: false, completed: false }] }))
+      .mockImplementationOnce(() => response({ items: [{ id: 'interview_impact', version: 3, title: 'Tell me about impact', type: 'behavioral', summary: 'Assess supported evidence.', intent: 'Assess supported evidence', structure: 'Situation, action, result', evidencePrompts: ['What changed because of your action?'], pitfalls: ['Unsupported claims'], saved: false, completed: false }] }))
       .mockImplementationOnce(() => response({ itemId: 'interview_impact', saved: true, completed: false }));
     render(<GrowthLibrary kind="interview" />);
     expect(await screen.findByRole('heading', { name: 'Interview Library' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Return to Interview Library' })).toHaveAttribute('href', '/growth/interview-library');
+    expect(screen.getByRole('link', { name: 'Practice this question' })).toHaveAttribute('href', '/workspace/interview-practice/new?item=interview_impact&version=3');
+    expect(screen.getByRole('link', { name: 'View my practices' })).toHaveAttribute('href', '/workspace/interview-practice');
+    expect(screen.getByRole('link', { name: 'Start text mock interview' })).toHaveAttribute('href', '/workspace/mock-interviews/new');
+    expect(screen.getByText(/Private Interview Practice is included with Resume Direction Pack\./)).toBeInTheDocument();
+    expect(screen.queryByText('Private practice is not available yet.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Return to Interview Library' })).not.toBeInTheDocument();
+    expect(screen.getByText('What changed because of your action?')).toBeInTheDocument();
+    expect(screen.getByText('Unsupported claims')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save privately' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({ itemId: 'interview_impact', saved: true, completed: false });
@@ -190,8 +197,8 @@ describe('Career Growth real API interactions', () => {
     unmount();
     render(<GrowthLibrary kind="interview" />);
     expect(await screen.findByText('No reviewed interview guides are available yet.')).toBeInTheDocument();
-    expect(screen.getByText('Private practice is not available yet.')).toBeInTheDocument();
-    expect(screen.getByText('No private practice record is created or stored from this screen.')).toBeInTheDocument();
+    expect(screen.queryByText('Private practice is not available yet.')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start private practice' })).toHaveAttribute('href', '/workspace/interview-practice/new');
     expect(screen.queryByText(/versioned PRD\/API patch/i)).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

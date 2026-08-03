@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: Array<{ sql: string; values: unknown[] }> = [];
@@ -32,5 +33,16 @@ describe('Growth owner isolation', () => {
     const planLookup = calls.find((entry) => entry.sql.includes('FROM growth_action_plans WHERE id=?'));
     expect(planLookup?.sql).toContain('AND user_id=?');
     expect(planLookup?.values).toEqual(['growth_foreign', 'user_owner']);
+  });
+
+  it('keeps recommendation direction and recent practice reads owner-scoped without loading private answer text', () => {
+    const source = readFileSync(`${process.cwd()}/src/lib/server/growth.ts`, 'utf8');
+    const recentQuery = source.match(/SELECT p\.id,p\.catalog_item_id,p\.status,p\.updated_at,e\.title[\s\S]*?LIMIT 3/)?.[0] || '';
+    const directionQuery = source.match(/SELECT target_career_id,target_career_label FROM growth_action_plans[\s\S]*?LIMIT 1/)?.[0] || '';
+
+    expect(recentQuery).toContain('p.user_id=?');
+    expect(recentQuery).not.toContain('answer_text');
+    expect(recentQuery).not.toContain('reflection_text');
+    expect(directionQuery).toContain('user_id=?');
   });
 });

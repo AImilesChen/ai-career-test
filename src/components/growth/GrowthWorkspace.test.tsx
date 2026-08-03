@@ -189,6 +189,58 @@ describe('Career Growth real API interactions', () => {
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).has('Idempotency-Key')).toBe(true);
   });
 
+  it('shows direction recommendations, private learning progress, saved/completed state, and recent practice', async () => {
+    const items = Array.from({ length: 10 }, (_, index) => ({
+      id: `interview_${index}`,
+      version: 2,
+      title: `Interview guide ${index + 1}`,
+      type: ['behavioral', 'situational', 'role-specific', 'self-check'][index % 4],
+      summary: 'Reviewed guidance.',
+      intent: 'Assess evidence.',
+      structure: 'Situation, action, result.',
+      careerTags: ['all-careers', 'data-analyst'],
+      saved: index === 0,
+      completed: index < 3,
+    }));
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({
+      items,
+      personalization: {
+        careerDirectionId: 'data-analyst',
+        careerDirectionLabel: 'Data Analyst',
+        matchType: 'career',
+        recommendedItemIds: items.slice(0, 8).map((item) => item.id),
+      },
+      progress: { completed: 3, total: 10 },
+      recentPractices: [{ id: 'practice_1', catalogItemId: 'interview_0', title: 'Interview guide 1', status: 'active', updatedAt: '2026-08-02T10:00:00Z' }],
+    }));
+
+    render(<GrowthLibrary kind="interview" />);
+
+    expect(await screen.findByRole('heading', { name: 'Recommended for Data Analyst' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Recommended interview guides' })).getAllByRole('link')).toHaveLength(8);
+    expect(screen.getByText('3 of 10 completed')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Recent private practice' })).toHaveTextContent('Interview guide 1');
+    expect(screen.getByRole('link', { name: 'Continue recent practice' })).toHaveAttribute('href', '/workspace/interview-practice/practice_1');
+    expect(screen.getByRole('button', { name: 'Saved privately' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Completed privately' })).toHaveLength(3);
+  });
+
+  it('explains the all-careers fallback and never renders an empty recommendation state', async () => {
+    const items = Array.from({ length: 6 }, (_, index) => ({ id: `all_${index}`, version: 1, title: `All careers ${index + 1}`, type: 'behavioral', summary: 'Reviewed guidance.', intent: 'Assess evidence.', structure: 'Situation, action, result.', careerTags: ['all-careers'], saved: false, completed: false }));
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({
+      items,
+      personalization: { careerDirectionId: 'sustainability-coordinator', careerDirectionLabel: 'Sustainability Coordinator', matchType: 'all-careers', recommendedItemIds: items.map((item) => item.id) },
+      progress: { completed: 0, total: 6 },
+      recentPractices: [],
+    }));
+
+    render(<GrowthLibrary kind="interview" />);
+
+    expect(await screen.findByRole('heading', { name: 'Recommended for Sustainability Coordinator' })).toBeInTheDocument();
+    expect(screen.getByText('No exact direction match yet, so these reviewed all-careers guides are recommended.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Recommended interview guides' })).getAllByRole('link')).toHaveLength(6);
+  });
+
   it('uses the frozen safe empty states instead of placeholder library content', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() => response({ items: [] }));
     const { unmount } = render(<GrowthLibrary kind="career" />);

@@ -14,6 +14,7 @@ import {
 } from '@/lib/growth-contract';
 import { buildCoachValuePlan, storedCoachValuePlan } from '@/lib/coach-value-plan';
 import { getEligibleInterviewCatalogItem, listEligibleInterviewCatalogItems } from '@/lib/server/journey-catalog';
+import { buildInterviewRecommendations } from '@/lib/growth-library-personalization';
 
 type Row = Record<string, unknown>;
 interface GrowthStatement {
@@ -691,19 +692,19 @@ export async function createGrowthReview(request: Request, planId: string) {
 export async function listGrowthLibrary(request: Request, kind: 'career' | 'interview') {
   const session = await requireGrowthSession(request);
   await rateLimit(session.userId, `${kind}_library_read`, 120, 60);
-  await pickGrowthContext(session.userId);
+  const context = await pickGrowthContext(session.userId);
   const states = await database().prepare('SELECT target_id,saved_at,completed_at FROM growth_library_status WHERE user_id=? AND target_type=?').bind(session.userId, kind).all<Row>();
   const stateMap = new Map(states.results.map((row) => [String(row.target_id), row]));
   if (kind === 'interview') {
     const rows = await listEligibleInterviewCatalogItems(database());
-    return { items: rows.map((row) => ({
-      id: row.id,
+    const items = rows.map((row) => ({
+      id: String(row.id),
       slug: row.slug,
       version: Number(row.version),
       title: row.title,
-      type: row.interview_type,
+      type: String(row.interview_type),
       summary: row.intent,
-      careerTags: parseJson<unknown[]>(row.career_tags_json, []).slice(0, 20),
+      careerTags: parseJson<string[]>(row.career_tags_json, []).slice(0, 20),
       skillTags: parseJson<unknown[]>(row.competency_tags_json, []).slice(0, 20),
       intent: row.intent,
       structure: row.structure,
@@ -713,7 +714,38 @@ export async function listGrowthLibrary(request: Request, kind: 'career' | 'inte
       publishedAt: row.published_at,
       saved: Boolean(stateMap.get(String(row.id))?.saved_at),
       completed: Boolean(stateMap.get(String(row.id))?.completed_at),
-    })) };
+    }));
+    const selectedPlan = await database().prepare(`SELECT target_career_id,target_career_label FROM growth_action_plans
+      WHERE user_id=? AND status NOT IN ('deleted','deletion_requested')
+      ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 WHEN 'paused' THEN 2 ELSE 3 END,updated_at DESC LIMIT 1`)
+      .bind(session.userId).first<Row>();
+    const direction = selectedPlan ? {
+      id: String(selectedPlan.target_career_id),
+      label: String(selectedPlan.target_career_label),
+    } : context.careers[0] || { id: 'all-careers', label: 'All careers' };
+    const recommendations = buildInterviewRecommendations(items, direction.id);
+    const recent = await database().prepare(`SELECT p.id,p.catalog_item_id,p.status,p.updated_at,e.title
+      FROM private_interview_practices p
+      LEFT JOIN interview_catalog_entries e ON e.id=p.catalog_item_id AND e.version=p.catalog_item_version
+      WHERE p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') AND p.delete_at>?
+      ORDER BY p.updated_at DESC LIMIT 3`).bind(session.userId, nowIso()).all<Row>();
+    return {
+      items,
+      personalization: {
+        careerDirectionId: direction.id,
+        careerDirectionLabel: direction.label,
+        matchType: recommendations.matchType,
+        recommendedItemIds: recommendations.itemIds,
+      },
+      progress: { completed: items.filter((item) => item.completed).length, total: items.length },
+      recentPractices: recent.results.map((row) => ({
+        id: row.id,
+        catalogItemId: row.catalog_item_id,
+        title: row.title || 'Private interview practice',
+        status: row.status,
+        updatedAt: row.updated_at,
+      })),
+    };
   }
   const rows = await database().prepare(`SELECT * FROM growth_career_content WHERE review_status IN ('reviewed','updated') AND published_at IS NOT NULL AND reviewed_at IS NOT NULL AND next_review_at > ? AND offline_at IS NULL ORDER BY sort_order,id`).bind(nowIso().slice(0, 10)).all<Row>();
   return { items: rows.results.filter((row) => !row.source_url || safeExternalUrl(row.source_url)).map((row) => ({

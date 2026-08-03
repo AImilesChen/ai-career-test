@@ -169,24 +169,45 @@ describe('Career Growth real API interactions', () => {
     expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toMatchObject({ weekStart: '2026-07-01', completedActions: 'Mapped one evidence example.', obstacleTags: ['time'], privateReflection: 'A smaller step helped.', nextActionId: 'growth_item_1', confirmed: true });
   });
 
-  it('persists private state and connects a reviewed guide to existing practice tools', async () => {
+  it('renders a compact directory card that opens the reviewed detail before private practice', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockImplementationOnce(() => response({ items: [{ id: 'interview_impact', version: 3, title: 'Tell me about impact', type: 'behavioral', summary: 'Assess supported evidence.', intent: 'Assess supported evidence', structure: 'Situation, action, result', evidencePrompts: ['What changed because of your action?'], pitfalls: ['Unsupported claims'], saved: false, completed: false }] }))
-      .mockImplementationOnce(() => response({ itemId: 'interview_impact', saved: true, completed: false }));
+      .mockImplementationOnce(() => response({ items: [{ id: 'interview_impact', slug: 'tell-me-about-impact', version: 3, title: 'Tell me about impact', type: 'behavioral', summary: 'Assess supported evidence.', intent: 'Assess supported evidence', structure: 'Situation, action, result', skillTags: ['impact', 'ownership', 'evidence'], evidencePrompts: ['What changed because of your action?'], pitfalls: ['Unsupported claims'], saved: false, completed: false }] }))
+      .mockImplementationOnce(() => response({ itemId: 'interview_impact', saved: true, completed: false }))
+      .mockImplementationOnce(() => response({ itemId: 'interview_impact', saved: true, completed: true }));
     render(<GrowthLibrary kind="interview" />);
     expect(await screen.findByRole('heading', { name: 'Interview Library' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Practice this question' })).toHaveAttribute('href', '/workspace/interview-practice/new?item=interview_impact&version=3');
+    expect(screen.getByRole('link', { name: 'View guide' })).toHaveAttribute('href', '/interview-prep/tell-me-about-impact');
+    expect(screen.queryByRole('link', { name: 'Practice this question' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View my practices' })).toHaveAttribute('href', '/workspace/interview-practice');
     expect(screen.getByRole('link', { name: 'Start text mock interview' })).toHaveAttribute('href', '/workspace/mock-interviews/new');
     expect(screen.getByText(/Private Interview Practice is included with Resume Direction Pack\./)).toBeInTheDocument();
     expect(screen.queryByText('Private practice is not available yet.')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Return to Interview Library' })).not.toBeInTheDocument();
-    expect(screen.getByText('What changed because of your action?')).toBeInTheDocument();
-    expect(screen.getByText('Unsupported claims')).toBeInTheDocument();
+    expect(screen.getByText('impact')).toBeInTheDocument();
+    expect(screen.getByText('ownership')).toBeInTheDocument();
+    expect(screen.getByText('evidence')).toBeInTheDocument();
+    expect(screen.queryByText('What changed because of your action?')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unsupported claims')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save privately' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({ itemId: 'interview_impact', saved: true, completed: false });
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).has('Idempotency-Key')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toEqual({ itemId: 'interview_impact', saved: true, completed: true });
+    expect(screen.getByRole('button', { name: 'Completed privately' })).toBeInTheDocument();
+  });
+
+  it('falls back safely when an interview detail slug is missing or malformed', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ items: [
+      { id: 'missing_slug', version: 1, title: 'Missing slug', type: 'behavioral', summary: 'Reviewed guidance.', saved: false, completed: false },
+      { id: 'unsafe_slug', slug: '../workspace?private=1', version: 1, title: 'Unsafe slug', type: 'situational', summary: 'Reviewed guidance.', saved: false, completed: false },
+    ] }));
+
+    render(<GrowthLibrary kind="interview" />);
+
+    const links = await screen.findAllByRole('link', { name: 'View guide' });
+    expect(links).toHaveLength(2);
+    links.forEach((link) => expect(link).toHaveAttribute('href', '/interview-prep'));
   });
 
   it('shows direction recommendations, private learning progress, saved/completed state, and recent practice', async () => {

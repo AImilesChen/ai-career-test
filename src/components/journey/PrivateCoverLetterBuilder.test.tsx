@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CoverLetterEditor, NewCoverLetterProject } from './PrivateCoverLetterBuilder';
+import { CoverLetterEditor, CoverLetterProjectList, NewCoverLetterProject } from './PrivateCoverLetterBuilder';
 
 const json = (body: unknown, status = 200, etag?: string) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } }));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Batch5 private Cover Letter UI', () => {
   it('requires a confirmed resume and at least two confirmed evidence facts before generation', async () => {
@@ -51,5 +51,18 @@ describe('Batch5 private Cover Letter UI', () => {
     expect(request.method).toBe('POST');
     expect(request.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-token', 'If-Match': '"cover:cover_1:3"' });
     expect((request.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it('lets the user retry a temporary load failure without leaving the workspace', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Temporary service issue.' } }), headers: new Headers() })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }), headers: new Headers() });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<CoverLetterProjectList />);
+    expect(await screen.findByRole('heading', { name: 'Cover Letters are unavailable.' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading Cover Letters' }));
+    expect(await screen.findByRole('heading', { name: 'No cover letters yet' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

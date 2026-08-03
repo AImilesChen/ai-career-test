@@ -24,6 +24,15 @@ export type ReportJob = {
   message?: string;
 };
 export type ReportDownload = { url: string; expiresAt: string };
+export type WorkspaceCapabilityState = 'available' | 'empty' | 'needs_prerequisite' | 'in_progress' | 'quota_exhausted' | 'temporarily_unavailable' | 'expired' | 'refunded' | 'locked';
+export type WorkspaceAccess = {
+  access: 'active' | 'activation_required' | 'locked';
+  product: 'resume_direction_pack' | 'career_report' | null;
+  sourceOrderId: string | null; upgradeOrderId: string | null; assessmentId: string | null; activatedAt: string | null; expiresAt: string | null;
+  capabilities: Record<string, { state: WorkspaceCapabilityState; prerequisite?: string; used?: number; limit?: number }>;
+  reasonCode: string;
+};
+
 export type Order = {
   id: string;
   status: 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
@@ -219,6 +228,13 @@ export function createApiClient(
       const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/addon-eligibility?originalOrderId=${encodeURIComponent(originalOrderId)}`);
       assertObject(value);
       return value as {eligible:boolean;expiresAt?:string;code?:string};
+    },
+    async getWorkspaceAccess(): Promise<WorkspaceAccess> {
+      const value = await request('/v1/workspace/access');
+      assertObject(value);
+      assertString(value.access, 'workspace access state');
+      assertObject(value.capabilities);
+      return value as WorkspaceAccess;
     },
     async getOrderByCheckoutSession(checkoutSessionId: string): Promise<Order> {
       const value = await request(`/v1/orders/by-checkout-session/${encodeURIComponent(checkoutSessionId)}`);

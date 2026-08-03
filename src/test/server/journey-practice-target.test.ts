@@ -17,6 +17,12 @@ const db = {
         return null;
       },
       async all() {
+        if (sql.includes('FROM orders o')) return { results: [{
+          order_id: 'resume-1', user_id: 'user_owner', assessment_id: 'assessment-1', plan: 'resume', order_status: 'fulfilled', entitlement: 'active', original_order_id: null, created_at: '2026-08-01T00:00:00.000Z',
+          base_order_id: null, base_user_id: null, base_assessment_id: null, base_status: null, base_entitlement: null,
+          activation_id: 'resume-1', activation_status: 'active', activated_at: '2026-08-01T00:00:00.000Z', activation_expires_at: '2026-10-30T00:00:00.000Z', activation_days: 90,
+          growth_plan_id: 'plan-1', growth_status: 'active', growth_expires_at: '2026-10-30T00:00:00.000Z', growth_days: 90,
+        }] };
         if (sql.includes('FROM journey_targets')) return { results: [{ target_id: 'target_owner', target_type: 'job', career_entry_id: null, role_title: 'Platform Engineer', company_name: 'Example Co', version: 2, updated_at: '2026-07-30T00:00:00.000Z' }] };
         return { results: [] };
       },

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api, type Session } from '@/lib/api';
+import { ApiError, api, type Session, type WorkspaceAccess, type WorkspaceCapabilityState } from '@/lib/api';
 import { deriveWorkspaceStatusModel, type ResumePackState, type WorkspaceResource } from './workspace-status';
 
 type Tab = 'reports' | 'tools' | 'resume' | 'growth' | 'coach' | 'jobs';
@@ -75,13 +75,33 @@ function addonCheckoutKey(orderId: string): string {
 }
 const tabs: Array<[Tab, string]> = [['reports', 'Career Reports'], ['tools', 'Career Toolkit'], ['resume', 'Resume Direction'], ['growth', 'Career Growth'], ['coach', 'Career Coach'], ['jobs', 'Job Feed']];
 const careerTools = [
-  ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes'],
-  ['Resume Templates', 'Compare seven ATS-friendly layouts before exporting.', '/resume-templates'],
-  ['Cover Letter Builder', 'Draft role-specific letters from your own evidence.', '/workspace/cover-letters'],
-  ['Interview Practice', 'Prepare evidence notes from reviewed interview guides.', '/workspace/interview-practice'],
-  ['Text Mock Interviews', 'Run private text practice sessions and review feedback.', '/workspace/mock-interviews'],
-  ['Negotiation Planner', 'Plan compensation goals, evidence, and fallback positions.', '/workspace/negotiations'],
+  ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes', 'resumeBuilder'],
+  ['Resume Templates', 'Compare seven ATS-friendly layouts before exporting.', '/resume-templates', null],
+  ['Cover Letter Builder', 'Draft role-specific letters from your own evidence.', '/workspace/cover-letters', 'coverLetterBuilder'],
+  ['Interview Practice', 'Prepare evidence notes from reviewed interview guides.', '/workspace/interview-practice', 'interviewPractice'],
+  ['Text Mock Interviews', 'Run private text practice sessions and review feedback.', '/workspace/mock-interviews', 'textMockInterview'],
+  ['Negotiation Planner', 'Plan compensation goals, evidence, and fallback positions.', '/workspace/negotiations', 'negotiationPlanner'],
 ] as const;
+
+const capabilityLabels: Record<WorkspaceCapabilityState, string> = {
+  available: 'Available', empty: 'Ready — no saved items yet', needs_prerequisite: 'Prerequisite needed', in_progress: 'In progress',
+  quota_exhausted: 'Quota used', temporarily_unavailable: 'Temporarily unavailable', expired: 'Expired', refunded: 'Refunded', locked: 'Locked',
+};
+function capabilityAction(title: string, href: string, state: WorkspaceCapabilityState, access: WorkspaceAccess) {
+  if (title === 'Resume Templates') return { href, label: `Open ${title}` };
+  if (state === 'available' || state === 'empty' || state === 'in_progress') return { href, label: `Open ${title}` };
+  if (title === 'Cover Letter Builder' && state === 'needs_prerequisite' && access.access === 'active') {
+    return { href: '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew', label: 'Create resume first' };
+  }
+  if (state === 'needs_prerequisite') return { href: '/growth', label: 'Finish activation' };
+  if (state === 'temporarily_unavailable') return { href, label: 'Retry' };
+  return { href: '/pricing', label: 'Review access' };
+}
+function accessExpiry(value: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
 
 type VerifiedReportStatus = 'Ready' | 'Generating' | 'Payment pending' | 'Refunded' | 'Needs attention';
 
@@ -110,6 +130,7 @@ export function ResumeWorkspace() {
     }
   }, [tab]);
   const [resources, setResources] = useState<WorkspaceResource[]>([]);
+  const [accessSummary, setAccessSummary] = useState<WorkspaceAccess | null>(null);
   const [addonEligibility, setAddonEligibility] = useState<Record<string, AddonEligibility>>({});
   const [upgradeOrderId, setUpgradeOrderId] = useState('');
   const [upgradeError, setUpgradeError] = useState<Record<string, string>>({});
@@ -118,9 +139,10 @@ export function ResumeWorkspace() {
       setSession(value);
       setError(null);
       if (value.user) {
-        const response = await fetch('/v1/workspace');
+        const [response, verifiedAccess] = await Promise.all([fetch('/v1/workspace'), api.getWorkspaceAccess()]);
         if (!response.ok) throw new ApiError('Workspace resources could not be loaded.', response.status, 'workspace_load_failed');
         const body = await response.json() as { resources?: WorkspaceResource[] };
+        setAccessSummary(verifiedAccess);
         const nextResources = body.resources || [];
         setResources(nextResources);
         const reportOrders = nextResources.filter((resource) => resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
@@ -170,9 +192,15 @@ export function ResumeWorkspace() {
           </header>
 
           {tab === 'tools' && <section id="workspace-tools" role="tabpanel" aria-labelledby="workspace-tab-tools">
-            <div id="career-toolkit" className="workspace-page-heading"><p className="eyebrow">Application and interview tools</p><h2>Career Toolkit</h2><p>Every tool stays visible. Private actions verify your Google session and Resume Direction Pack before reading or writing account data.</p></div>
+            <div id="career-toolkit" className="workspace-page-heading"><p className="eyebrow">Application and interview tools</p><h2>Career Toolkit</h2><p>Every tool stays visible. Status and actions below come from the verified server entitlement contract.</p></div>
+            {accessSummary && <article className="workspace-tool-card" aria-label="Verified entitlement summary"><div><span className="status-chip">{accessSummary.access === 'active' ? 'Active' : accessSummary.access === 'activation_required' ? 'Activation required' : 'No active pack'}</span><h2>Your verified access</h2><p>{accessSummary.product === 'resume_direction_pack' ? 'Resume Direction Pack' : accessSummary.product === 'career_report' ? 'Full Career Report' : 'No paid product active'}{accessSummary.expiresAt ? ` · Valid until ${accessExpiry(accessSummary.expiresAt)}` : ''}</p>{accessSummary.assessmentId && <p>Assessment {accessSummary.assessmentId.slice(0, 8)} · server verified</p>}{typeof accessSummary.capabilities.careerCoach?.used === 'number' && <p>{accessSummary.capabilities.careerCoach.used}/{accessSummary.capabilities.careerCoach.limit ?? 5} sessions used</p>}</div></article>}
             <div className="journey-card-grid">
-              {careerTools.map(([title, description, href]) => <article className="journey-card" key={href}><h3>{title}</h3><p>{description}</p><Link className="btn btn-secondary" href={href}>Open {title}</Link></article>)}
+              {careerTools.map(([title, description, href, capabilityKey]) => {
+                const verified = capabilityKey ? accessSummary?.capabilities[capabilityKey] : { state: 'available' as WorkspaceCapabilityState };
+                const state = verified?.state ?? 'locked';
+                const action = accessSummary ? capabilityAction(title, href, state, accessSummary) : { href: '/pricing', label: 'Review access' };
+                return <article className={`journey-card${state === 'available' || !capabilityKey ? '' : ' workspace-locked'}`} key={href}><span className="status-chip">{capabilityLabels[state]}</span><h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
+              })}
             </div>
           </section>}
 

@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from '@/lib/api';
 import { ResumeWorkspace } from './ResumeWorkspace';
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
-  return { ...actual, api: { ...actual.api, getSession: vi.fn(), getAddonEligibility: vi.fn(), createCheckout: vi.fn() } };
+  return { ...actual, api: { ...actual.api, getSession: vi.fn(), getWorkspaceAccess: vi.fn(), getAddonEligibility: vi.fn(), createCheckout: vi.fn() } };
 });
 
 const mockedApi = vi.mocked(api);
@@ -14,7 +14,34 @@ describe('resume workspace access states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedApi.getAddonEligibility.mockResolvedValue({ eligible: false });
+    mockedApi.getWorkspaceAccess.mockResolvedValue({
+      access: 'locked', product: null, sourceOrderId: null, upgradeOrderId: null, assessmentId: null, activatedAt: null, expiresAt: null, reasonCode: 'ENTITLEMENT_REQUIRED',
+      capabilities: { resumeBuilder: { state: 'locked' }, coverLetterBuilder: { state: 'locked' }, interviewPractice: { state: 'locked' }, textMockInterview: { state: 'locked' }, negotiationPlanner: { state: 'locked' }, careerGrowth: { state: 'locked' }, careerCoach: { state: 'locked', used: 0, limit: 5 }, jobFeed: { state: 'locked' }, fullReport: { state: 'locked' } },
+    });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+
+  it('renders the entitlement summary and tool actions from the dedicated server capability contract', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    mockedApi.getWorkspaceAccess.mockResolvedValue({
+      access: 'active', product: 'resume_direction_pack', sourceOrderId: 'report-1', upgradeOrderId: 'addon-1', assessmentId: 'assessment-1',
+      activatedAt: '2026-08-01T00:00:00.000Z', expiresAt: '2026-10-30T00:00:00.000Z', reasonCode: 'ACTIVE',
+      capabilities: {
+        resumeBuilder: { state: 'available' }, coverLetterBuilder: { state: 'needs_prerequisite', prerequisite: 'Create and save a resume version first' },
+        interviewPractice: { state: 'available' }, textMockInterview: { state: 'available' }, negotiationPlanner: { state: 'available' },
+        careerGrowth: { state: 'available' }, careerCoach: { state: 'quota_exhausted', used: 5, limit: 5 }, jobFeed: { state: 'available' }, fullReport: { state: 'available' },
+      },
+    });
+    render(<ResumeWorkspace />);
+    await screen.findByRole('heading', { name: 'Welcome back, Owner' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Career Toolkit' }));
+    expect(screen.getByRole('heading', { name: 'Your verified access' })).toBeInTheDocument();
+    expect(screen.getByText(/valid until oct 30, 2026/i)).toBeInTheDocument();
+    const coverCard = screen.getByRole('heading', { name: 'Cover Letter Builder' }).closest('article');
+    expect(coverCard).toHaveTextContent('Prerequisite needed');
+    expect(coverCard).toHaveTextContent('Create and save a resume version first');
+    expect(within(coverCard as HTMLElement).getByRole('link', { name: 'Create resume first' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(screen.getByText('5/5 sessions used')).toBeInTheDocument();
   });
 
   it('uses direct Google OAuth recovery when the verified session is anonymous', async () => {

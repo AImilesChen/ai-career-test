@@ -1,5 +1,6 @@
 import { env } from './env';
 import { requireSession, type Session } from './session';
+import { getResumePackWorkspaceAccess, type WorkspaceAccessDb } from './workspace-access';
 import {
   JOURNEY_FLAGS,
   JourneyError,
@@ -57,8 +58,6 @@ export function publicJourneyEnabled(flag: JourneyFlag): boolean {
   return featureEnabled(env(), flag);
 }
 
-interface DirectPlanRow { plan_days?: number; }
-
 export type ResumeDirectionPackAccess = 'required' | 'activation_required' | 'active';
 
 export async function getResumeDirectionPackAccess(
@@ -66,26 +65,9 @@ export async function getResumeDirectionPackAccess(
   userId: string,
   at = new Date().toISOString(),
 ): Promise<{ state: ResumeDirectionPackAccess; direct: boolean; planDays: 0 | 30 | 90 }> {
-  const row = await db.prepare(`SELECT
-      MAX(CASE WHEN consumed.source_order_id IS NULL OR
-        (gap.expiry_at>? AND gp.expiry_at>? AND gp.status='active') THEN 1 ELSE 0 END) AS direct,
-      MAX(CASE WHEN gap.expiry_at>? AND gp.expiry_at>? AND gp.status='active' THEN gap.duration_days ELSE 0 END) AS plan_days
-    FROM orders o
-    LEFT JOIN growth_entitlement_consumptions consumed ON consumed.user_id=o.user_id AND consumed.source_order_id=o.id
-    LEFT JOIN growth_entitlement_activations gap ON gap.user_id=o.user_id AND gap.source_order_id=o.id
-      AND gap.source_assessment_id=o.assessment_id
-    LEFT JOIN growth_action_plans gp ON gp.user_id=o.user_id
-      AND gp.source_order_id=CASE WHEN o.plan='report_to_resume_addon' THEN o.original_order_id ELSE o.id END
-      AND gp.source_assessment_id=o.assessment_id
-    WHERE o.user_id=? AND o.status='fulfilled' AND o.entitlement='active'
-      AND o.plan IN ('resume','report_to_resume_addon')`).bind(at, at, at, at, userId).first<DirectPlanRow & { direct?: number }>();
-  const direct = Number(row?.direct || 0) > 0;
-  const planDays = row?.plan_days === 90 ? 90 : row?.plan_days === 30 ? 30 : 0;
-  return {
-    state: !direct ? 'required' : planDays === 0 ? 'activation_required' : 'active',
-    direct,
-    planDays,
-  };
+  const access = await getResumePackWorkspaceAccess(db as unknown as WorkspaceAccessDb, userId, new Date(at));
+  const state: ResumeDirectionPackAccess = access.access === 'active' ? 'active' : access.access === 'activation_required' ? 'activation_required' : 'required';
+  return { state, direct: state !== 'required', planDays: state === 'active' ? 90 : 0 };
 }
 
 export async function requireJourneyAccess(request: Request, flag: JourneyFlag): Promise<Session & { userId: string; planDays: 30 | 90 }> {

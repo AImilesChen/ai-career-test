@@ -13,6 +13,24 @@ type D1Database = {
 type RefundEnvironment = { DB: D1Database; STRIPE_TEST_SECRET_KEY?: string };
 type RefundRow = { refund_id: string; order_id: string; payment_intent_id?: string; amount: number };
 
+export async function auditEntitlementConsistency(environment: { DB: D1Database }) {
+  const result = await environment.DB.prepare(`SELECT
+    (SELECT COUNT(*) FROM orders addon LEFT JOIN orders base ON base.id=addon.original_order_id
+      WHERE addon.plan='report_to_resume_addon' AND addon.status='fulfilled' AND addon.entitlement='active'
+        AND (base.id IS NULL OR base.user_id<>addon.user_id OR base.assessment_id<>addon.assessment_id OR base.plan<>'report')) AS invalid_order_families,
+    (SELECT COUNT(*) FROM growth_entitlement_activations a JOIN orders entitlement_order ON entitlement_order.id=a.source_order_id
+      LEFT JOIN growth_action_plans p ON p.user_id=a.user_id AND p.source_assessment_id=a.source_assessment_id
+        AND p.source_order_id=CASE WHEN entitlement_order.plan='report_to_resume_addon' THEN entitlement_order.original_order_id ELSE entitlement_order.id END
+        AND p.status IN ('draft','active','paused')
+      WHERE entitlement_order.plan IN ('resume','report_to_resume_addon') AND entitlement_order.status='fulfilled' AND entitlement_order.entitlement='active'
+        AND a.expiry_at>datetime('now') AND (p.id IS NULL OR a.duration_days<>90 OR p.duration_days<>90
+          OR p.duration_days<>a.duration_days OR p.expires_local_date<>a.expires_local_date OR p.expiry_at<>a.expiry_at)) AS activation_plan_drift`).all();
+  const row = result.results?.[0] || {};
+  const summary = { invalidOrderFamilies: Number(row.invalid_order_families || 0), activationPlanDrift: Number(row.activation_plan_drift || 0) };
+  if (summary.invalidOrderFamilies > 0 || summary.activationPlanDrift > 0) console.error('[workspace_entitlement_consistency]', JSON.stringify(summary));
+  return summary;
+}
+
 export async function cleanupGrowthData(environment: { DB: D1Database }, now = new Date()) {
   const nowIso = now.toISOString();
   const idempotencyCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();

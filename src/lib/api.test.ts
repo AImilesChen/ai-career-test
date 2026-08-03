@@ -94,6 +94,14 @@ describe('API contract', () => {
     expect(calls[0][1]?.headers).toEqual(expect.objectContaining({ 'Idempotency-Key': 'stable-key' }));
   });
 
+  it('loads the server-owned workspace access contract from the dedicated endpoint', async () => {
+    const api = createApiClient('https://api.example.com', async (url) => {
+      expect(url).toBe('https://api.example.com/v1/workspace/access');
+      return Response.json({ access: 'active', product: 'resume_direction_pack', capabilities: { resumeBuilder: { state: 'available' } }, reasonCode: 'ACTIVE' });
+    });
+    await expect(api.getWorkspaceAccess()).resolves.toMatchObject({ access: 'active', capabilities: { resumeBuilder: { state: 'available' } } });
+  });
+
   it('loads only backend-verified order and entitlement state', async () => {
     const api = createApiClient('https://api.example.com', async (url) => {
       expect(url).toBe('https://api.example.com/v1/orders/by-checkout-session/test_session');

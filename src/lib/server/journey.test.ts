@@ -18,7 +18,7 @@ describe('Career Journey server safety layer', () => {
   it('cleans every private root at 30 days without touching Growth', () => {
     const statement = { bind: vi.fn(), first: vi.fn(), all: vi.fn(), run: vi.fn() };
     statement.bind.mockReturnValue(statement);
-    const prepare = vi.fn((_sql: string) => statement);
+    const prepare = vi.fn((sql: string) => { void sql; return statement; });
     privateRetentionStatements({ prepare }, '2026-08-28T00:00:00.000Z');
     expect(JOURNEY_PRIVATE_TABLES).toHaveLength(7);
     expect(prepare).toHaveBeenCalledTimes(7);
@@ -27,27 +27,25 @@ describe('Career Journey server safety layer', () => {
     expect(sql).not.toMatch(/resume_scans|resume_usage_ledger/);
   });
   it.each([
-    [{ direct: 0, plan_days: 0 }, 'required', 0],
-    [{ direct: 1, plan_days: 0 }, 'activation_required', 0],
-    [{ direct: 1, plan_days: 90 }, 'active', 90],
-  ] as const)('maps the current order and activation state to honest public access copy', async (row, state, planDays) => {
-    const statement = { bind: vi.fn(), first: vi.fn().mockResolvedValue(row), all: vi.fn(), run: vi.fn() };
+    [[], 'required', 0],
+    [[{ order_id: 'resume-1', user_id: 'user-1', assessment_id: 'assessment-1', plan: 'resume', order_status: 'fulfilled', entitlement: 'active', original_order_id: null, created_at: '2026-08-01T00:00:00.000Z' }], 'activation_required', 0],
+    [[{ order_id: 'resume-1', user_id: 'user-1', assessment_id: 'assessment-1', plan: 'resume', order_status: 'fulfilled', entitlement: 'active', original_order_id: null, created_at: '2026-08-01T00:00:00.000Z', activation_id: 'activation-1', activation_status: 'active', activated_at: '2026-08-01T00:00:00.000Z', activation_expires_local_date: '2026-10-30', activation_expires_at: '2026-10-30T00:00:00.000Z', activation_days: 90, growth_plan_id: 'growth-1', growth_status: 'active', growth_expires_local_date: '2026-10-30', growth_expires_at: '2026-10-30T00:00:00.000Z', growth_days: 90 }], 'active', 90],
+  ] as const)('maps the current order and activation state to honest public access copy', async (rows, state, planDays) => {
+    const statement = { bind: vi.fn(), first: vi.fn(), all: vi.fn().mockResolvedValue({ results: rows }), run: vi.fn() };
     statement.bind.mockReturnValue(statement);
     const db = { prepare: vi.fn(() => statement) };
     await expect(getResumeDirectionPackAccess(db, 'user-1', '2026-08-03T00:00:00.000Z')).resolves.toMatchObject({ state, planDays });
-    expect(statement.bind).toHaveBeenCalledWith(
-      '2026-08-03T00:00:00.000Z', '2026-08-03T00:00:00.000Z',
-      '2026-08-03T00:00:00.000Z', '2026-08-03T00:00:00.000Z', 'user-1',
-    );
+    expect(statement.bind).toHaveBeenCalledWith('user-1');
   });
   it('keeps a consumed add-on active when its 90-day plan remains on the original report order', async () => {
     let sql = '';
-    const statement = {
-      bind: vi.fn(),
-      first: vi.fn().mockResolvedValue({ direct: 1, plan_days: 90 }),
-      all: vi.fn(),
-      run: vi.fn(),
-    };
+    const rows = [{
+      order_id: 'addon-1', user_id: 'user-1', assessment_id: 'assessment-1', plan: 'report_to_resume_addon', order_status: 'fulfilled', entitlement: 'active', original_order_id: 'report-1', created_at: '2026-08-01T00:00:00.000Z',
+      base_order_id: 'report-1', base_plan: 'report', base_user_id: 'user-1', base_assessment_id: 'assessment-1', base_status: 'fulfilled', base_entitlement: 'active',
+      activation_id: 'activation-1', activation_status: 'active', activated_at: '2026-08-01T00:00:00.000Z', activation_expires_local_date: '2026-10-30', activation_expires_at: '2026-10-30T00:00:00.000Z', activation_days: 90,
+      growth_plan_id: 'growth-1', growth_status: 'active', growth_expires_local_date: '2026-10-30', growth_expires_at: '2026-10-30T00:00:00.000Z', growth_days: 90,
+    }];
+    const statement = { bind: vi.fn(), first: vi.fn(), all: vi.fn().mockResolvedValue({ results: rows }), run: vi.fn() };
     statement.bind.mockReturnValue(statement);
     const db = { prepare: vi.fn((value: string) => { sql = value; return statement; }) };
 
@@ -56,6 +54,6 @@ describe('Career Journey server safety layer', () => {
     });
     expect(sql).toContain("gp.source_order_id=CASE WHEN o.plan='report_to_resume_addon' THEN o.original_order_id ELSE o.id END");
     expect(sql).toContain('gp.source_assessment_id=o.assessment_id');
-    expect(sql).toContain('gap.source_assessment_id=o.assessment_id');
+    expect(sql).toContain('ga.source_assessment_id=o.assessment_id');
   });
 });

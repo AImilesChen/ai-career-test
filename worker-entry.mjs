@@ -1,6 +1,6 @@
 // Thin entrypoint around the generated OpenNext worker. Run `npm run cf:build`
 // before Wrangler so `.open-next/worker.js` exists.
-import { cleanupGrowthData, cleanupResumeBuilderData, processRefundOutboxBatch } from './worker-jobs.ts';
+import { auditEntitlementConsistency, cleanupGrowthData, cleanupResumeBuilderData, processRefundOutboxBatch } from './worker-jobs.ts';
 import nextWorker, {
   BucketCachePurge,
   DOQueueHandler,
@@ -59,6 +59,7 @@ const worker = {
       cleanupGrowthData(env),
       cleanupResumeBuilderData(env),
       processRefundOutboxBatch(env),
+      auditEntitlementConsistency(env),
     ]));
   },
 };

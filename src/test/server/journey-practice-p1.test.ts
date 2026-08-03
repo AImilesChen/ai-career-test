@@ -27,7 +27,15 @@ const db = {
         }
         return null;
       },
-      async all() { return { results: [] }; },
+      async all() {
+        if (sql.includes('FROM orders o')) return { results: [{
+          order_id: 'resume-1', user_id: 'user_owner', assessment_id: 'assessment-1', plan: 'resume', order_status: 'fulfilled', entitlement: 'active', original_order_id: null, created_at: '2026-08-01T00:00:00.000Z',
+          base_order_id: null, base_user_id: null, base_assessment_id: null, base_status: null, base_entitlement: null,
+          activation_id: 'resume-1', activation_status: 'active', activated_at: '2026-08-01T00:00:00.000Z', activation_expires_at: '2026-10-30T00:00:00.000Z', activation_days: 90,
+          growth_plan_id: 'plan-1', growth_status: 'active', growth_expires_at: '2026-10-30T00:00:00.000Z', growth_days: 90,
+        }] };
+        return { results: [] };
+      },
       async run() {
         if (sql.includes('INSERT INTO growth_idempotency_keys')) {
           idem.set(`${call.values[0]}:${call.values[1]}`, { requestHash: String(call.values[2]), status: 'processing' });

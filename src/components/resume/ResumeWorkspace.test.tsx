@@ -89,16 +89,114 @@ describe('resume workspace access states', () => {
     expect(calls[1][3]).toBe(calls[0][3]);
   });
 
+  it('shows a minimal two-transaction purchase record without Stripe or sensitive payment details', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      { orderId: 'report-order-private', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' },
+      { orderId: 'addon-order-private', assessmentId: 'assessment-1', plan: 'report_to_resume_addon', status: 'fulfilled', entitlement: 'active', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'report-order-private', fulfilledAt: '2026-08-02T00:00:00Z', createdAt: '2026-08-02T00:00:00Z' },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('View purchase details')).toBeInTheDocument();
+    expect(screen.getByText('Full Career Report')).toBeInTheDocument();
+    expect(screen.getByText('$9.99 · Paid')).toBeInTheDocument();
+    expect(screen.getByText('Resume Direction Pack upgrade')).toBeInTheDocument();
+    expect(screen.getByText('$10.00 · Paid')).toBeInTheDocument();
+    expect(screen.getByText('Resume Direction Pack · Active')).toBeInTheDocument();
+    expect(screen.getByText('$19.99')).toBeInTheDocument();
+    expect(screen.getByText(/paid in two transactions/i)).toBeInTheDocument();
+    expect(screen.queryByText(/stripe|test payment|paymentintent|checkout session/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('report-order-private')).not.toBeInTheDocument();
+    expect(screen.queryByText('addon-order-private')).not.toBeInTheDocument();
+  });
+
+  it('shows an add-on refund and falls back to the active report total and access', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      { orderId: 'report-order', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' },
+      { orderId: 'addon-order', assessmentId: 'assessment-1', plan: 'report_to_resume_addon', status: 'refunded', entitlement: 'revoked', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'report-order', fulfilledAt: '2026-08-02T00:00:00Z', createdAt: '2026-08-02T00:00:00Z' },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('$10.00 · Refunded')).toBeInTheDocument();
+    expect(screen.getByText('Full Career Report · Active')).toBeInTheDocument();
+    expect(screen.getByText('$9.99')).toBeInTheDocument();
+    expect(screen.queryByText(/paid in two transactions/i)).not.toBeInTheDocument();
+  });
+
+  it('does not attach an unrelated add-on order to another report purchase', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      { orderId: 'report-order', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' },
+      { orderId: 'unrelated-addon', assessmentId: 'assessment-2', plan: 'report_to_resume_addon', status: 'fulfilled', entitlement: 'active', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'different-report', fulfilledAt: '2026-08-02T00:00:00Z', createdAt: '2026-08-02T00:00:00Z' },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('View purchase details')).toBeInTheDocument();
+    expect(screen.getByText('$9.99 · Paid')).toBeInTheDocument();
+    expect(screen.queryByText('Resume Direction Pack upgrade')).not.toBeInTheDocument();
+    expect(screen.queryByText('$19.99')).not.toBeInTheDocument();
+  });
+
+  it('labels a paid report as paid while delivery is still generating', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
+      orderId: 'report-paid', assessmentId: 'assessment-1', plan: 'report', status: 'paid', entitlement: 'active', reportStatus: 'queued', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
+    }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('$9.99 · Paid')).toBeInTheDocument();
+    expect(screen.getByText('Full Career Report · Active')).toBeInTheDocument();
+    expect(screen.getByText('Generating')).toBeInTheDocument();
+  });
+
+  it('shows the latest matching add-on transaction instead of an older refund', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      { orderId: 'report-order', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' },
+      { orderId: 'addon-refunded', assessmentId: 'assessment-1', plan: 'report_to_resume_addon', status: 'refunded', entitlement: 'revoked', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'report-order', fulfilledAt: '2026-08-02T00:00:00Z', createdAt: '2026-08-02T00:00:00Z' },
+      { orderId: 'addon-pending', assessmentId: 'assessment-1', plan: 'report_to_resume_addon', status: 'checkout_pending', entitlement: 'pending', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'report-order', fulfilledAt: null, createdAt: '2026-08-03T00:00:00Z' },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('$10.00 · Pending')).toBeInTheDocument();
+    expect(screen.queryByText('$10.00 · Refunded')).not.toBeInTheDocument();
+    expect(screen.getByText('Full Career Report · Active')).toBeInTheDocument();
+    expect(screen.getByText('$9.99')).toBeInTheDocument();
+  });
+
+  it('shows a failed add-on as failed without claiming upgraded access', async () => {
+    mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [
+      { orderId: 'report-order', assessmentId: 'assessment-1', plan: 'report', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' },
+      { orderId: 'addon-failed', assessmentId: 'assessment-1', plan: 'report_to_resume_addon', status: 'failed', entitlement: 'revoked', reportStatus: null, amount: 1000, currency: 'usd', originalOrderId: 'report-order', fulfilledAt: null, createdAt: '2026-08-03T00:00:00Z' },
+    ] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<ResumeWorkspace />);
+
+    expect(await screen.findByText('$10.00 · Failed')).toBeInTheDocument();
+    expect(screen.getByText('Full Career Report · Active')).toBeInTheDocument();
+    expect(screen.queryByText('Resume Direction Pack · Active')).not.toBeInTheDocument();
+  });
+
   it('does not describe an unpaid checkout as report generation', async () => {
     mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
-      orderId: 'order-pending', assessmentId: 'assessment-pending', plan: 'report', status: 'checkout_pending', entitlement: 'pending', reportStatus: null, fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
+      orderId: 'order-pending', assessmentId: 'assessment-pending', plan: 'report', status: 'checkout_pending', entitlement: 'pending', reportStatus: null, amount: 999, currency: 'usd', originalOrderId: null, fulfilledAt: null, createdAt: '2026-08-01T00:00:00Z',
     }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
 
     render(<ResumeWorkspace />);
 
     expect(await screen.findAllByText('Payment pending')).toHaveLength(2);
     expect(screen.getByText(/payment is not yet fulfilled/i)).toBeInTheDocument();
+    expect(screen.getByText('$9.99 · Pending')).toBeInTheDocument();
+    expect(screen.getByText('Not active · Payment pending')).toBeInTheDocument();
+    expect(screen.getByText('$0.00')).toBeInTheDocument();
     expect(screen.queryByText('Generating')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /report/i })).not.toBeInTheDocument();
   });

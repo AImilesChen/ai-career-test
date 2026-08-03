@@ -15,7 +15,60 @@ type WorkspaceResource = {
   reportStatus: string | null;
   fulfilledAt: string | null;
   createdAt: string;
+  amount?: number;
+  currency?: string;
+  originalOrderId?: string | null;
 };
+type PurchaseState = 'Paid' | 'Refunded' | 'Pending' | 'Failed' | 'Revoked';
+
+function purchaseState(resource: WorkspaceResource): PurchaseState {
+  if (resource.status === 'refunded') return 'Refunded';
+  if (resource.status === 'failed') return 'Failed';
+  if (resource.entitlement === 'revoked') return 'Revoked';
+  if ((resource.status === 'paid' || resource.status === 'fulfilled') && resource.entitlement === 'active') return 'Paid';
+  return 'Pending';
+}
+
+function formatPurchaseAmount(resource: WorkspaceResource): string | null {
+  if (!Number.isSafeInteger(resource.amount) || Number(resource.amount) < 0 || !resource.currency) return null;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: resource.currency.toUpperCase() }).format(Number(resource.amount) / 100);
+  } catch {
+    return null;
+  }
+}
+
+function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?: WorkspaceResource }) {
+  const reportAmount = formatPurchaseAmount(report);
+  if (!reportAmount) return null;
+  const addonAmount = addon ? formatPurchaseAmount(addon) : null;
+  const reportPaid = purchaseState(report) === 'Paid';
+  const addonPaid = Boolean(addon && addonAmount && purchaseState(addon) === 'Paid');
+  const sameCurrency = !addonPaid || addon?.currency?.toLowerCase() === report.currency?.toLowerCase();
+  const totalAmount = (reportPaid ? Number(report.amount) : 0) + (addonPaid && sameCurrency ? Number(addon?.amount) : 0);
+  const total = sameCurrency ? formatPurchaseAmount({ ...report, amount: totalAmount }) : null;
+  const currentAccess = addonPaid
+    ? 'Resume Direction Pack · Active'
+    : reportPaid
+      ? 'Full Career Report · Active'
+      : purchaseState(report) === 'Pending'
+        ? 'Not active · Payment pending'
+        : 'No current access';
+  return <details className="workspace-purchase-details">
+    <summary>View purchase details</summary>
+    <div className="workspace-purchase-body">
+      <h3>Purchase details</h3>
+      <dl>
+        <div><dt>Full Career Report</dt><dd>{reportAmount} · {purchaseState(report)}</dd></div>
+        {addon && addonAmount ? <div><dt>Resume Direction Pack upgrade</dt><dd>{addonAmount} · {purchaseState(addon)}</dd></div> : null}
+        <div><dt>Current access</dt><dd>{currentAccess}</dd></div>
+        <div><dt>Package total</dt><dd>{total ?? 'Unavailable'}</dd></div>
+      </dl>
+      {reportPaid && addonPaid && sameCurrency ? <p>Paid in two transactions: {reportAmount} for the original report and {addonAmount} for the upgrade.</p> : null}
+    </div>
+  </details>;
+}
+
 type AddonEligibility = { eligible: boolean; expiresAt?: string; code?: string };
 function addonCheckoutKey(orderId: string): string {
   return `addon-checkout:${orderId}`;
@@ -132,6 +185,9 @@ export function ResumeWorkspace() {
             <div id="workspace-reports" role="tabpanel" aria-labelledby="workspace-tab-reports" aria-live="polite">
               {reportResources.length ? reportResources.map((resource) => {
                 const reportStatus = verifiedReportStatus(resource);
+                const addon = resources
+                  .filter((candidate) => candidate.plan === 'report_to_resume_addon' && candidate.originalOrderId === resource.orderId && candidate.assessmentId === resource.assessmentId)
+                  .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
                 const deliveryHref = `/results/${encodeURIComponent(resource.assessmentId)}#full-report`;
                 const canRetry = reportStatus === 'Needs attention' && resource.status === 'fulfilled' && resource.entitlement === 'active';
                 const actionLabel = reportStatus === 'Ready' ? 'View report' : canRetry ? 'Retry report' : reportStatus === 'Needs attention' ? 'Contact support' : null;
@@ -149,6 +205,7 @@ export function ResumeWorkspace() {
                   <article className="workspace-tool-card" key={resource.orderId}>
                     <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p>
                       {addonEligibility[resource.orderId]?.eligible && <div className="workspace-addon-offer"><strong>Resume Direction Pack upgrade</strong><p>Pay $10 more within 30 days to add resume, cover letter, interview, negotiation, and ATS tools. Your total stays $19.99.</p>{upgradeError[resource.orderId] && <p className="error" role="alert">{upgradeError[resource.orderId]}</p>}</div>}
+                      <PurchaseDetails report={resource} addon={addon} />
                     </div>
                     <div className="workspace-report-actions">
                       {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}

@@ -40,4 +40,22 @@ describe('Career Journey server safety layer', () => {
       '2026-08-03T00:00:00.000Z', '2026-08-03T00:00:00.000Z', 'user-1',
     );
   });
+  it('keeps a consumed add-on active when its 90-day plan remains on the original report order', async () => {
+    let sql = '';
+    const statement = {
+      bind: vi.fn(),
+      first: vi.fn().mockResolvedValue({ direct: 1, plan_days: 90 }),
+      all: vi.fn(),
+      run: vi.fn(),
+    };
+    statement.bind.mockReturnValue(statement);
+    const db = { prepare: vi.fn((value: string) => { sql = value; return statement; }) };
+
+    await expect(getResumeDirectionPackAccess(db, 'user-1', '2026-08-03T00:00:00.000Z')).resolves.toEqual({
+      state: 'active', direct: true, planDays: 90,
+    });
+    expect(sql).toContain("gp.source_order_id=CASE WHEN o.plan='report_to_resume_addon' THEN o.original_order_id ELSE o.id END");
+    expect(sql).toContain('gp.source_assessment_id=o.assessment_id');
+    expect(sql).toContain('gap.source_assessment_id=o.assessment_id');
+  });
 });

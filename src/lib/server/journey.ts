@@ -73,7 +73,10 @@ export async function getResumeDirectionPackAccess(
     FROM orders o
     LEFT JOIN growth_entitlement_consumptions consumed ON consumed.user_id=o.user_id AND consumed.source_order_id=o.id
     LEFT JOIN growth_entitlement_activations gap ON gap.user_id=o.user_id AND gap.source_order_id=o.id
-    LEFT JOIN growth_action_plans gp ON gp.user_id=o.user_id AND gp.source_order_id=o.id
+      AND gap.source_assessment_id=o.assessment_id
+    LEFT JOIN growth_action_plans gp ON gp.user_id=o.user_id
+      AND gp.source_order_id=CASE WHEN o.plan='report_to_resume_addon' THEN o.original_order_id ELSE o.id END
+      AND gp.source_assessment_id=o.assessment_id
     WHERE o.user_id=? AND o.status='fulfilled' AND o.entitlement='active'
       AND o.plan IN ('resume','report_to_resume_addon')`).bind(at, at, at, at, userId).first<DirectPlanRow & { direct?: number }>();
   const direct = Number(row?.direct || 0) > 0;

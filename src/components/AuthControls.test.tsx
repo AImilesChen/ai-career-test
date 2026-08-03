@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { AuthControls } from './AuthControls';
+import { SessionProvider } from './SessionProvider';
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
@@ -28,7 +29,7 @@ describe('header authentication actions', () => {
       user: { id: 'user-1', email: 'minjian@example.com', name: 'MinJian' },
     });
 
-    render(<AuthControls />);
+    render(<SessionProvider><AuthControls /></SessionProvider>);
 
     const accountButton = await screen.findByRole('button', { name: /account menu for minjian/i });
     expect(screen.getByRole('link', { name: 'Workspace' })).toHaveAttribute('href', '/workspace');
@@ -52,7 +53,7 @@ describe('header authentication actions', () => {
   it('keeps the free-test conversion action for signed-out users', async () => {
     mockedApi.getSession.mockResolvedValue({ user: null });
 
-    render(<AuthControls />);
+    render(<SessionProvider><AuthControls /></SessionProvider>);
 
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start Free Test' })).toHaveAttribute('href', '/test');

@@ -1,7 +1,10 @@
 import type { Dimension, ScoringResult } from './questions';
 
 export type SessionUser = { id: string; email: string; name?: string; image?: string };
-export type Session = { user: SessionUser | null };
+export type Session = {
+  user: SessionUser | null;
+  access?: { resumeDirectionPack: 'required' | 'activation_required' | 'active' };
+};
 export type AssessmentResult = {
   id: string;
   totals: Record<Dimension, number>;

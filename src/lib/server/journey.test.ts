@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JourneyError } from '@/lib/journey-contract';
-import { JOURNEY_PRIVATE_TABLES, journeyResponse, mapJourneyError, privateRetentionStatements } from './journey';
+import { JOURNEY_PRIVATE_TABLES, getResumeDirectionPackAccess, journeyResponse, mapJourneyError, privateRetentionStatements } from './journey';
 
 describe('Career Journey server safety layer', () => {
   it('returns private no-store/noindex responses', () => {
@@ -25,5 +25,19 @@ describe('Career Journey server safety layer', () => {
     const sql = prepare.mock.calls.map(([value]) => value).join('\n');
     expect(sql).not.toMatch(/DELETE FROM growth_/);
     expect(sql).not.toMatch(/resume_scans|resume_usage_ledger/);
+  });
+  it.each([
+    [{ direct: 0, plan_days: 0 }, 'required', 0],
+    [{ direct: 1, plan_days: 0 }, 'activation_required', 0],
+    [{ direct: 1, plan_days: 90 }, 'active', 90],
+  ] as const)('maps the current order and activation state to honest public access copy', async (row, state, planDays) => {
+    const statement = { bind: vi.fn(), first: vi.fn().mockResolvedValue(row), all: vi.fn(), run: vi.fn() };
+    statement.bind.mockReturnValue(statement);
+    const db = { prepare: vi.fn(() => statement) };
+    await expect(getResumeDirectionPackAccess(db, 'user-1', '2026-08-03T00:00:00.000Z')).resolves.toMatchObject({ state, planDays });
+    expect(statement.bind).toHaveBeenCalledWith(
+      '2026-08-03T00:00:00.000Z', '2026-08-03T00:00:00.000Z',
+      '2026-08-03T00:00:00.000Z', '2026-08-03T00:00:00.000Z', 'user-1',
+    );
   });
 });

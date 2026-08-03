@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getSession, createAnonymousSession, signSession, createSessionCookieHeader, createClearSessionCookieHeader, revokeSession } from '@/lib/server/session';
 import { jsonResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { env } from '@/lib/server/env';
+import { getResumeDirectionPackAccess, type JourneyDb } from '@/lib/server/journey';
 
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -13,10 +14,19 @@ export async function GET(request: NextRequest): Promise<Response> {
     const signed = await signSession(session.id, env().SESSION_SECRET);
     cookie = createSessionCookieHeader(signed);
   }
+  let resumeDirectionPack: 'required' | 'activation_required' | 'active' = 'required';
+  if (session.userId) {
+    try {
+      resumeDirectionPack = (await getResumeDirectionPackAccess(env().DB as JourneyDb, session.userId)).state;
+    } catch {
+      // Keep authentication available and fail closed when entitlement lookup is unavailable.
+    }
+  }
   const body = {
     user: session.userId
       ? { id: session.userId, email: session.email, name: session.name, image: session.picture }
       : null,
+    access: { resumeDirectionPack },
   };
   return jsonResponse(body, { headers: corsHeaders(), cookies: cookie ? [cookie] : undefined });
 }

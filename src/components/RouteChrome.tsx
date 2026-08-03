@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Header } from './Header';
 import { Footer } from './Footer';
+import { SessionProvider } from './SessionProvider';
 
 type Mode = 'public' | 'assessment' | 'workspace';
 const growthNavigationEnabled = process.env.NEXT_PUBLIC_GROWTH_ENABLED === 'true';
@@ -64,11 +65,11 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
   const workspaceTab = useSearchParams().get('tab');
   const mode = routeMode(pathname);
   return (
-    <>
+    <SessionProvider>
       {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <WorkspaceBar pathname={pathname} workspaceTab={workspaceTab} />}
       <div id="route-content">{children}</div>
       {mode === 'public' && <div id="route-footer"><Footer /></div>}
       {mode === 'workspace' && <WorkspaceMobileNav pathname={pathname} workspaceTab={workspaceTab} />}
-    </>
+    </SessionProvider>
   );
 }

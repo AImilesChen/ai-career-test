@@ -9,9 +9,8 @@ describe('Resume Templates contextual conversion', () => {
 
     expect(html).toContain('Preview for free, then build privately');
     expect(html.match(/data-access-state="free"/g)).toHaveLength(1);
-    expect(html.match(/data-access-state="sign-in"/g)).toHaveLength(12);
-    expect(html.match(/data-access-state="plan-included"/g)).toHaveLength(12);
-    expect(html.match(/Included in Resume Direction Pack/g)).toHaveLength(12);
+    expect(html).not.toContain('Sign in required');
+    expect(html).not.toContain('Included in Resume Direction Pack');
     expect(html.match(/data-template-id=/g)).toHaveLength(12);
     expect(html.match(/<span>ATS-friendly<\/span>/g)).toHaveLength(12);
     expect(html.match(/Quick preview/g)).toHaveLength(12);

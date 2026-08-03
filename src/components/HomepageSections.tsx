@@ -54,6 +54,11 @@ const toolkitTasks = [
   },
 ] as const;
 
+function accessPlanForTask(task: (typeof toolkitTasks)[number]) {
+  const gated = task.links.find((item) => 'plan' in item);
+  return gated && 'plan' in gated ? gated.plan : undefined;
+}
+
 const plans = [
   {
     name: 'Free', price: '$0', note: 'No payment required',
@@ -79,17 +84,18 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
         <div className="shell">
           <div className="public-v5-section-heading">
             <div><p className="eyebrow">Choose the task you need now</p><h2 id="toolkit-title">Career Toolkit</h2></div>
-            <p>Start with free resources. Private tools show both the sign-in requirement and the plan that includes access before you open them.</p>
+            <p>Start with free resources. Private tools show the single access step that applies to your account before you open them.</p>
           </div>
           <div className="public-v5-task-grid">
             {toolkitTasks.map((task, index) => <article className="public-v5-task-card" key={task.title}>
               <span className="public-v5-task-number" aria-hidden="true">0{index + 1}</span>
               <h3>{task.title}</h3>
               <p>{task.description}</p>
+              <AccessBadges signIn plan={accessPlanForTask(task)} />
               <div className="public-v5-task-links">
                 {task.links.map((item) => <TrackedLink analyticsEvent={'free' in item && item.free ? 'free_resource_click' : 'navigation_click'} analyticsProperties={{ destination: item.href, placement: 'career_toolkit' }} href={item.href} key={item.href}>
                   <span><strong>{item.title}</strong><small>{item.detail}</small></span>
-                  <AccessBadges free={'free' in item && item.free} signIn={'signIn' in item && item.signIn} plan={'plan' in item ? item.plan : undefined} />
+                  <AccessBadges free={'free' in item && item.free} />
                 </TrackedLink>)}
               </div>
             </article>)}

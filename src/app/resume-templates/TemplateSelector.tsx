@@ -157,7 +157,6 @@ export function TemplateSelector() {
           <h2>{template.name}</h2>
           <p className="template-fit">{template.fit}</p>
           <div className="template-traits"><span>ATS-friendly</span><span>{template.style}</span></div>
-          <AccessBadges signIn plan="Resume Direction Pack" />
           <div className="template-card-actions">
             <button className="btn btn-secondary template-preview-trigger" onClick={() => setSelectedTemplate(template)} type="button"><span>Quick preview</span><span className="sr-only"> {template.name}</span></button>
             <TemplateCta template={template} placement="template_card" />

@@ -135,6 +135,7 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     {sections.map(([heading, values]) => <section key={String(heading)}><h2>{String(heading)}</h2>{(values as string[]).length ? <ul>{(values as string[]).map((value) => <li key={value}>{value}</li>)}</ul> : <p>Review the source notes below for current guidance.</p>}</section>)}
     <section className="journey-context-cta" aria-labelledby="guide-next-step"><h2 id="guide-next-step">{career ? 'Use your result for this career path' : 'Turn this guide into interview practice'}</h2>
       <p>{career ? 'Move from general role research to a decision and application task that uses your own evidence.' : 'Keep reading free, or move this reviewed prompt into a private practice workflow when your access is ready.'}</p>
+      {!career && <AccessBadges signIn plan="Resume Direction Pack" className="journey-context-access" />}
       <div className="action-grid">
         {career ? <>
           <article className="contextual-action">
@@ -151,13 +152,11 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
           </article>
         </> : <>
           <article className="contextual-action">
-            <AccessBadges signIn plan="Resume Direction Pack" />
             <h3>Practice this question privately</h3>
             <p>Write an answer from evidence you can personally confirm, then keep your notes private.</p>
             <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/interview-practice/new', placement: 'content_detail' }} className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</TrackedLink>
           </article>
           <article className="contextual-action">
-            <AccessBadges signIn plan="Resume Direction Pack" />
             <h3>Rehearse a complete interview</h3>
             <p>Move from one reviewed prompt to a private text-based interview flow.</p>
             <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/mock-interviews/new', placement: 'content_detail' }} className="btn btn-secondary" href="/workspace/mock-interviews/new">Start a text mock interview</TrackedLink>

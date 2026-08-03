@@ -2,6 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { ResultView } from './ResultView';
+import { SessionProvider } from './SessionProvider';
+
+const anonymous = { user: null, access: { resumeDirectionPack: 'required' as const } };
+const renderAnonymous = (view: React.ReactNode) => render(<SessionProvider initialSession={anonymous}>{view}</SessionProvider>);
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
@@ -25,7 +29,7 @@ describe('ResultView Career Growth discovery', () => {
       scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
       algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
     } as never);
-    render(<ResultView id="assessment-1" />);
+    renderAnonymous(<ResultView id="assessment-1" />);
     expect(await screen.findByRole('heading', { name: 'Turn this direction into a practical plan' })).toBeInTheDocument();
     expect(screen.getByText(/30-day or 90-day action plan/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
@@ -41,15 +45,15 @@ describe('ResultView Career Growth discovery', () => {
       scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
       algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
     } as never);
-    render(<ResultView id="assessment-2" />);
+    renderAnonymous(<ResultView id="assessment-2" />);
 
     const path = await screen.findByTestId('career-path');
     for (const step of ['Report', 'Plan', 'Resume', 'Interview']) {
       expect(within(path).getByRole('heading', { name: step })).toBeInTheDocument();
     }
     expect(within(path).getAllByText('Free').length).toBeGreaterThanOrEqual(2);
-    expect(within(path).getAllByText('Sign in required').length).toBeGreaterThanOrEqual(3);
-    expect(within(path).getAllByText('Included in Resume Direction Pack').length).toBeGreaterThanOrEqual(2);
+    expect(within(path).getAllByText('Sign in · Resume Direction Pack').length).toBeGreaterThanOrEqual(2);
+    expect(within(path).queryByText('Sign in required')).not.toBeInTheDocument();
     expect(within(path).getByRole('link', { name: 'View report options' })).toHaveAttribute('href', '/pricing?assessment_id=assessment-2');
     expect(within(path).getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
     expect(within(path).getByRole('link', { name: 'Build my resume' })).toHaveAttribute('href', '/workspace/resumes/new');
@@ -65,7 +69,7 @@ describe('ResultView Career Growth discovery', () => {
       scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
       algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
     } as never);
-    render(<ResultView id="assessment-3" />);
+    renderAnonymous(<ResultView id="assessment-3" />);
 
     const delivery = await screen.findByTestId('full-report');
     expect(delivery).toHaveTextContent('Paid report options');

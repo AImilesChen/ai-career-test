@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PublicCatalogDetail, PublicCatalogLoading, PublicCatalogPage } from './PublicCatalog';
+import { SessionProvider } from '@/components/SessionProvider';
+
+const anonymous = { user: null, access: { resumeDirectionPack: 'required' as const } };
+const withAnonymousAccess = (children: React.ReactNode) => <SessionProvider initialSession={anonymous}>{children}</SessionProvider>;
 
 const entry = {
   practice_item_id: 'interview_1',
@@ -50,11 +54,11 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
   });
 
   it('connects free guides to contextual next tasks and labels access before users click', () => {
-    const careerHtml = renderToStaticMarkup(<PublicCatalogDetail kind="career" entry={{
+    const careerHtml = renderToStaticMarkup(withAnonymousAccess(<PublicCatalogDetail kind="career" entry={{
       slug: 'data-analyst', title: 'Data Analyst', summary: 'Use evidence to explain patterns.',
       content_json: JSON.stringify({ common_tasks: ['Review data quality.'] }), version: 1,
-    }} sources={sources} />);
-    const interviewHtml = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={entry} sources={sources} />);
+    }} sources={sources} />));
+    const interviewHtml = renderToStaticMarkup(withAnonymousAccess(<PublicCatalogDetail kind="interview" entry={entry} sources={sources} />));
 
     expect(careerHtml).toContain('Use your result for this career path');
     expect(careerHtml).toContain('href="/test"');
@@ -62,16 +66,16 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(careerHtml).toContain('href="/workspace/resumes/new"');
     expect(careerHtml).toContain('Build a resume for this direction');
     expect(careerHtml).toContain('Free');
-    expect(careerHtml).toContain('Sign in required');
-    expect(careerHtml).toContain('Included in Resume Direction Pack');
+    expect(careerHtml).toContain('Sign in · Resume Direction Pack');
+    expect(careerHtml).not.toContain('Sign in required');
 
     expect(interviewHtml).toContain('Turn this guide into interview practice');
     expect(interviewHtml).toContain('/workspace/interview-practice/new?item=interview_1&amp;version=2');
     expect(interviewHtml).toContain('Practice this question privately');
     expect(interviewHtml).toContain('href="/workspace/mock-interviews/new"');
     expect(interviewHtml).toContain('Start a text mock interview');
-    expect(interviewHtml).toContain('Sign in required');
-    expect(interviewHtml).toContain('Included in Resume Direction Pack');
+    expect(interviewHtml).toContain('Sign in · Resume Direction Pack');
+    expect(interviewHtml).not.toContain('Sign in required');
   });
 
   it('renders an accessible loading state for public catalog navigation', () => {

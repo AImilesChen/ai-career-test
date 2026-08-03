@@ -2,44 +2,31 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError, type SessionUser } from '@/lib/api';
+import { api } from '@/lib/api';
 import { trackCareerEvent } from '@/lib/analytics';
+import { useSessionState } from './SessionProvider';
 
 const AUTH_FLOW_KEY = 'ai-career-test-auth-flow';
 
 export function AuthControls() {
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const { session, status: state, setSession } = useSessionState();
+  const user = session?.user ?? null;
   const [message, setMessage] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountMenu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let active = true;
     const callbackError = new URLSearchParams(window.location.search).get('auth_error');
     if (callbackError) setMessage('Google sign-in could not be completed. Please try again.');
-    api
-      .getSession()
-      .then((session) => {
-        if (active) {
-          setUser(session.user);
-          setState('ready');
-          if (session.user && sessionStorage.getItem(AUTH_FLOW_KEY) === 'started') {
-            sessionStorage.removeItem(AUTH_FLOW_KEY);
-            trackCareerEvent('auth_complete', { source: 'google' });
-          }
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setState('failed');
-        if (error instanceof ApiError && error.status === 401) setMessage('Your session expired. Continue with Google to sign in again.');
-        else if (error instanceof ApiError && error.status === 403) setMessage('This session is not authorized for the requested account.');
-      });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    if (state === 'ready' && user && sessionStorage.getItem(AUTH_FLOW_KEY) === 'started') {
+      sessionStorage.removeItem(AUTH_FLOW_KEY);
+      trackCareerEvent('auth_complete', { source: 'google' });
+    }
+  }, [state, user]);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -64,26 +51,25 @@ export function AuthControls() {
       trackCareerEvent('auth_start', { source: 'google' });
       window.location.assign(api.googleAuthUrl(window.location.href));
     } catch (error) {
-      setState('failed');
       setMessage(error instanceof Error ? error.message : 'Sign-in is unavailable.');
     }
   }
 
   async function signOut() {
-    setState('loading');
+    setSigningOut(true);
     setMessage('');
     try {
       await api.logout();
       setAccountOpen(false);
-      setUser(null);
-      setState('ready');
+      setSession({ user: null, access: { resumeDirectionPack: 'required' } });
     } catch (error) {
-      setState('ready');
       setMessage(error instanceof Error ? error.message : 'Sign-out failed. Please try again.');
+    } finally {
+      setSigningOut(false);
     }
   }
 
-  if (state === 'loading') return <span className="auth-status">Checking account…</span>;
+  if (state === 'loading' || signingOut) return <span className="auth-status">Checking account…</span>;
   if (user) {
     const displayName = user.name || user.email;
     return (

@@ -36,8 +36,55 @@ describe('resume workspace access states', () => {
     mockedApi.getSession.mockResolvedValue({ user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' } });
     render(<ResumeWorkspace />);
     expect(await screen.findByRole('heading', { name: 'Welcome back, Owner' })).toBeInTheDocument();
-    expect(screen.getAllByText(/verified entitlement/i)).toHaveLength(2);
+    expect(screen.getAllByText('Requires active report')).toHaveLength(2);
     expect(screen.queryByText(/unlimited/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the active Resume Direction Pack state instead of a generic empty tools page', async () => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
+      access: { resumeDirectionPack: 'active' },
+    });
+    render(<ResumeWorkspace />);
+
+    await screen.findByRole('heading', { name: 'Welcome back, Owner' });
+    expect(screen.getByRole('heading', { name: 'Your Resume Direction Pack is active' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Resume Direction' }));
+    expect(screen.getByText('Resume Direction Pack active')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your private resume tools are ready' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open resume tools' })).toHaveAttribute('href', '/ats-resume-checker');
+  });
+
+  it('shows a clear activation state and route when paid access still needs activation', async () => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
+      access: { resumeDirectionPack: 'activation_required' },
+    });
+    render(<ResumeWorkspace />);
+
+    await screen.findByRole('heading', { name: 'Welcome back, Owner' });
+    expect(screen.getByRole('heading', { name: 'Finish activating your included access' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Continue activation' })).toHaveAttribute('href', '/growth');
+    fireEvent.click(screen.getByRole('tab', { name: 'Resume Direction' }));
+    expect(screen.getByText('Activation required')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Activate your included Career Growth plan' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Activate included access' })).toHaveAttribute('href', '/growth');
+    expect(screen.queryByRole('link', { name: 'Open resume tools' })).not.toBeInTheDocument();
+  });
+
+  it('shows a useful locked state instead of opening an unavailable Resume Direction page', async () => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
+      access: { resumeDirectionPack: 'required' },
+    });
+    render(<ResumeWorkspace />);
+
+    await screen.findByRole('heading', { name: 'Welcome back, Owner' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Resume Direction' }));
+    expect(screen.getByText('Resume Direction Pack required')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unlock private resume tools' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review one-time access' })).toHaveAttribute('href', '/pricing');
+    expect(screen.queryByRole('link', { name: 'Open resume tools' })).not.toBeInTheDocument();
   });
 
   it('keeps Career Growth discoverable without an active paid entitlement', async () => {
@@ -60,6 +107,7 @@ describe('resume workspace access states', () => {
     render(<ResumeWorkspace />);
 
     expect(await screen.findByText('Ready')).toBeInTheDocument();
+    expect(screen.getAllByText('Available')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/results/assessment-1#full-report');
     await waitFor(() => expect(mockedApi.getAddonEligibility).toHaveBeenCalledWith('assessment-1', 'order-1'));
     expect(screen.queryByRole('button', { name: 'Upgrade for $10' })).not.toBeInTheDocument();

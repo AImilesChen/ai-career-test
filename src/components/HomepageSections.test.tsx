@@ -34,6 +34,24 @@ describe('HomepageSections', () => {
     expect(within(toolkit).getByText('Sign in · Eligible plan')).toBeInTheDocument();
     expect(within(toolkit).queryByText('Sign in required')).not.toBeInTheDocument();
     expect(container.querySelectorAll('[data-access-state]').length).toBeGreaterThanOrEqual(6);
+    for (const card of container.querySelectorAll('.public-v5-task-card')) {
+      const linkGroup = card.querySelector('.public-v5-task-links');
+      const accessGroup = card.querySelector('.public-v5-group-access');
+      expect(accessGroup?.textContent).toContain('Private tools');
+      expect(linkGroup).not.toBeNull();
+      if (!linkGroup || !accessGroup) continue;
+      const children = Array.from(linkGroup.children);
+      const accessGroupIndex = children.indexOf(accessGroup);
+      expect(accessGroupIndex).toBeGreaterThan(0);
+      for (const child of children.slice(0, accessGroupIndex)) {
+        expect(child.tagName).toBe('A');
+        expect(child.querySelector('[data-access-state="free"]')).not.toBeNull();
+      }
+      for (const child of children.slice(accessGroupIndex + 1)) {
+        expect(child.tagName).toBe('A');
+        expect(child.querySelector('[data-access-state="free"]')).toBeNull();
+      }
+    }
   });
 
   it('previews both the assessment experience and the report value', () => {

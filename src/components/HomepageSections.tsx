@@ -91,11 +91,14 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
               <span className="public-v5-task-number" aria-hidden="true">0{index + 1}</span>
               <h3>{task.title}</h3>
               <p>{task.description}</p>
-              <AccessBadges signIn plan={accessPlanForTask(task)} />
               <div className="public-v5-task-links">
-                {task.links.map((item) => <TrackedLink analyticsEvent={'free' in item && item.free ? 'free_resource_click' : 'navigation_click'} analyticsProperties={{ destination: item.href, placement: 'career_toolkit' }} href={item.href} key={item.href}>
+                {task.links.filter((item) => 'free' in item && item.free).map((item) => <TrackedLink analyticsEvent="free_resource_click" analyticsProperties={{ destination: item.href, placement: 'career_toolkit' }} href={item.href} key={item.href}>
                   <span><strong>{item.title}</strong><small>{item.detail}</small></span>
-                  <AccessBadges free={'free' in item && item.free} />
+                  <AccessBadges free />
+                </TrackedLink>)}
+                <div className="public-v5-group-access"><small>Private tools</small><AccessBadges signIn plan={accessPlanForTask(task)} /></div>
+                {task.links.filter((item) => !('free' in item && item.free)).map((item) => <TrackedLink analyticsEvent="navigation_click" analyticsProperties={{ destination: item.href, placement: 'career_toolkit' }} href={item.href} key={item.href}>
+                  <span><strong>{item.title}</strong><small>{item.detail}</small></span>
                 </TrackedLink>)}
               </div>
             </article>)}

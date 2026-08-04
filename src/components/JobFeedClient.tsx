@@ -15,11 +15,18 @@ type UnavailableReason =
 
 type Job = { id: string; title: string; company: string; location: string; description: string; url: string | null; createdAt: string | null };
 
+type Recommendation = {
+  careerTitle: string | null;
+  matchScore: number | null;
+  signals: Array<{ key: string; label: string; score: number }>;
+};
+
 type Feed = {
   status: 'available' | 'empty' | 'unavailable';
   reason?: UnavailableReason;
   stale?: boolean;
   jobs: Job[];
+  recommendation?: Recommendation;
   attribution: { label: string; url: string };
 };
 
@@ -196,6 +203,30 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
                 <h3>Role summary</h3>
                 <p>{formatProviderSummary(selectedJob.description)}</p>
               </div>
+              {available.recommendation?.careerTitle && <section className="job-feed-recommendation" role="group" aria-labelledby="job-feed-recommendation-title">
+                <div className="job-feed-recommendation-heading">
+                  <div>
+                    <p className="job-feed-section-kicker">Assessment evidence</p>
+                    <h3 id="job-feed-recommendation-title">Why this job was recommended</h3>
+                  </div>
+                  {available.recommendation.matchScore !== null && <strong className="job-feed-match-score" aria-label={`${available.recommendation.matchScore}% career direction match`}>
+                    <span>{available.recommendation.matchScore}%</span>
+                    <small>career direction</small>
+                  </strong>}
+                </div>
+                <p>This verified listing was returned for your primary career direction, <strong>{available.recommendation.careerTitle}</strong>.</p>
+                {available.recommendation.signals.length > 0 && <div className="job-feed-fit-signals" aria-label="Strongest assessment fit signals">
+                  {available.recommendation.signals.map((signal) => <div key={signal.key}>
+                    <span>{signal.label}</span>
+                    <strong>{signal.score}</strong>
+                  </div>)}
+                </div>}
+                <p className="job-feed-recommendation-limit">These are assessment signals for the broader career direction—not an employer screening score or hiring prediction.</p>
+              </section>}
+              <section className="job-feed-verify">
+                <h3>Before you apply</h3>
+                <p>Confirm the full responsibilities, requirements, location, and compensation on the original listing. Use the summary here to decide whether the role deserves a closer look.</p>
+              </section>
               <p className="job-feed-provider-note">Job data provided by Adzuna. Review the latest original listing before applying.</p>
               {selectedJob.url && <a className="btn btn-primary job-feed-apply" href={selectedJob.url} target="_blank" rel="noopener noreferrer">Apply on Adzuna <span aria-hidden="true">↗</span></a>}
             </aside> : <aside className="job-feed-detail job-feed-detail-empty" aria-hidden="true">

@@ -7,7 +7,7 @@ import {
   reportFailureTransition,
 } from './commerce-remediation';
 import { classifyCoachIntent, generateCoachProviderAnswer, localCoachAnswer, providerSafeCoachPayload } from './coach';
-import { buildJobFeedCacheKey, fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob, normalizeJobFeedPage, parseStaleJobCache } from './job-feed';
+import { buildJobFeedCacheKey, buildJobFeedRecommendation, fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob, normalizeJobFeedPage, parseStaleJobCache } from './job-feed';
 
 describe('hidden report-to-resume add-on', () => {
   const fulfilled = Date.UTC(2026, 0, 1);
@@ -117,6 +117,30 @@ describe('local Career Coach', () => {
 });
 
 describe('Adzuna adapter', () => {
+  it('returns only bounded assessment evidence for explaining the primary career recommendation', () => {
+    expect(buildJobFeedRecommendation(JSON.stringify({
+      careerMatches: [{
+        title: 'Product Manager', matchScore: 88, interestFit: 91, personalityFit: 74,
+        valuesFit: 86, skillsFit: 82, aiLeverageScore: 79, skillGaps: ['Private gap'],
+      }],
+      answers: { private: 'must not leave the server' },
+    }), JSON.stringify(['Product Manager']))).toEqual({
+      careerTitle: 'Product Manager',
+      matchScore: 88,
+      signals: [
+        { key: 'interests', label: 'Interests', score: 91 },
+        { key: 'values', label: 'Work values', score: 86 },
+        { key: 'skills', label: 'Skills', score: 82 },
+      ],
+    });
+    expect(buildJobFeedRecommendation('{bad-json', JSON.stringify(['Data Analyst']))).toEqual({
+      careerTitle: 'Data Analyst', matchScore: null, signals: [],
+    });
+    expect(buildJobFeedRecommendation(JSON.stringify({ careerMatches: [{ title: '<b>Unsafe</b>', matchScore: 999, interestFit: -1 }] }), '[]')).toEqual({
+      careerTitle: 'Unsafe', matchScore: null, signals: [],
+    });
+  });
+
   it('strips HTML, rejects unsafe links, and validates normalized fields', () => {
     expect(normalizeAdzunaJob({ id: '1', title: '<b>Engineer</b>', description: '<p>Build &amp; test</p>', redirect_url: 'javascript:alert(1)', company: { display_name: '<i>Acme</i>' }, location: { display_name: 'Remote' }, created: '2026-01-01' })).toMatchObject({ title: 'Engineer', description: 'Build & test', url: null, company: 'Acme' });
   });

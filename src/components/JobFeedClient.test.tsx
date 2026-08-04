@@ -3,6 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JobFeedClient } from './JobFeedClient';
 
 const attribution = { label: 'Powered by Adzuna', url: 'https://www.adzuna.com/' };
+const recommendation = {
+  careerTitle: 'Product Manager',
+  matchScore: 88,
+  signals: [
+    { key: 'interests', label: 'Interests', score: 91 },
+    { key: 'values', label: 'Work values', score: 86 },
+    { key: 'skills', label: 'Skills', score: 82 },
+  ],
+};
 
 describe('JobFeedClient provider states', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -82,7 +91,7 @@ describe('JobFeedClient provider states', () => {
       createdAt: '2026-08-02T12:00:00Z',
     }));
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'available', jobs: pageOneJobs, attribution }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'available', jobs: pageOneJobs, attribution, recommendation }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         status: 'available',
         jobs: [{ ...pageOneJobs[0], id: 'job-11', title: 'Senior Product Designer' }],
@@ -109,6 +118,16 @@ describe('JobFeedClient provider states', () => {
     expect(details).toHaveFocus();
     expect(within(details).getByRole('heading', { name: 'Product Designer' })).toBeInTheDocument();
     expect(within(details).getByText('Build useful products with a cross-functional team.')).toBeInTheDocument();
+    const recommendationPanel = within(details).getByRole('group', { name: 'Why this job was recommended' });
+    expect(within(recommendationPanel).getByRole('heading', { name: 'Why this job was recommended' })).toBeInTheDocument();
+    expect(recommendationPanel).toHaveTextContent(/returned for your primary career direction, product manager/i);
+    expect(within(recommendationPanel).getByText('88%')).toBeInTheDocument();
+    expect(within(recommendationPanel).getByText('Interests')).toBeInTheDocument();
+    expect(within(recommendationPanel).getByText('91')).toBeInTheDocument();
+    expect(within(recommendationPanel).getByText('Work values')).toBeInTheDocument();
+    expect(within(recommendationPanel).getByText(/not an employer screening score or hiring prediction/i)).toBeInTheDocument();
+    expect(within(details).getByRole('heading', { name: 'Before you apply' })).toBeInTheDocument();
+    expect(within(details).getByText(/confirm the full responsibilities, requirements, location, and compensation/i)).toBeInTheDocument();
     expect(within(details).getByText(/job data provided by adzuna/i)).toBeInTheDocument();
     expect(within(details).getByRole('link', { name: 'Apply on Adzuna' })).toMatchObject({
       target: '_blank',

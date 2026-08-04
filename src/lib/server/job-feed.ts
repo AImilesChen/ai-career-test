@@ -24,6 +24,16 @@ type Job = {
   createdAt: string | null;
 };
 
+export type JobFeedRecommendation = {
+  careerTitle: string | null;
+  matchScore: number | null;
+  signals: Array<{
+    key: 'interests' | 'personality' | 'values' | 'skills' | 'aiLeverage';
+    label: string;
+    score: number;
+  }>;
+};
+
 type AvailableResult = { status: 'available'; jobs: Job[]; attribution: typeof attribution; stale?: boolean };
 type EmptyResult = { status: 'empty'; jobs: []; attribution: typeof attribution };
 type UnavailableResult = { status: 'unavailable'; reason: JobFeedUnavailableReason; jobs: []; attribution: typeof attribution };
@@ -217,25 +227,67 @@ function parseCareers(matches: unknown) {
   }
 }
 
+function boundedScore(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+    ? Math.round(value)
+    : null;
+}
+
+export function buildJobFeedRecommendation(resultJson: unknown, legacyMatches: unknown): JobFeedRecommendation {
+  const legacyCareer = parseCareers(legacyMatches)[0] ?? null;
+  let careerMatches: Record<string, unknown>[] = [];
+  try {
+    const parsed = typeof resultJson === 'string' ? JSON.parse(resultJson) : resultJson;
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).careerMatches)) {
+      careerMatches = ((parsed as Record<string, unknown>).careerMatches as unknown[])
+        .filter((candidate): candidate is Record<string, unknown> => Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate))
+        .slice(0, 5);
+    }
+  } catch {
+    careerMatches = [];
+  }
+  const firstScoredTitle = text(careerMatches[0]?.title).slice(0, 180) || null;
+  const careerTitle = legacyCareer ? text(legacyCareer).slice(0, 180) : firstScoredTitle;
+  const scoredCareer = careerTitle
+    ? careerMatches.find((candidate) => text(candidate.title).toLowerCase() === careerTitle.toLowerCase()) ?? null
+    : null;
+  if (!careerTitle || !scoredCareer) return { careerTitle, matchScore: null, signals: [] };
+
+  const candidates = [
+    { key: 'interests' as const, label: 'Interests', score: boundedScore(scoredCareer.interestFit), order: 0 },
+    { key: 'personality' as const, label: 'Work style', score: boundedScore(scoredCareer.personalityFit), order: 1 },
+    { key: 'values' as const, label: 'Work values', score: boundedScore(scoredCareer.valuesFit), order: 2 },
+    { key: 'skills' as const, label: 'Skills', score: boundedScore(scoredCareer.skillsFit), order: 3 },
+    { key: 'aiLeverage' as const, label: 'AI leverage', score: boundedScore(scoredCareer.aiLeverageScore), order: 4 },
+  ];
+  const signals = candidates
+    .filter((candidate): candidate is typeof candidate & { score: number } => candidate.score !== null)
+    .sort((left, right) => right.score - left.score || left.order - right.order)
+    .slice(0, 3)
+    .map(({ key, label, score }) => ({ key, label, score }));
+  return { careerTitle, matchScore: boundedScore(scoredCareer.matchScore), signals };
+}
+
 export async function loadJobFeed(userId: string, assessmentId: string, page = 1, db: Db = env().DB) {
   const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND status = 'fulfilled' AND entitlement = 'active' AND plan IN ('report','resume','report_to_resume_addon') LIMIT 1`).bind(userId, assessmentId).first();
   if (!access) return { access: 'locked' as const, status: 'unavailable' as const, reason: 'configuration_missing' as const, jobs: [], attribution };
-  const assessment = await db.prepare('SELECT matches FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
+  const assessment = await db.prepare('SELECT matches, result_json FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
   const careers = parseCareers(assessment?.matches);
+  const recommendation = buildJobFeedRecommendation(assessment?.result_json, assessment?.matches);
   const normalizedPage = normalizeJobFeedPage(page);
   const cacheKey = await buildJobFeedCacheKey(careers, normalizedPage);
   const cached = await db.prepare('SELECT payload, fetched_at, expires_at FROM job_feed_cache WHERE cache_key = ?').bind(cacheKey).first();
   if (cached && isFreshJobCache(String(cached.expires_at))) {
     const value = parseJobCachePayload(cached.payload);
-    if (value) return { access: 'active' as const, ...value, cached: true, stale: false };
+    if (value) return { access: 'active' as const, ...value, recommendation, cached: true, stale: false };
   }
   const result = await fetchAdzunaJobs({ appId: env().ADZUNA_APP_ID, appKey: env().ADZUNA_APP_KEY, careers, page: normalizedPage });
   if (result.status === 'unavailable') {
     const fallback = parseStaleJobCache(cached as { payload?: unknown; fetched_at?: unknown });
-    if (fallback) return { access: 'active' as const, ...fallback, cached: true };
+    if (fallback) return { access: 'active' as const, ...fallback, recommendation, cached: true };
   } else {
     const now = new Date();
     await db.prepare(`INSERT INTO job_feed_cache (cache_key,provider,payload,fetched_at,expires_at) VALUES (?,'adzuna',?,?,?) ON CONFLICT(cache_key) DO UPDATE SET payload=excluded.payload,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at`).bind(cacheKey, JSON.stringify(result), now.toISOString(), new Date(now.getTime() + 86_400_000).toISOString()).run();
   }
-  return { access: 'active' as const, ...result, cached: false, stale: false };
+  return { access: 'active' as const, ...result, recommendation, cached: false, stale: false };
 }

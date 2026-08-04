@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { JobFeedClient } from './JobFeedClient';
 
@@ -24,5 +24,24 @@ describe('JobFeedClient provider states', () => {
     render(<JobFeedClient assessmentId="assessment-1" />);
     expect(await screen.findByRole('heading', { name: 'Product Designer' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/recent verified listings/i);
+  });
+
+  it('turns an empty feed into useful next actions without inventing listings', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      status: 'empty', jobs: [], attribution,
+    }), { status: 200 }));
+
+    render(<JobFeedClient assessmentId="assessment-1" />);
+
+    const emptyState = await screen.findByRole('status', { name: 'No matching listings today' });
+    expect(within(emptyState).getByText(/you can still move forward/i)).toBeInTheDocument();
+    const nextSteps = within(emptyState).getByRole('group', { name: 'Job search next steps' });
+    expect(within(nextSteps).getByRole('link', { name: 'Review career matches' })).toHaveAttribute('href', '/results/assessment-1');
+    expect(within(nextSteps).getByRole('link', { name: 'Check your resume' })).toHaveAttribute('href', '/ats-resume-checker');
+
+    within(nextSteps).getByRole('button', { name: 'Check again' }).click();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('status', { name: 'No matching listings today' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
   });
 });

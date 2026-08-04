@@ -71,7 +71,16 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
         <button className="btn btn-primary" onClick={() => void load()}>Try again</button>
         {(state?.reason === 'configuration_missing' || state?.reason === 'provider_auth_failed') && <p><Link href="/support">Contact support</Link></p>}
       </div>}
-      {state?.status === 'empty' && <div className="workspace-status-card"><h2>No matching listings today</h2><p>Try again after the daily provider refresh.</p></div>}
+      {state?.status === 'empty' && <section className="workspace-status-card job-feed-empty-state" role="status" aria-live="polite" aria-labelledby="job-feed-empty-title">
+        <span className="status-chip">No live match right now</span>
+        <h2 id="job-feed-empty-title">No matching listings today</h2>
+        <p>New listings can change after the provider refresh. You can still move forward by reviewing your career matches or strengthening your resume before applying.</p>
+        <div className="job-feed-empty-actions" role="group" aria-label="Job search next steps">
+          <Link className="btn btn-primary" href={`/results/${assessmentId}`}>Review career matches</Link>
+          <Link className="btn btn-secondary" href="/ats-resume-checker">Check your resume</Link>
+          <button className="btn btn-secondary" onClick={() => void load()}>Check again</button>
+        </div>
+      </section>}
       {state?.stale && <p role="status" className="status-chip">Showing recent verified listings while the live provider reconnects.</p>}
       {state?.jobs.map((job) => <article className="workspace-tool-card" key={job.id}>
         <div><h2>{job.title}</h2><p><strong>{job.company}</strong> · {job.location}</p><p>{job.description}</p></div>

@@ -7,7 +7,7 @@ import {
   reportFailureTransition,
 } from './commerce-remediation';
 import { classifyCoachIntent, generateCoachProviderAnswer, localCoachAnswer, providerSafeCoachPayload } from './coach';
-import { fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob } from './job-feed';
+import { fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob, normalizeJobFeedPage, parseStaleJobCache } from './job-feed';
 
 describe('hidden report-to-resume add-on', () => {
   const fulfilled = Date.UTC(2026, 0, 1);
@@ -125,9 +125,44 @@ describe('Adzuna adapter', () => {
     expect(isFreshJobCache(new Date(now + 864e5).toISOString(), now)).toBe(true);
     expect(isFreshJobCache(new Date(now - 1).toISOString(), now)).toBe(false);
   });
-  it('returns truthful unavailable state without keys and on provider failure', async () => {
-    expect(await fetchAdzunaJobs({ appId: '', appKey: '', careers: ['Engineer'] })).toEqual(expect.objectContaining({ status: 'unavailable', jobs: [] }));
-    const fetcher = vi.fn().mockRejectedValue(new Error('provider diagnostics'));
-    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: ['Engineer'], fetcher })).toEqual(expect.objectContaining({ status: 'unavailable', jobs: [] }));
+  it('returns classified unavailable states without exposing credentials or keywords', async () => {
+    const logger = vi.fn();
+    expect(await fetchAdzunaJobs({ appId: '', appKey: '', careers: ['Engineer'], logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'configuration_missing', jobs: [] }));
+    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: [], logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'no_career_matches', jobs: [] }));
+    const authFetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }));
+    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: ['Engineer'], fetcher: authFetcher, logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'provider_auth_failed', jobs: [] }));
+    const rateFetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 429 }));
+    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: ['Engineer'], fetcher: rateFetcher, logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'provider_rate_limited', jobs: [] }));
+    const failedFetcher = vi.fn().mockRejectedValue(new Error('provider diagnostics with secret key'));
+    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: ['Engineer'], fetcher: failedFetcher, logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'provider_network_error', jobs: [] }));
+    const timeoutFetcher = vi.fn().mockRejectedValue(new DOMException('timed out', 'AbortError'));
+    expect(await fetchAdzunaJobs({ appId: 'id', appKey: 'key', careers: ['Engineer'], fetcher: timeoutFetcher, logger })).toEqual(expect.objectContaining({ status: 'unavailable', reason: 'provider_timeout', jobs: [] }));
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('Engineer');
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('secret key');
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('appKey');
+  });
+  it('trims provider credentials before building the request URL', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    await fetchAdzunaJobs({ appId: '  id\n', appKey: '\tkey  ', careers: ['Product Designer'], fetcher, logger: vi.fn() });
+    const url = new URL(String(fetcher.mock.calls[0][0]));
+    expect(url.searchParams.get('app_id')).toBe('id');
+    expect(url.searchParams.get('app_key')).toBe('key');
+  });
+  it('normalizes external page values before URL and cache-key use', () => {
+    expect(normalizeJobFeedPage(Number.NaN)).toBe(1);
+    expect(normalizeJobFeedPage(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(normalizeJobFeedPage(1.9)).toBe(1);
+    expect(normalizeJobFeedPage(-4)).toBe(1);
+    expect(normalizeJobFeedPage(999)).toBe(3);
+  });
+  it('uses a bounded stale cache only when it contains usable jobs', () => {
+    const now = Date.UTC(2026, 7, 4);
+    const job = { id: '1', title: 'Product Designer', company: 'Acme', location: 'Remote', description: 'Build products.', url: 'https://example.com/job', createdAt: null };
+    const payload = JSON.stringify({ status: 'available', jobs: [job] });
+    expect(parseStaleJobCache({ payload, fetched_at: new Date(now - 6 * 864e5).toISOString() }, now)).toEqual(expect.objectContaining({ status: 'available', jobs: [job], stale: true }));
+    expect(parseStaleJobCache({ payload, fetched_at: new Date(now - 8 * 864e5).toISOString() }, now)).toBeNull();
+    expect(parseStaleJobCache({ payload: JSON.stringify({ status: 'empty', jobs: [] }), fetched_at: new Date(now - 864e5).toISOString() }, now)).toBeNull();
+    expect(parseStaleJobCache({ payload: JSON.stringify({ status: 'available', jobs: [null] }), fetched_at: new Date(now - 864e5).toISOString() }, now)).toBeNull();
+    expect(parseStaleJobCache({ payload: JSON.stringify({ status: 'available', jobs: [{ ...job, url: 'javascript:alert(1)' }] }), fetched_at: new Date(now - 864e5).toISOString() }, now)?.jobs[0].url).toBeNull();
   });
 });

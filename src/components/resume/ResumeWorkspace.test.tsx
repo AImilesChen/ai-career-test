@@ -41,7 +41,7 @@ describe('resume workspace access states', () => {
     expect(within(toolkit).queryAllByText('Available')).toHaveLength(0);
     expect(within(toolkit).queryAllByText('Ready — no saved items yet')).toHaveLength(0);
     const coverCard = screen.getByRole('heading', { name: 'Cover Letter Builder' }).closest('article');
-    expect(coverCard).toHaveTextContent('Resume required');
+    expect(coverCard).not.toHaveTextContent('Resume required');
     expect(coverCard).toHaveTextContent('Create and save a resume version first');
     expect(within(coverCard as HTMLElement).getByRole('link', { name: 'Create resume first' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
     expect(screen.getByText('5/5 sessions used')).toBeInTheDocument();

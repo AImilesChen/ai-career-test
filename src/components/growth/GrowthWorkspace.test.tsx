@@ -81,7 +81,7 @@ describe('Career Growth real API interactions', () => {
       .mockImplementationOnce(() => response({ checkin: { status: 'in_progress' } }))
       .mockImplementationOnce(() => response({ ...planPayload, items: [{ ...planPayload.items[0], status: 'in_progress' }] }));
     render(<GrowthPlan planId="growth_plan_1" />);
-    const trigger = await screen.findByRole('button', { name: 'Record today’s check-in' });
+    const trigger = await screen.findByRole('button', { name: 'Check in: Map your strongest evidence' });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
     expect(within(dialog).getByRole('option', { name: 'In progress' })).toBeInTheDocument();
@@ -121,15 +121,67 @@ describe('Career Growth real API interactions', () => {
 
     expect(await screen.findByRole('status', { name: 'Check-in saved' })).toHaveTextContent('Saved for today');
     expect(screen.getByRole('region', { name: 'Today’s records' })).toHaveTextContent('Review two job descriptions');
+    expect(screen.getByRole('region', { name: 'Check-in history' })).not.toHaveTextContent('Made space for tomorrow.');
+    fireEvent.click(screen.getByRole('button', { name: 'View history' }));
     expect(screen.getByRole('region', { name: 'Check-in history' })).toHaveTextContent('Made space for tomorrow.');
-    expect(screen.getByRole('region', { name: 'Your next step' })).toHaveTextContent('Map your strongest evidence');
+    expect(screen.queryByRole('region', { name: 'Your next step' })).not.toBeInTheDocument();
     expect(screen.getByText('You completed an action today. That is real progress.')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Today’s records' })).getByRole('button', { name: 'Edit: Review two job descriptions' }));
+    const editDialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
+    expect(within(editDialog).getByLabelText('Action status')).toHaveValue('done');
+    expect(within(editDialog).getByLabelText('Action status')).toBeDisabled();
+  });
+
+  it('keeps one recommended check-in action and hides history until requested', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response(planPayload))
+      .mockImplementationOnce(() => response({ links: [] }));
+
+    render(<GrowthPlan planId="growth_plan_1" />);
+
+    const itemCheckin = await screen.findByRole('button', { name: 'Check in: Map your strongest evidence' });
+    expect(itemCheckin).toHaveClass('btn-primary');
+    expect(screen.queryByRole('button', { name: 'Record today’s check-in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your next step' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Check-in history' })).not.toHaveTextContent('Made space for tomorrow.');
+    expect(screen.getByRole('button', { name: 'View history' })).toBeInTheDocument();
+  });
+
+  it('filters expanded history and reveals older records in bounded batches', async () => {
+    const secondItem = { id: 'growth_item_2', title: 'Review two job descriptions', phase: 'validate', status: 'in_progress', dueLocalDate: '2026-07-04' };
+    const history = Array.from({ length: 12 }, (_, index) => ({
+      id: `history-${index}`,
+      itemId: index % 2 ? secondItem.id : 'growth_item_1',
+      localDate: `2026-06-${String(30 - index).padStart(2, '0')}`,
+      status: index % 3 === 0 ? 'done' : 'in_progress',
+      obstacleCode: null,
+      privateNote: `History note ${index + 1}`,
+      occurredAt: `2026-06-${String(30 - index).padStart(2, '0')}T09:00:00Z`,
+    }));
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response({ ...planPayload, items: [planPayload.items[0], secondItem], checkins: [planPayload.checkins[0], ...history] }))
+      .mockImplementationOnce(() => response({ links: [] }));
+
+    render(<GrowthPlan planId="growth_plan_1" />);
+    await screen.findByRole('heading', { name: 'Choose what to work on today' });
+    fireEvent.click(screen.getByRole('button', { name: 'View history' }));
+
+    expect(screen.getByLabelText('History time range')).toHaveValue('7');
+    expect(screen.getAllByText(/History note/)).toHaveLength(4);
+    fireEvent.change(screen.getByLabelText('History time range'), { target: { value: 'all' } });
+    expect(screen.getAllByText(/History note/)).toHaveLength(7);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more history' }));
+    expect(screen.getAllByText(/History note/)).toHaveLength(12);
+    fireEvent.change(screen.getByLabelText('History action'), { target: { value: secondItem.id } });
+    fireEvent.change(screen.getByLabelText('History status'), { target: { value: 'done' } });
+    expect(screen.getByText('History note 4')).toBeInTheDocument();
+    expect(screen.queryByText('History note 1')).not.toBeInTheDocument();
   });
 
   it('closes the check-in dialog on Escape and restores trigger focus', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => response(planPayload));
     render(<GrowthPlan planId="growth_plan_1" />);
-    const trigger = await screen.findByRole('button', { name: 'Record today’s check-in' });
+    const trigger = await screen.findByRole('button', { name: 'Check in: Map your strongest evidence' });
     fireEvent.click(trigger);
     expect(screen.getByRole('dialog', { name: 'Record today’s check-in' })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -140,7 +192,7 @@ describe('Career Growth real API interactions', () => {
   it('traps keyboard focus inside the check-in dialog', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => response(planPayload));
     render(<GrowthPlan planId="growth_plan_1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Record today’s check-in' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check in: Map your strongest evidence' }));
     const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
     const close = within(dialog).getByRole('button', { name: 'Close check-in' });
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });

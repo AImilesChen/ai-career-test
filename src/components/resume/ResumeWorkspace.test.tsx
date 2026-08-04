@@ -28,7 +28,7 @@ describe('resume workspace access states', () => {
       activatedAt: '2026-08-01T00:00:00.000Z', expiresAt: '2026-10-30T00:00:00.000Z', reasonCode: 'ACTIVE',
       capabilities: {
         resumeBuilder: { state: 'available' }, coverLetterBuilder: { state: 'needs_prerequisite', prerequisite: 'Create and save a resume version first' },
-        interviewPractice: { state: 'available' }, textMockInterview: { state: 'available' }, negotiationPlanner: { state: 'available' },
+        interviewPractice: { state: 'empty' }, textMockInterview: { state: 'available' }, negotiationPlanner: { state: 'empty' },
         careerGrowth: { state: 'available' }, careerCoach: { state: 'quota_exhausted', used: 5, limit: 5 }, jobFeed: { state: 'available' }, fullReport: { state: 'available' },
       },
     });
@@ -37,8 +37,11 @@ describe('resume workspace access states', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Career Toolkit' }));
     expect(screen.getByRole('heading', { name: 'Your verified access' })).toBeInTheDocument();
     expect(screen.getByText(/valid until oct 30, 2026/i)).toBeInTheDocument();
+    const toolkit = screen.getByRole('tabpanel', { name: 'Career Toolkit' });
+    expect(within(toolkit).queryAllByText('Available')).toHaveLength(0);
+    expect(within(toolkit).queryAllByText('Ready — no saved items yet')).toHaveLength(0);
     const coverCard = screen.getByRole('heading', { name: 'Cover Letter Builder' }).closest('article');
-    expect(coverCard).toHaveTextContent('Prerequisite needed');
+    expect(coverCard).toHaveTextContent('Resume required');
     expect(coverCard).toHaveTextContent('Create and save a resume version first');
     expect(within(coverCard as HTMLElement).getByRole('link', { name: 'Create resume first' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
     expect(screen.getByText('5/5 sessions used')).toBeInTheDocument();

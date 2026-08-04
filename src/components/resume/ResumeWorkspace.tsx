@@ -83,8 +83,8 @@ const careerTools = [
   ['Negotiation Planner', 'Plan compensation goals, evidence, and fallback positions.', '/workspace/negotiations', 'negotiationPlanner'],
 ] as const;
 
-const capabilityLabels: Record<WorkspaceCapabilityState, string> = {
-  available: 'Available', empty: 'Ready — no saved items yet', needs_prerequisite: 'Prerequisite needed', in_progress: 'In progress',
+const capabilityLabels: Partial<Record<WorkspaceCapabilityState, string>> = {
+  needs_prerequisite: 'Resume required', in_progress: 'In progress',
   quota_exhausted: 'Quota used', temporarily_unavailable: 'Temporarily unavailable', expired: 'Expired', refunded: 'Refunded', locked: 'Locked',
 };
 function capabilityAction(title: string, href: string, state: WorkspaceCapabilityState, access: WorkspaceAccess) {
@@ -199,7 +199,8 @@ export function ResumeWorkspace() {
                 const verified = capabilityKey ? accessSummary?.capabilities[capabilityKey] : { state: 'available' as WorkspaceCapabilityState };
                 const state = verified?.state ?? 'locked';
                 const action = accessSummary ? capabilityAction(title, href, state, accessSummary) : { href: '/pricing', label: 'Review access' };
-                return <article className={`journey-card${state === 'available' || !capabilityKey ? '' : ' workspace-locked'}`} key={href}><span className="status-chip">{capabilityLabels[state]}</span><h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
+                const statusLabel = capabilityLabels[state];
+                return <article className={`journey-card${state === 'available' || !capabilityKey ? '' : ' workspace-locked'}`} key={href}>{statusLabel && <span className="status-chip">{statusLabel}</span>}<h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
               })}
             </div>
           </section>}

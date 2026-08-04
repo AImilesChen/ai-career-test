@@ -1,3 +1,4 @@
+import { fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PublicCatalogDetail, PublicCatalogLoading, PublicCatalogPage } from './PublicCatalog';
@@ -36,6 +37,35 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(interview).toContain('Interview Preparation Library');
     expect(interview).toContain('Use these guides to understand what a question may explore');
     expect(interview).toContain('No preparation guides match these filters.');
+  });
+
+  it('keeps topic search open while roles and competencies use curated searchable selectors', () => {
+    const html = renderToStaticMarkup(<PublicCatalogPage kind="interview" items={[]} />);
+
+    expect(html).toContain('name="q"');
+    expect(html).toContain('placeholder="Role, competency, or topic"');
+    expect(html.match(/role="combobox"/g)).toHaveLength(2);
+    expect(html).toContain('name="career"');
+    expect(html).toContain('name="competency"');
+    expect(html).not.toContain('<input name="career"');
+    expect(html).not.toContain('<input name="competency"');
+    expect(html).toContain('Software Engineering');
+    expect(html).toContain('Leadership');
+    expect(html).toContain('<select name="type"');
+  });
+
+  it('filters curated choices and submits only the selected role value', () => {
+    const { container } = render(<PublicCatalogPage kind="interview" items={[]} />);
+    const role = screen.getByRole('combobox', { name: 'Role' });
+
+    fireEvent.focus(role);
+    fireEvent.change(role, { target: { value: 'software' } });
+    expect(screen.getByRole('option', { name: 'Software Engineering' })).toBeInTheDocument();
+    expect(container.querySelector<HTMLInputElement>('input[type="hidden"][name="career"]')?.value).toBe('');
+    fireEvent.pointerDown(screen.getByRole('option', { name: 'Software Engineering' }));
+
+    expect(role).toHaveValue('Software Engineering');
+    expect(container.querySelector<HTMLInputElement>('input[type="hidden"][name="career"]')?.value).toBe('software-engineering');
   });
 
   it('keeps public disclosure intact and exposes only an ID/version private-practice action', () => {

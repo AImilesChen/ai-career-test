@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { AccessBadges } from '@/components/AccessBadges';
+import { CatalogSearchSelect } from '@/components/journey/CatalogSearchSelect';
 import { ContentAnalytics } from '@/components/ContentAnalytics';
 import { TrackedLink } from '@/components/TrackedLink';
 import { siteUrl } from '@/lib/content';
+import { INTERVIEW_COMPETENCY_OPTIONS, INTERVIEW_ROLE_OPTIONS } from '@/lib/interview-filter-options';
 import type { CatalogFilters } from '@/lib/journey-catalog';
 
 type Item = Record<string, unknown>;
@@ -58,8 +60,8 @@ export function PublicCatalogPage({ kind, items, filters = emptyFilters, page = 
             <label><span>Work context</span><input name="context" maxLength={80} defaultValue={filters.context} /></label>
             <label><span>Entry path</span><input name="entry" maxLength={80} defaultValue={filters.entry} /></label>
           </> : <>
-            <label><span>Role</span><input name="career" maxLength={80} defaultValue={filters.career} /></label>
-            <label><span>Competency</span><input name="competency" maxLength={80} defaultValue={filters.competency} /></label>
+            <CatalogSearchSelect label="Role" name="career" defaultValue={filters.career} options={INTERVIEW_ROLE_OPTIONS} />
+            <CatalogSearchSelect label="Competency" name="competency" defaultValue={filters.competency} options={INTERVIEW_COMPETENCY_OPTIONS} />
             <label><span>Question type</span><select name="type" defaultValue={filters.type}><option value="">All types</option><option value="behavioral">Behavioral</option><option value="situational">Situational</option><option value="role-specific">Role-specific</option><option value="self-check">Self-check</option></select></label>
           </>}
           <button className="btn btn-primary" type="submit">Apply filters</button>

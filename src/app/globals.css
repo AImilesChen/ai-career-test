@@ -375,8 +375,9 @@ body{background-color:var(--canvas);background-image:none}
 .journey-public-hero>div>p:not(.eyebrow),.journey-lead{max-width:720px;color:var(--muted);font-size:18px;line-height:1.7}
 .journey-filter{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(130px,1fr)) auto;align-items:end;gap:10px;margin-top:28px}
 .journey-filter>*{min-width:0;max-width:100%}
-.journey-filter label{display:grid;gap:8px;font-weight:700}
-.journey-filter input,.journey-filter select{width:100%;min-height:48px;padding:0 15px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:inherit}
+.journey-filter label,.journey-filter-field{display:grid;gap:8px;font-weight:700}
+.journey-filter input:not([type="hidden"]),.journey-filter select{width:100%;min-height:48px;padding:0 15px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:inherit}
+.journey-combobox{position:relative}.journey-combobox-options{position:absolute;z-index:20;top:100%;right:0;left:0;max-height:280px;margin-top:6px;padding:6px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 14px 34px rgba(18,44,39,.14)}.journey-combobox-options[hidden]{display:none}.journey-combobox-option{display:block;width:100%;min-height:44px;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:inherit;font-weight:600;text-align:left;cursor:pointer}.journey-combobox-option:hover,.journey-combobox-option:focus-visible,.journey-combobox-option[aria-selected="true"]{background:var(--surface2);color:var(--teal)}.journey-combobox-empty{margin:0;padding:12px;color:var(--muted);font-weight:500}
 .journey-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .journey-card{min-width:0;padding:26px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:flex;flex-direction:column}
 .journey-card h2{font-size:1.45rem;margin:8px 0;overflow-wrap:anywhere}

@@ -122,13 +122,14 @@ export async function getSession(request: Request): Promise<Session | null> {
 
 export async function createAnonymousSession(): Promise<Session> {
   const token = generateToken(16);
+  const csrfToken = generateCsrfToken();
   const now = Math.floor(Date.now() / 1000);
   const id = token;
   await env().DB.prepare(
     `INSERT INTO sessions (id, user_id, email, name, picture, csrf_token, created_at, updated_at, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, null, null, null, null, generateCsrfToken(), now, now, now + SESSION_TTL_SECONDS)
+    .bind(id, null, null, null, null, csrfToken, now, now, now + SESSION_TTL_SECONDS)
     .run();
   return {
     id,
@@ -136,7 +137,7 @@ export async function createAnonymousSession(): Promise<Session> {
     email: null,
     name: null,
     picture: null,
-    csrfToken: '', // returned from DB
+    csrfToken,
     createdAt: now,
     expiresAt: now + SESSION_TTL_SECONDS,
   };
@@ -144,12 +145,13 @@ export async function createAnonymousSession(): Promise<Session> {
 
 export async function createUserSession(userId: string, email: string, name: string | null, picture: string | null): Promise<Session> {
   const token = generateToken(16);
+  const csrfToken = generateCsrfToken();
   const now = Math.floor(Date.now() / 1000);
   await env().DB.prepare(
     `INSERT INTO sessions (id, user_id, email, name, picture, csrf_token, created_at, updated_at, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(token, userId, email, name, picture, generateCsrfToken(), now, now, now + SESSION_TTL_SECONDS)
+    .bind(token, userId, email, name, picture, csrfToken, now, now, now + SESSION_TTL_SECONDS)
     .run();
   return {
     id: token,
@@ -157,7 +159,7 @@ export async function createUserSession(userId: string, email: string, name: str
     email,
     name,
     picture,
-    csrfToken: '',
+    csrfToken,
     createdAt: now,
     expiresAt: now + SESSION_TTL_SECONDS,
   };
@@ -179,7 +181,7 @@ export async function refreshSession(session: Session): Promise<void> {
 }
 
 export function csrfCookieHeader(csrfToken: string): string {
-  return `__aict_csrf=${csrfToken}; HttpOnly=false; Secure=true; SameSite=lax; Path=/; Max-Age=${SESSION_TTL_SECONDS}`;
+  return `__aict_csrf=${csrfToken}; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_SECONDS}`;
 }
 
 export function getCsrfTokenFromHeader(request: Request): string | null {

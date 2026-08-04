@@ -90,24 +90,120 @@ export function NewResumeProject() {
   const searchParams = useSearchParams();
   const selectedTemplate = normalizeTemplate(searchParams.get('template'));
   const requestedTarget = searchParams.get('target') || '';
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState('My resume');
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [targets, setTargets] = useState<Target[]>([]);
   const [targetCareerId, setTargetCareerId] = useState('');
   const [targetJobId, setTargetJobId] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  useEffect(() => { void api<{ candidates: Candidate[]; targets: Target[] }>('/v1/resume-projects?include=ats-candidates').then((value) => { setCandidates(value.candidates); setTargets(value.targets); if (value.targets.some((target) => target.targetId === requestedTarget && target.targetType === 'job')) setTargetJobId(requestedTarget); }).catch(setError); }, [requestedTarget]);
-  async function submit(event: React.FormEvent) {
-    event.preventDefault(); setSaving(true); setError(null);
+  const [loadError, setLoadError] = useState<ApiError | null>(null);
+  const [submitError, setSubmitError] = useState<ApiError | null>(null);
+  const createRequest = useRef<{ key: string; payload: string } | null>(null);
+  const loadSequence = useRef(0);
+
+  const loadOptionalDetails = useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    setLoadError(null);
+    setCandidates(null);
+    setTargets([]);
+    setTargetCareerId('');
+    setTargetJobId('');
+    setSelected([]);
     try {
-      const value = await api<{ project: Project }>('/v1/resume-projects', { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: JSON.stringify({ title, targetCareerId: targetCareerId || null, targetJobId: targetJobId || null, atsCandidateIds: selected, template: selectedTemplate }) });
+      const value = await api<{ candidates: Candidate[]; targets: Target[] }>('/v1/resume-projects?include=ats-candidates');
+      if (sequence !== loadSequence.current) return;
+      setCandidates(value.candidates);
+      setTargets(value.targets);
+      if (value.targets.some((target) => target.targetId === requestedTarget && target.targetType === 'job')) setTargetJobId(requestedTarget);
+    } catch (caught) {
+      if (sequence !== loadSequence.current) return;
+      setCandidates([]);
+      setTargets([]);
+      setTargetCareerId('');
+      setTargetJobId('');
+      setSelected([]);
+      setLoadError(caught as ApiError);
+    }
+  }, [requestedTarget]);
+
+  useEffect(() => { void loadOptionalDetails(); }, [loadOptionalDetails]);
+
+  async function createProject() {
+    if (saving) return;
+    const normalizedTitle = title.trim();
+    if (!normalizedTitle || normalizedTitle.length > 160) {
+      setSubmitError(Object.assign(new Error('JSON_REQUIRED'), { code: 'JSON_REQUIRED', status: 422 }));
+      return;
+    }
+    setSaving(true);
+    setSubmitError(null);
+    const payload = JSON.stringify({ title: normalizedTitle, targetCareerId: targetCareerId || null, targetJobId: targetJobId || null, atsCandidateIds: selected, template: selectedTemplate });
+    if (!createRequest.current || createRequest.current.payload !== payload) createRequest.current = { key: requestKey(), payload };
+    const request = createRequest.current;
+    const post = () => api<{ project: Project }>('/v1/resume-projects', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': request.key },
+      body: request.payload,
+    });
+    try {
+      if (!csrfToken()) await api('/v1/auth/session');
+      let value: { project: Project };
+      try {
+        value = await post();
+      } catch (caught) {
+        const error = caught as ApiError;
+        if (error.code !== 'CSRF_REJECTED') throw error;
+        await api('/v1/auth/session');
+        value = await post();
+      }
+      createRequest.current = null;
       location.assign(`/workspace/resumes/${value.project.id}?template=${selectedTemplate}`);
-    } catch (caught) { setError(caught as ApiError); setSaving(false); }
+    } catch (caught) {
+      setSubmitError(caught as ApiError);
+      setSaving(false);
+    }
   }
-  if (error?.code === 'AUTH_REQUIRED') return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes/new?template=${selectedTemplate}`} /></main>;
-  return <main id="main" className="resume-shell"><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><section className="resume-panel"><span className="growth-eyebrow">New private resume</span><h1>Start with facts you control.</h1><p>This flow does not upload or parse a file. Copying ATS facts is optional and always requires your explicit selection.</p><p className="resume-confirm-message">Selected PDF layout: <strong>{selectedTemplate[0].toUpperCase() + selectedTemplate.slice(1)}</strong>. You can change it before export.</p>{error && <p className="growth-inline-error" role="alert">{journeyErrorMessage(error, 'Resume project could not be created.')}</p>}<form className="resume-form" onSubmit={submit}><label>Resume name<input required maxLength={160} placeholder="Product manager resume" value={title} onChange={(event) => setTitle(event.target.value)} /></label><div className="resume-targets"><label>Target career<select value={targetCareerId} onChange={(event) => setTargetCareerId(event.target.value)}><option value="">No career target yet</option>{targets.filter((item) => item.targetType === 'career').map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}</option>)}</select></label><label>Target job (optional)<select value={targetJobId} onChange={(event) => setTargetJobId(event.target.value)}><option value="">No job target</option>{targets.filter((item) => item.targetType === 'job').map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}{item.companyName ? ` · ${item.companyName}` : ''}</option>)}</select></label></div><fieldset><legend>Optional confirmed ATS facts</legend><p>Nothing is copied automatically. Select only facts you want in this new private project.</p>{candidates === null ? <p role="status">Loading confirmed facts…</p> : candidates.length ? <div className="resume-candidates">{candidates.map((item) => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} /><span>{item.factText}</span></label>)}</div> : <p>No confirmed ATS facts are available. You can add facts in the editor.</p>}</fieldset><button className="btn btn-primary" disabled={saving}>{saving ? 'Creating…' : 'Create private resume'}</button></form></section></main>;
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void createProject();
+  }
+
+  const authError = submitError?.code === 'AUTH_REQUIRED' ? submitError : loadError?.code === 'AUTH_REQUIRED' ? loadError : null;
+  if (authError) return <main id="main" className="resume-shell"><ResumeError error={authError} returnTo={`/workspace/resumes/new?template=${selectedTemplate}`} /></main>;
+
+  const careerTargets = targets.filter((item) => item.targetType === 'career');
+  const jobTargets = targets.filter((item) => item.targetType === 'job');
+  const submitMessage = submitError?.code === 'CSRF_REJECTED'
+    ? 'Your secure session needs to be refreshed. Reload this page, then try again.'
+    : submitError?.status === 422
+      ? 'Check the resume name, then try again.'
+      : submitError?.status === 429
+        ? 'Too many attempts. Wait a moment, then try again.'
+        : submitError && submitError.status && submitError.status >= 500
+          ? 'The resume could not be created right now. Your entries are still here—try again.'
+          : submitError ? journeyErrorMessage(submitError, 'The resume could not be created. Try again.') : '';
+
+  return <main id="main" className="resume-shell">
+    <Link className="growth-back" href="/workspace/resumes">← My resumes</Link>
+    <section className="resume-panel">
+      <span className="growth-eyebrow">Private resume</span>
+      <h1>Create a resume</h1>
+      <p>Create a private draft, then add and confirm your experience, education, skills, and projects in the editor.</p>
+      {loadError && <div className="growth-inline-error" role="status"><p>Optional details could not be loaded. You can still create a blank resume.</p><button className="btn btn-secondary" type="button" onClick={() => void loadOptionalDetails()}>Retry optional details</button></div>}
+      {submitError && <div className="growth-inline-error" role="alert"><p>{submitMessage}</p><button className="btn btn-secondary" type="button" disabled={saving} onClick={() => void createProject()}>Try again</button></div>}
+      <form className="resume-form" onSubmit={submit}>
+        <label>Resume name<input required maxLength={160} placeholder="My resume" value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        {careerTargets.length || jobTargets.length ? <div className="resume-targets">
+          {careerTargets.length ? <label>Target career (optional)<select value={targetCareerId} onChange={(event) => setTargetCareerId(event.target.value)}><option value="">Choose later</option>{careerTargets.map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}</option>)}</select></label> : null}
+          {jobTargets.length ? <label>Target job (optional)<select value={targetJobId} onChange={(event) => setTargetJobId(event.target.value)}><option value="">Choose later</option>{jobTargets.map((item) => <option key={item.targetId} value={item.targetId}>{item.roleTitle}{item.companyName ? ` · ${item.companyName}` : ''}</option>)}</select></label> : null}
+        </div> : candidates !== null && !loadError ? <p className="resume-confirm-message">No saved career or job targets yet. You can link one later.</p> : null}
+        {candidates === null ? <p role="status">Loading optional details…</p> : candidates.length ? <fieldset><legend>Use confirmed ATS facts (optional)</legend><p>Select only facts you want copied into this private draft.</p><div className="resume-candidates">{candidates.map((item) => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />{item.factText}</label>)}</div></fieldset> : !loadError ? <p className="resume-confirm-message">No confirmed ATS facts yet. You can add facts in the editor.</p> : null}
+        <button className="btn btn-primary" disabled={saving}>{saving ? 'Creating resume…' : 'Create resume and start editing'}</button>
+      </form>
+    </section>
+  </main>;
 }
 
 export function ResumeEditor({ projectId }: { projectId: string }) {

@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, createAnonymousSession, signSession, createSessionCookieHeader, createClearSessionCookieHeader, revokeSession } from '@/lib/server/session';
+import { getSession, createAnonymousSession, signSession, createSessionCookieHeader, createClearSessionCookieHeader, csrfCookieHeader, revokeSession } from '@/lib/server/session';
 import { jsonResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { env } from '@/lib/server/env';
 import { getResumeDirectionPackAccess, type JourneyDb } from '@/lib/server/journey';
@@ -28,7 +28,9 @@ export async function GET(request: NextRequest): Promise<Response> {
       : null,
     access: { resumeDirectionPack },
   };
-  return jsonResponse(body, { headers: corsHeaders(), cookies: cookie ? [cookie] : undefined });
+  const cookies = [csrfCookieHeader(session.csrfToken)];
+  if (cookie) cookies.unshift(cookie);
+  return jsonResponse(body, { headers: corsHeaders(), cookies });
 }
 
 export async function DELETE(request: NextRequest): Promise<Response> {

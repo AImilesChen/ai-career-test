@@ -99,10 +99,24 @@ describe('JobFeedClient provider states', () => {
     expect(await screen.findByRole('heading', { name: '10 verified listings' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/v1/job-feed?assessmentId=assessment-1&page=1');
     expect(screen.getAllByText('Posted Aug 2, 2026')).toHaveLength(10);
-    expect(screen.getByRole('link', { name: 'View Product Designer on Adzuna' })).toMatchObject({
+    expect(screen.getByText('Jobs matched to your assessment results')).toBeInTheDocument();
+    expect(screen.getByText('10 live listings from Adzuna')).toBeInTheDocument();
+    expect(screen.queryByText(/availability and accuracy remain the provider/i)).not.toBeInTheDocument();
+
+    const detailsTrigger = screen.getByRole('button', { name: 'View details for Product Designer' });
+    fireEvent.click(detailsTrigger);
+    const details = screen.getByRole('region', { name: 'Product Designer details' });
+    expect(details).toHaveFocus();
+    expect(within(details).getByRole('heading', { name: 'Product Designer' })).toBeInTheDocument();
+    expect(within(details).getByText('Build useful products with a cross-functional team.')).toBeInTheDocument();
+    expect(within(details).getByText(/job data provided by adzuna/i)).toBeInTheDocument();
+    expect(within(details).getByRole('link', { name: 'Apply on Adzuna' })).toMatchObject({
       target: '_blank',
       rel: expect.stringContaining('noopener'),
     });
+    fireEvent.click(within(details).getByRole('button', { name: 'Close job details' }));
+    expect(screen.queryByRole('region', { name: 'Product Designer details' })).not.toBeInTheDocument();
+    expect(detailsTrigger).toHaveFocus();
 
     const pagination = screen.getByRole('navigation', { name: 'Job Feed pages' });
     expect(within(pagination).getByRole('button', { name: 'Previous page' })).toBeDisabled();

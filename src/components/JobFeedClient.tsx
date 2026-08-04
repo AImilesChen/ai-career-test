@@ -13,11 +13,13 @@ type UnavailableReason =
   | 'provider_invalid_response'
   | 'no_career_matches';
 
+type Job = { id: string; title: string; company: string; location: string; description: string; url: string | null; createdAt: string | null };
+
 type Feed = {
   status: 'available' | 'empty' | 'unavailable';
   reason?: UnavailableReason;
   stale?: boolean;
-  jobs: Array<{ id: string; title: string; company: string; location: string; description: string; url: string | null; createdAt: string | null }>;
+  jobs: Job[];
   attribution: { label: string; url: string };
 };
 
@@ -52,7 +54,10 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const requestVersion = useRef(0);
+  const detailRef = useRef<HTMLElement | null>(null);
+  const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
   const load = useCallback(async (requestedPage: number) => {
     const requestId = ++requestVersion.current;
     setLoading(true);
@@ -64,6 +69,7 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
       if (requestId !== requestVersion.current) return;
       setState(nextState);
       setPage(requestedPage);
+      setSelectedJobId(null);
     } catch (loadError) {
       if (requestId !== requestVersion.current) return;
       setError(loadError instanceof Error ? loadError.message : 'Job Feed is unavailable.');
@@ -77,68 +83,126 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
     setState(null);
     setError('');
     setPage(1);
+    setSelectedJobId(null);
     void load(1);
     return () => { requestVersion.current += 1; };
   }, [load]);
   const unavailable = state?.status === 'unavailable' ? unavailableCopy(state.reason) : null;
   const available = state?.status === 'available' ? state : null;
   const canGoNext = Boolean(available && available.jobs.length === 10 && page < 3);
+  const selectedJob = available?.jobs.find((job) => job.id === selectedJobId) ?? null;
+  const closeJobDetails = useCallback(() => {
+    setSelectedJobId(null);
+    detailTriggerRef.current?.focus();
+  }, []);
 
-  return <main id="main" className="section">
-    <div className="shell prose panel">
-      <p className="eyebrow">Curated from assessment careers</p>
-      <h1>Job Feed</h1>
-      <p>Listings are selected from your top assessment careers. Availability and accuracy remain the provider’s responsibility; this is not a job guarantee or application service.</p>
-      {loading && !state && !error && <p role="status">Loading verified listings…</p>}
-      {loading && state && <p role="status" aria-live="polite">Loading page {page}… Current listings remain available.</p>}
-      {error && <div role="alert" className="error">{error} <button className="btn btn-secondary" disabled={loading} onClick={() => void load(page)}>Retry</button> <Link href="/support">Get support</Link></div>}
-      {unavailable && <div className="workspace-status-card">
-        <h2>{unavailable.title}</h2>
-        <p>{unavailable.detail}</p>
-        <button className="btn btn-primary" disabled={loading} onClick={() => void load(page)}>Try again</button>
-        {(state?.reason === 'configuration_missing' || state?.reason === 'provider_auth_failed') && <p><Link href="/support">Contact support</Link></p>}
-      </div>}
-      {state?.status === 'empty' && <section className="workspace-status-card job-feed-empty-state" role="status" aria-live="polite" aria-labelledby="job-feed-empty-title">
-        <span className="status-chip">No live match right now</span>
-        <h2 id="job-feed-empty-title">No matching listings today</h2>
-        <p>New listings can change after the provider refresh. Review your career matches or strengthen your resume while you wait.</p>
-        <div className="job-feed-empty-actions" role="group" aria-label="Job search next steps">
-          <Link className="btn btn-primary" href={`/results/${assessmentId}`}>Review career matches</Link>
-          <Link className="btn btn-secondary" href="/ats-resume-checker">Check your resume</Link>
-          {page > 1 && <button className="btn btn-secondary" disabled={loading} onClick={() => void load(Math.max(1, page - 1))}>Previous results</button>}
-          <button className="btn btn-secondary" disabled={loading} onClick={() => void load(page)}>Check again</button>
+  useEffect(() => {
+    if (!selectedJob) return;
+    detailRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeJobDetails();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [closeJobDetails, selectedJob]);
+
+  return <main id="main" className="section job-feed-main">
+    <div className="shell job-feed-shell">
+      <header className="job-feed-intro">
+        <div>
+          <p className="eyebrow">Matched from your career assessment</p>
+          <h1>Job Feed</h1>
+          <p className="job-feed-lead">Jobs matched to your assessment results</p>
         </div>
-      </section>}
-      {state?.stale && <p role="status" className="status-chip">Showing recent verified listings while the live provider reconnects.</p>}
-      {available && <section className="job-feed-results" aria-labelledby="job-feed-results-title">
-        <header className="job-feed-results-header">
-          <div>
-            <span className="status-chip">{available.stale ? 'Recent verified results' : 'Live provider results'}</span>
-            <h2 id="job-feed-results-title">{available.jobs.length} verified {available.jobs.length === 1 ? 'listing' : 'listings'}</h2>
-            <p>Page {page} of up to 3 · Open a listing on Adzuna to review the current details and apply.</p>
+        <div className="job-feed-live-summary" aria-live="polite">
+          <strong>{available ? `${available.jobs.length} ${available.stale ? 'recent' : 'live'} listings from Adzuna` : 'Live jobs from Adzuna'}</strong>
+          <span>{available ? `Page ${page} of up to 3` : 'Verified provider listings'}</span>
+        </div>
+      </header>
+
+      <div className="job-feed-surface panel">
+        {loading && !state && !error && <p role="status" className="job-feed-loading">Loading verified listings…</p>}
+        {loading && state && <p role="status" aria-live="polite" className="job-feed-loading">Loading page {page}… Current listings remain available.</p>}
+        {error && <div role="alert" className="error">{error} <button className="btn btn-secondary" disabled={loading} onClick={() => void load(page)}>Retry</button> <Link href="/support">Get support</Link></div>}
+        {unavailable && <div className="workspace-status-card">
+          <h2>{unavailable.title}</h2>
+          <p>{unavailable.detail}</p>
+          <button className="btn btn-primary" disabled={loading} onClick={() => void load(page)}>Try again</button>
+          {(state?.reason === 'configuration_missing' || state?.reason === 'provider_auth_failed') && <p><Link href="/support">Contact support</Link></p>}
+        </div>}
+        {state?.status === 'empty' && <section className="workspace-status-card job-feed-empty-state" role="status" aria-live="polite" aria-labelledby="job-feed-empty-title">
+          <span className="status-chip">No live match right now</span>
+          <h2 id="job-feed-empty-title">No matching listings today</h2>
+          <p>New listings can change after the provider refresh. Review your career matches or strengthen your resume while you wait.</p>
+          <div className="job-feed-empty-actions" role="group" aria-label="Job search next steps">
+            <Link className="btn btn-primary" href={`/results/${assessmentId}`}>Review career matches</Link>
+            <Link className="btn btn-secondary" href="/ats-resume-checker">Check your resume</Link>
+            {page > 1 && <button className="btn btn-secondary" disabled={loading} onClick={() => void load(Math.max(1, page - 1))}>Previous results</button>}
+            <button className="btn btn-secondary" disabled={loading} onClick={() => void load(page)}>Check again</button>
           </div>
-          <button className="btn btn-secondary" disabled={loading} onClick={() => void load(page)}>Refresh current page</button>
-        </header>
-        <div className="job-feed-list">
-          {available.jobs.map((job) => {
-            const postedDate = formatPostedDate(job.createdAt);
-            return <article className="job-feed-card" key={job.id}>
-              <div className="job-feed-card-copy">
-                <h3>{job.title}</h3>
-                <p className="job-feed-card-meta"><strong>{job.company}</strong><span>{job.location}</span>{postedDate && <span>Posted {postedDate}</span>}</p>
-                <p>{job.description}</p>
+        </section>}
+        {state?.stale && <p role="status" className="status-chip">Showing recent verified listings while the live provider reconnects.</p>}
+        {available && <section className="job-feed-results" aria-labelledby="job-feed-results-title">
+          <header className="job-feed-results-header">
+            <div>
+              <span className="status-chip">{available.stale ? 'Recent verified results' : 'Live provider results'}</span>
+              <h2 id="job-feed-results-title">{available.jobs.length} verified {available.jobs.length === 1 ? 'listing' : 'listings'}</h2>
+              <p>Select a role to review its available details without leaving this page.</p>
+            </div>
+            <button className="btn btn-secondary job-feed-refresh" disabled={loading} onClick={() => void load(page)}>Refresh current page</button>
+          </header>
+
+          <div className="job-feed-workspace">
+            <div className="job-feed-list-column">
+              <div className="job-feed-list">
+                {available.jobs.map((job) => {
+                  const postedDate = formatPostedDate(job.createdAt);
+                  const isSelected = selectedJobId === job.id;
+                  return <article className={`job-feed-card${isSelected ? ' is-selected' : ''}`} key={job.id}>
+                    <div className="job-feed-card-copy">
+                      <h3>{job.title}</h3>
+                      <p className="job-feed-card-meta"><strong>{job.company}</strong><span>{job.location}</span>{postedDate && <span>Posted {postedDate}</span>}</p>
+                      <p className="job-feed-card-description">{job.description}</p>
+                    </div>
+                    <button className="job-feed-details-button" type="button" aria-label={`View details for ${job.title}`} aria-pressed={isSelected} onClick={(event) => {
+                      detailTriggerRef.current = event.currentTarget;
+                      setSelectedJobId(job.id);
+                    }}>View details <span aria-hidden="true">→</span></button>
+                  </article>;
+                })}
               </div>
-              {job.url && <a className="btn btn-primary" href={job.url} target="_blank" rel="noopener noreferrer" aria-label={`View ${job.title} on Adzuna`}>View on Adzuna</a>}
-            </article>;
-          })}
-        </div>
-        <nav className="job-feed-pagination" aria-label="Job Feed pages">
-          <button className="btn btn-secondary" disabled={loading || page === 1} onClick={() => void load(Math.max(1, page - 1))}>Previous page</button>
-          <span aria-current="page">Page {page} of up to 3</span>
-          <button className="btn btn-secondary" disabled={loading || !canGoNext} onClick={() => void load(Math.min(3, page + 1))}>Next page</button>
-        </nav>
-      </section>}
-      {state && <p className="job-feed-attribution"><a href={state.attribution.url} target="_blank" rel="noopener noreferrer">{state.attribution.label}</a></p>}
+              <nav className="job-feed-pagination" aria-label="Job Feed pages">
+                <button className="btn btn-secondary" disabled={loading || page === 1} onClick={() => void load(Math.max(1, page - 1))}>Previous page</button>
+                <span aria-current="page">Page {page} of up to 3</span>
+                <button className="btn btn-secondary" disabled={loading || !canGoNext} onClick={() => void load(Math.min(3, page + 1))}>Next page</button>
+              </nav>
+            </div>
+
+            {selectedJob ? <aside ref={detailRef} tabIndex={-1} className="job-feed-detail" role="region" aria-label={`${selectedJob.title} details`}>
+              <button className="job-feed-detail-close" type="button" aria-label="Close job details" onClick={closeJobDetails}>×</button>
+              <p className="eyebrow">Job details</p>
+              <h2>{selectedJob.title}</h2>
+              <p className="job-feed-detail-company">{selectedJob.company}</p>
+              <div className="job-feed-detail-meta">
+                <span>{selectedJob.location}</span>
+                {formatPostedDate(selectedJob.createdAt) && <span>Posted {formatPostedDate(selectedJob.createdAt)}</span>}
+              </div>
+              <div className="job-feed-detail-description">
+                <h3>Role summary</h3>
+                <p>{selectedJob.description}</p>
+              </div>
+              <p className="job-feed-provider-note">Job data provided by Adzuna. Review the latest original listing before applying.</p>
+              {selectedJob.url && <a className="btn btn-primary job-feed-apply" href={selectedJob.url} target="_blank" rel="noopener noreferrer">Apply on Adzuna <span aria-hidden="true">↗</span></a>}
+            </aside> : <aside className="job-feed-detail job-feed-detail-empty" aria-hidden="true">
+              <span aria-hidden="true">↗</span>
+              <h2>Choose a job to see details</h2>
+              <p>Compare the available role summary here before opening the provider site.</p>
+            </aside>}
+          </div>
+        </section>}
+
+        {state && <footer className="job-feed-attribution"><a href={state.attribution.url} target="_blank" rel="noopener noreferrer">{state.attribution.label}</a><span>Review current details on the provider site before applying.</span></footer>}
+      </div>
     </div>
   </main>;
 }

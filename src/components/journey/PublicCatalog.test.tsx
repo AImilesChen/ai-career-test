@@ -66,6 +66,13 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
 
     expect(role).toHaveValue('Software Engineering');
     expect(container.querySelector<HTMLInputElement>('input[type="hidden"][name="career"]')?.value).toBe('software-engineering');
+
+    const competency = screen.getByRole('combobox', { name: 'Competency' });
+    fireEvent.focus(competency);
+    fireEvent.change(competency, { target: { value: 'leader' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Leadership' }));
+    expect(competency).toHaveValue('Leadership');
+    expect(container.querySelector<HTMLInputElement>('input[type="hidden"][name="competency"]')?.value).toBe('leadership');
   });
 
   it('keeps public disclosure intact and exposes only an ID/version private-practice action', () => {

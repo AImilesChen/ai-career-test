@@ -90,6 +90,7 @@ export function CatalogSearchSelect({ label, name, defaultValue = '', options }:
           event.preventDefault();
           choose(option);
         }}
+        onClick={() => choose(option)}
       >{option.label}</button>)}
       {!visibleOptions.length && <p className="journey-combobox-empty" role="status">No matching options</p>}
     </div>

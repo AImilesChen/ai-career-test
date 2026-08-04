@@ -74,7 +74,7 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
       {state?.status === 'empty' && <section className="workspace-status-card job-feed-empty-state" role="status" aria-live="polite" aria-labelledby="job-feed-empty-title">
         <span className="status-chip">No live match right now</span>
         <h2 id="job-feed-empty-title">No matching listings today</h2>
-        <p>New listings can change after the provider refresh. You can still move forward by reviewing your career matches or strengthening your resume before applying.</p>
+        <p>New listings can change after the provider refresh. Review your career matches or strengthen your resume while you wait.</p>
         <div className="job-feed-empty-actions" role="group" aria-label="Job search next steps">
           <Link className="btn btn-primary" href={`/results/${assessmentId}`}>Review career matches</Link>
           <Link className="btn btn-secondary" href="/ats-resume-checker">Check your resume</Link>

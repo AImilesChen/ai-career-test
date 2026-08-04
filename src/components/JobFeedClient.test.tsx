@@ -34,7 +34,7 @@ describe('JobFeedClient provider states', () => {
     render(<JobFeedClient assessmentId="assessment-1" />);
 
     const emptyState = await screen.findByRole('status', { name: 'No matching listings today' });
-    expect(within(emptyState).getByText(/you can still move forward/i)).toBeInTheDocument();
+    expect(within(emptyState).getByText(/strengthen your resume while you wait/i)).toBeInTheDocument();
     const nextSteps = within(emptyState).getByRole('group', { name: 'Job search next steps' });
     expect(within(nextSteps).getByRole('link', { name: 'Review career matches' })).toHaveAttribute('href', '/results/assessment-1');
     expect(within(nextSteps).getByRole('link', { name: 'Check your resume' })).toHaveAttribute('href', '/ats-resume-checker');

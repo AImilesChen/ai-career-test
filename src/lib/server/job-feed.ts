@@ -74,6 +74,13 @@ export function isFreshJobCache(expiresAt: string, now = Date.now()) {
   return Number.isFinite(expiry) && expiry > now;
 }
 
+export async function buildJobFeedCacheKey(careers: string[], page: number) {
+  const primaryCareer = careers[0]?.trim().toLowerCase() || '';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(primaryCareer));
+  const keywordHash = Array.from(new Uint8Array(digest)).slice(0, 12).map((value) => value.toString(16).padStart(2, '0')).join('');
+  return `job_feed:v2:us:${keywordHash}:${normalizeJobFeedPage(page)}`;
+}
+
 export function normalizeJobFeedPage(page: number) {
   if (!Number.isFinite(page)) return 1;
   return Math.min(3, Math.max(1, Math.floor(page)));
@@ -161,7 +168,7 @@ export async function fetchAdzunaJobs({
   const url = new URL(`https://api.adzuna.com/v1/api/jobs/us/search/${normalizedPage}`);
   url.searchParams.set('app_id', trimmedAppId);
   url.searchParams.set('app_key', trimmedAppKey);
-  url.searchParams.set('what', keywords.join(' OR '));
+  url.searchParams.set('what', keywords[0]);
   url.searchParams.set('results_per_page', '10');
   url.searchParams.set('content-type', 'application/json');
   const controller = new AbortController();
@@ -215,10 +222,8 @@ export async function loadJobFeed(userId: string, assessmentId: string, page = 1
   if (!access) return { access: 'locked' as const, status: 'unavailable' as const, reason: 'configuration_missing' as const, jobs: [], attribution };
   const assessment = await db.prepare('SELECT matches FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
   const careers = parseCareers(assessment?.matches);
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(careers.join('|').toLowerCase()));
-  const keywordHash = Array.from(new Uint8Array(digest)).slice(0, 12).map((value) => value.toString(16).padStart(2, '0')).join('');
   const normalizedPage = normalizeJobFeedPage(page);
-  const cacheKey = `job_feed:us:${keywordHash}:${normalizedPage}`;
+  const cacheKey = await buildJobFeedCacheKey(careers, normalizedPage);
   const cached = await db.prepare('SELECT payload, fetched_at, expires_at FROM job_feed_cache WHERE cache_key = ?').bind(cacheKey).first();
   if (cached && isFreshJobCache(String(cached.expires_at))) {
     const value = parseJobCachePayload(cached.payload);

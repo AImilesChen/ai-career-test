@@ -7,7 +7,7 @@ import {
   reportFailureTransition,
 } from './commerce-remediation';
 import { classifyCoachIntent, generateCoachProviderAnswer, localCoachAnswer, providerSafeCoachPayload } from './coach';
-import { fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob, normalizeJobFeedPage, parseStaleJobCache } from './job-feed';
+import { buildJobFeedCacheKey, fetchAdzunaJobs, isFreshJobCache, normalizeAdzunaJob, normalizeJobFeedPage, parseStaleJobCache } from './job-feed';
 
 describe('hidden report-to-resume add-on', () => {
   const fulfilled = Date.UTC(2026, 0, 1);
@@ -141,12 +141,14 @@ describe('Adzuna adapter', () => {
     expect(JSON.stringify(logger.mock.calls)).not.toContain('secret key');
     expect(JSON.stringify(logger.mock.calls)).not.toContain('appKey');
   });
-  it('trims provider credentials before building the request URL', async () => {
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200, headers: { 'content-type': 'application/json' } }));
-    await fetchAdzunaJobs({ appId: '  id\n', appKey: '\tkey  ', careers: ['Product Designer'], fetcher, logger: vi.fn() });
+  it('trims provider credentials and searches the primary career instead of a literal OR phrase', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [{ id: '1', title: 'Project Manager', company: { display_name: 'Acme' }, location: { display_name: 'Remote' }, description: 'Lead projects', redirect_url: 'https://example.com/job' }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    const result = await fetchAdzunaJobs({ appId: ' id ', appKey: ' key ', careers: ['Product Manager', 'UX Researcher'], fetcher });
+    expect(result).toEqual(expect.objectContaining({ status: 'available' }));
     const url = new URL(String(fetcher.mock.calls[0][0]));
     expect(url.searchParams.get('app_id')).toBe('id');
     expect(url.searchParams.get('app_key')).toBe('key');
+    expect(url.searchParams.get('what')).toBe('Product Manager');
   });
   it('normalizes external page values before URL and cache-key use', () => {
     expect(normalizeJobFeedPage(Number.NaN)).toBe(1);
@@ -154,6 +156,15 @@ describe('Adzuna adapter', () => {
     expect(normalizeJobFeedPage(1.9)).toBe(1);
     expect(normalizeJobFeedPage(-4)).toBe(1);
     expect(normalizeJobFeedPage(999)).toBe(3);
+  });
+  it('uses a v2 cache key derived only from the normalized primary career', async () => {
+    const first = await buildJobFeedCacheKey([' Product Manager ', 'UX Researcher'], 1);
+    const changedSecondary = await buildJobFeedCacheKey(['product manager', 'Data Analyst'], 1);
+    const changedPrimary = await buildJobFeedCacheKey(['UX Researcher', 'Product Manager'], 1);
+    expect(first).toBe(changedSecondary);
+    expect(first).toMatch(/^job_feed:v2:us:[a-f0-9]{24}:1$/);
+    expect(changedPrimary).not.toBe(first);
+    expect(first).not.toContain('Product Manager');
   });
   it('uses a bounded stale cache only when it contains usable jobs', () => {
     const now = Date.UTC(2026, 7, 4);

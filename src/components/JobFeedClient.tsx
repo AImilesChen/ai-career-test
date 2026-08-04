@@ -49,6 +49,11 @@ function formatPostedDate(value: string | null) {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(timestamp);
 }
 
+function formatProviderSummary(value: string) {
+  const summary = value.trim();
+  return /[.!?…]$/.test(summary) ? summary : `${summary}…`;
+}
+
 export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
   const [state, setState] = useState<Feed | null>(null);
   const [error, setError] = useState('');
@@ -189,7 +194,7 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
               </div>
               <div className="job-feed-detail-description">
                 <h3>Role summary</h3>
-                <p>{selectedJob.description}</p>
+                <p>{formatProviderSummary(selectedJob.description)}</p>
               </div>
               <p className="job-feed-provider-note">Job data provided by Adzuna. Review the latest original listing before applying.</p>
               {selectedJob.url && <a className="btn btn-primary job-feed-apply" href={selectedJob.url} target="_blank" rel="noopener noreferrer">Apply on Adzuna <span aria-hidden="true">↗</span></a>}

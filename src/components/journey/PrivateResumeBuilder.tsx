@@ -89,6 +89,7 @@ export function ResumeProjectList() {
 export function NewResumeProject() {
   const searchParams = useSearchParams();
   const selectedTemplate = normalizeTemplate(searchParams.get('template'));
+  const requestedTarget = searchParams.get('target') || '';
   const [title, setTitle] = useState('');
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [targets, setTargets] = useState<Target[]>([]);
@@ -97,7 +98,7 @@ export function NewResumeProject() {
   const [selected, setSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  useEffect(() => { void api<{ candidates: Candidate[]; targets: Target[] }>('/v1/resume-projects?include=ats-candidates').then((value) => { setCandidates(value.candidates); setTargets(value.targets); }).catch(setError); }, []);
+  useEffect(() => { void api<{ candidates: Candidate[]; targets: Target[] }>('/v1/resume-projects?include=ats-candidates').then((value) => { setCandidates(value.candidates); setTargets(value.targets); if (value.targets.some((target) => target.targetId === requestedTarget && target.targetType === 'job')) setTargetJobId(requestedTarget); }).catch(setError); }, [requestedTarget]);
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setSaving(true); setError(null);
     try {

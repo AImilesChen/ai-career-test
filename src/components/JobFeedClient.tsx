@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 
 type UnavailableReason =
@@ -13,7 +13,8 @@ type UnavailableReason =
   | 'provider_invalid_response'
   | 'no_career_matches';
 
-type Job = { id: string; title: string; company: string; location: string; description: string; url: string | null; createdAt: string | null };
+type Job = { id: string; title: string; company: string; location: string; description: string; url: string | null; createdAt: string | null; preference?: string; targetId?: string | null };
+const FILTER_NOW = Date.now();
 
 type Recommendation = {
   careerTitle: string | null;
@@ -28,6 +29,7 @@ type Feed = {
   jobs: Job[];
   recommendation?: Recommendation;
   attribution: { label: string; url: string };
+  hasNextPage?: boolean;
 };
 
 function unavailableCopy(reason?: UnavailableReason) {
@@ -67,6 +69,11 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [location, setLocation] = useState('all');
+  const [remoteOnly, setRemoteOnly] = useState(false);
+  const [postedWithin, setPostedWithin] = useState('any');
+  const [sort, setSort] = useState('newest');
+  const [actionState, setActionState] = useState<Record<string, { message: string; targetId?: string | null }>>({});
   const requestVersion = useRef(0);
   const detailRef = useRef<HTMLElement | null>(null);
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -101,8 +108,24 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
   }, [load]);
   const unavailable = state?.status === 'unavailable' ? unavailableCopy(state.reason) : null;
   const available = state?.status === 'available' ? state : null;
-  const canGoNext = Boolean(available && available.jobs.length === 10 && page < 3);
+  const canGoNext = Boolean(available?.hasNextPage && page < 3);
   const selectedJob = available?.jobs.find((job) => job.id === selectedJobId) ?? null;
+  const locations = useMemo(() => Array.from(new Set(available?.jobs.map((job) => job.location) || [])).sort(), [available]);
+  const visibleJobs = useMemo(() => {
+    const cutoff = postedWithin === 'any' ? null : FILTER_NOW - Number(postedWithin) * 86_400_000;
+    return [...(available?.jobs || [])].filter((job) => location === 'all' || job.location === location)
+      .filter((job) => !remoteOnly || /remote/i.test(job.location))
+      .filter((job) => !cutoff || (job.createdAt ? Date.parse(job.createdAt) >= cutoff : false))
+      .sort((a, b) => sort === 'oldest' ? Date.parse(a.createdAt || '9999') - Date.parse(b.createdAt || '9999') : Date.parse(b.createdAt || '1970') - Date.parse(a.createdAt || '1970'));
+  }, [available, location, postedWithin, remoteOnly, sort]);
+  async function jobAction(job: Job, action: 'save' | 'dismiss') {
+    const csrf = decodeURIComponent(document.cookie.split(';').map((value) => value.trim()).find((value) => value.startsWith('__aict_csrf='))?.slice(12) || '');
+    const response = await fetch('/v1/job-feed/actions', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify({ action, assessmentId, page, job }) });
+    if (!response.ok) { setActionState((current) => ({ ...current, [job.id]: { message: response.status === 401 ? 'Sign in to save jobs.' : 'Job action failed.' } })); return; }
+    const value = await response.json() as { item: { targetId?: string | null } };
+    if (action === 'dismiss') { setState((current) => current ? { ...current, jobs: current.jobs.filter((item) => item.id !== job.id) } : current); setSelectedJobId(null); return; }
+    setActionState((current) => ({ ...current, [job.id]: { message: 'Saved', targetId: value.item.targetId } }));
+  }
   const closeJobDetails = useCallback(() => {
     setSelectedJobId(null);
     detailTriggerRef.current?.focus();
@@ -164,10 +187,18 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
             <button className="btn btn-secondary job-feed-refresh" disabled={loading} onClick={() => void load(page)}>Refresh current page</button>
           </header>
 
+          <div className="job-feed-filters" role="group" aria-label="Filter and sort jobs">
+            <label>Location<select aria-label="Location" value={location} onChange={(event) => setLocation(event.target.value)}><option value="all">All locations</option>{locations.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+            <label><input aria-label="Remote only" type="checkbox" checked={remoteOnly} onChange={(event) => setRemoteOnly(event.target.checked)} /> Remote only</label>
+            <label>Posted date<select aria-label="Posted date" value={postedWithin} onChange={(event) => setPostedWithin(event.target.value)}><option value="any">Any time</option><option value="7">Past 7 days</option><option value="30">Past 30 days</option></select></label>
+            <label>Sort<select aria-label="Sort jobs" value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+            <Link href="/workspace/saved-jobs">Saved Jobs</Link>
+          </div>
+
           <div className="job-feed-workspace">
             <div className="job-feed-list-column">
               <div className="job-feed-list">
-                {available.jobs.map((job) => {
+                {visibleJobs.map((job) => {
                   const postedDate = formatPostedDate(job.createdAt);
                   const isSelected = selectedJobId === job.id;
                   return <article className={`job-feed-card${isSelected ? ' is-selected' : ''}`} key={job.id}>
@@ -228,6 +259,9 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
                 <p>Confirm the full responsibilities, requirements, location, and compensation on the original listing. Use the summary here to decide whether the role deserves a closer look.</p>
               </section>
               <p className="job-feed-provider-note">Job data provided by Adzuna. Review the latest original listing before applying.</p>
+              <div className="job-feed-job-actions" role="group" aria-label="Job actions"><button className="btn btn-secondary" onClick={() => void jobAction(selectedJob, 'save')}>Save job</button><button className="btn btn-secondary" onClick={() => void jobAction(selectedJob, 'dismiss')}>Not interested</button></div>
+              {actionState[selectedJob.id] && <p role="status">{actionState[selectedJob.id].message}</p>}
+              {(actionState[selectedJob.id]?.targetId || selectedJob.targetId) && <nav className="job-feed-tool-links" aria-label="Tools for this job"><Link href={`/workspace/resumes/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Tailor resume for this job</Link><Link href={`/workspace/interview-practice/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Practice interview for this job</Link><Link href={`/ats-resume-checker?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Run ATS check for this job</Link></nav>}
               {selectedJob.url && <a className="btn btn-primary job-feed-apply" href={selectedJob.url} target="_blank" rel="noopener noreferrer">Apply on Adzuna <span aria-hidden="true">↗</span></a>}
             </aside> : <aside className="job-feed-detail job-feed-detail-empty" aria-hidden="true">
               <span aria-hidden="true">↗</span>

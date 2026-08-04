@@ -2,20 +2,33 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { resumeApi, validateResumeFile } from '@/lib/resume-api';
 import { trackCareerEvent } from '@/lib/analytics';
 
 function requestKey() { return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `resume-${Date.now()}`; }
 
-export function ResumeUpload() {
+export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!targetId) return;
+    let active = true;
+    fetch('/v1/job-feed/saved', { credentials: 'same-origin' })
+      .then(async (response) => response.ok ? response.json() : { items: [] })
+      .then((value: { items?: Array<{ targetId?: string | null; description?: string }> }) => {
+        const target = value.items?.find((item) => item.targetId === targetId);
+        if (active && target?.description) setJobDescription(target.description.slice(0, 20_000));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [targetId]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

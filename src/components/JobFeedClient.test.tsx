@@ -91,7 +91,7 @@ describe('JobFeedClient provider states', () => {
       createdAt: '2026-08-02T12:00:00Z',
     }));
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'available', jobs: pageOneJobs, attribution, recommendation }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'available', jobs: pageOneJobs, hasNextPage: true, attribution, recommendation }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         status: 'available',
         jobs: [{ ...pageOneJobs[0], id: 'job-11', title: 'Senior Product Designer' }],

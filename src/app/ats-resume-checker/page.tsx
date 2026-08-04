@@ -18,13 +18,14 @@ const evidence = [
   ['ambiguous', 'Ambiguous', 'The wording needs human review.'],
 ] as const;
 
-export default function AtsResumeCheckerPage() {
+export default async function AtsResumeCheckerPage({ searchParams }: { searchParams: Promise<{ target?: string }> }) {
+  const targetId = String((await searchParams).target || '').slice(0, 180);
   return <main id="main" className="resume-v5-page">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
     <section className="resume-v5-checker"><div className="shell resume-v5-checker-grid">
       <div className="resume-v5-checker-primary">
         <header className="resume-v5-checker-hero"><p className="resume-v5-kicker"><span aria-hidden="true">◎</span> ATS Resume Checker</p><h1>Review your resume with clear evidence</h1><p>Analyze wording and structure against a specific job description. See evidence gaps and semantic mismatches without an invented employer score or a promise of application success.</p></header>
-        <ResumeUpload />
+        <ResumeUpload targetId={targetId} />
       </div>
       <aside className="resume-v5-checker-rail" aria-label="Resume checker details">
         <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span aria-hidden="true">▤</span></div><div className="resume-v5-ledger-row"><span>Anonymous scan</span><strong>1 total</strong></div><p className="resume-v5-overline">Resume Direction Pack</p><div className="resume-v5-ledger-row"><span>Target role / JD</span><strong>1 mapped</strong></div><div className="resume-v5-ledger-row"><span>Tailor iterations</span><strong>3 total</strong></div><div className="resume-v5-ledger-row"><span>Re-scans</span><strong>3 total</strong></div><div className="resume-v5-ledger-row"><span>Export packages</span><strong>5 total</strong></div><small>Usage totals do not automatically reset. One-time purchase limits apply.</small></section>

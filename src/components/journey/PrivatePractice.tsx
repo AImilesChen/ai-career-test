@@ -39,7 +39,7 @@ export function PracticeList() {
   return <main id="main" className="practice-shell"><header className="practice-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Interview practice</h1><p>Write one answer at a time, check its structure, and keep versions private.</p></div><Link className="btn btn-primary" href="/workspace/interview-practice/new">New practice</Link></header><nav className="practice-nav"><Link href="/workspace/action-links">Action links</Link><Link href="/interview-prep">Public question catalog</Link></nav>{items.length ? <section className="practice-grid">{items.map((item) => <article className="practice-card" key={item.id}><span>Version {item.version}</span><h2>{item.catalogItemId.replaceAll('_', ' ')}</h2><p>Updated {item.updatedAt.slice(0, 10)}</p><div><Link className="btn btn-secondary" href={`/workspace/interview-practice/${item.id}`}>Continue</Link><button className="practice-danger" onClick={() => void remove(item.id)}>Delete</button></div></article>)}</section> : <section className="practice-state"><h2>No private practices yet.</h2><p>Choose a reviewed public interview item to start. Nothing is shared publicly.</p><Link className="btn btn-primary" href="/interview-prep">Choose a public question</Link></section>}</main>;
 }
 
-export function NewPractice({ initialItem = '', initialVersion = 1 }: { initialItem?: string; initialVersion?: number }) {
+export function NewPractice({ initialItem = '', initialVersion = 1, initialTarget = '' }: { initialItem?: string; initialVersion?: number; initialTarget?: string }) {
   const [catalogItemId, setCatalogItemId] = useState(initialItem);
   const [catalogItemVersion, setCatalogItemVersion] = useState(initialVersion);
   const [targets, setTargets] = useState<PracticeTarget[] | null>(null);
@@ -49,9 +49,9 @@ export function NewPractice({ initialItem = '', initialVersion = 1 }: { initialI
   useEffect(() => {
     void api<{ targets: PracticeTarget[] }>('/v1/interview-practices?include=targets').then((value) => {
       setTargets(value.targets);
-      setTargetId((current) => current || value.targets[0]?.targetId || '');
+      setTargetId((current) => current || (value.targets.some((target) => target.targetId === initialTarget) ? initialTarget : value.targets[0]?.targetId) || '');
     }).catch(setError);
-  }, []);
+  }, [initialTarget]);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!targetId) return;

@@ -15,7 +15,7 @@ describe('Resume Builder v2 P1 architecture gates', () => {
 
   it('enforces CAS for project, evidence, and suggestion mutations with quoted ETags', () => {
     const source = server();
-    expect(source).toContain("UPDATE resume_projects_v2 SET title=?,status=?,version=version+1");
+    expect(source).toContain("UPDATE resume_projects_v2 SET title=?,status=?,selected_template=?,version=version+1");
     expect(source).toContain("UPDATE resume_evidence_items SET confirmed=1,version=version+1");
     expect(source).toContain("UPDATE resume_suggestions_v2 SET decision=?,version=version+1");
     expect(source).toContain('formatResumeEtag');
@@ -26,7 +26,7 @@ describe('Resume Builder v2 P1 architecture gates', () => {
     const source = server();
     for (const mutation of [
       'createResumeProject', 'patchResumeProject', 'saveResumeDraft', 'patchResumeEvidence',
-      'patchResumeSuggestion', 'createResumeVersion', 'deleteResumeProject', 'createResumeExport',
+      'patchResumeSuggestion', 'polishResumeDraft', 'createResumeVersion', 'deleteResumeProject', 'createResumeExport',
     ]) {
       const start = source.indexOf(`export async function ${mutation}`);
       expect(start, mutation).toBeGreaterThan(-1);
@@ -58,17 +58,31 @@ describe('Resume Builder v2 P1 architecture gates', () => {
     expect(source).toContain('await db().batch!([fence, ...statements])');
   });
 
-  it('makes fact confirmation a separate persisted mutation rather than a draft checkbox', () => {
+  it('uses one final truth confirmation and persists it atomically with version creation', () => {
     const ui = readFileSync(`${root}/src/components/journey/PrivateResumeBuilder.tsx`, 'utf8');
-    expect(ui).toContain('/v1/resume-evidence/');
-    expect(ui).toContain('Confirm this saved fact');
-    expect(ui.slice(ui.indexOf('export function ResumeEditor'))).not.toContain('type="checkbox"');
-    expect(server()).toContain("strictObject(await journeyJson(request), ['confirmed'], ['confirmed'])");
+    expect(ui).toContain('I confirm the information in this resume is accurate and mine to use.');
+    expect(ui).toContain('JSON.stringify({ accuracyConfirmed: true })');
+    expect(server()).toContain('validateResumeVersionInput(await journeyJson(request))');
+    expect(server()).toContain('SET confirmed=1,version=version+1');
   });
 
-  it('locks the template selector while a save is in flight to prevent selection races', () => {
+  it('uses visible template choices and serializes autosaves so generation waits for the latest save', () => {
     const ui = readFileSync(`${root}/src/components/journey/PrivateResumeBuilder.tsx`, 'utf8');
-    expect(ui).toContain('<select aria-label="PDF layout" disabled={saving} value={selectedTemplate}');
+    expect(ui).toContain('<fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend>');
+    expect(ui).toContain('saveQueueRef.current.then(task, task)');
+    expect(ui).toContain('saveQueueRef.current = queued');
+    expect(ui).toContain('if (!await saveDraft(true))');
+  });
+
+  it('uses a separately fenced polish operation compatible with the completion trigger', () => {
+    const source = server();
+    const migration = readFileSync(`${root}/migrations/0022_guided_resume_builder.sql`, 'utf8');
+    expect(source).toContain('const operation = `polish:${projectId}`');
+    expect(source).toContain("evidence_type IN ('summary','experience','project','projects')");
+    expect(source).not.toContain('`draft:${projectId}:polish`');
+    expect(migration).toContain("NEW.operation LIKE 'polish:%'");
+    expect(migration).toContain('id=substr(NEW.operation,8)');
+    expect(migration).toContain("version=json_extract(NEW.response_json,'$.projectVersion')");
   });
 
   it('exposes the evidence mutation through the frozen rewrite surface', () => {

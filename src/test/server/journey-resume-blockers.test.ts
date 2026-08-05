@@ -106,7 +106,7 @@ describe('Resume Builder v2 blocker contracts', () => {
     ]) expect(() => validateCreateResumeProjectInput(body)).toThrowError(expect.objectContaining({ code: 'JSON_REQUIRED', status: 422 }));
   });
 
-  it('blocks unresolved suggestions and selects only accepted evidence with valid lineage', () => {
+  it('blocks unresolved suggestions and preserves original evidence unless improved wording is accepted', () => {
     const evidence = [
       { id: 'accepted', user_asserted: 0, confirmed: 1, fact_text: 'Accepted fact', evidence_type: 'experience', source_type: 'ats_confirmed' },
       { id: 'rejected', user_asserted: 0, confirmed: 1, fact_text: 'Rejected wording', evidence_type: 'experience', source_type: 'ats_confirmed' },
@@ -118,9 +118,9 @@ describe('Resume Builder v2 blocker contracts', () => {
       { id: 'yes', decision: 'accepted', evidence_ids_json: '["accepted"]' },
       { id: 'no', decision: 'rejected', evidence_ids_json: '["rejected"]' },
     ]);
-    expect(selected.evidence.map((item) => item.id)).toEqual(['accepted']);
-    expect(selected.sections[0].evidenceIds).toEqual(['accepted']);
-    expect(JSON.stringify(selected)).not.toContain('Rejected wording');
+    expect(selected.evidence.map((item) => item.id)).toEqual(['accepted', 'rejected']);
+    expect(selected.sections[0].evidenceIds).toEqual(['accepted', 'rejected']);
+    expect(JSON.stringify(selected)).toContain('Rejected wording');
     expect(JSON.stringify(selected)).not.toContain('Unconfirmed claim');
   });
 });

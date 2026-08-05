@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { buildResumePolishRequest, parseResumePolishResponse } from '@/lib/server/resume-polish';
+
+describe('resume AI wording safety', () => {
+  const evidence = [
+    { id: 'resume_evidence_12345678', evidenceType: 'experience', factText: 'Led roadmap planning at Acme and reduced cycle time by 20%.' },
+    { id: 'resume_evidence_87654321', evidenceType: 'skills', factText: 'Product strategy, user research' },
+  ];
+
+  it('builds a bounded direct-provider request that forbids invented facts and preserves user choice', () => {
+    const request = buildResumePolishRequest('deepseek-v4-pro', evidence);
+    expect(request.model).toBe('deepseek-v4-pro');
+    expect(request.thinking).toEqual({ type: 'disabled' });
+    expect(request.max_tokens).toBeLessThanOrEqual(1200);
+    const system = String(request.messages[0]?.content);
+    expect(system).toMatch(/never invent/i);
+    expect(system).toMatch(/employer|company/i);
+    expect(system).toMatch(/education/i);
+    expect(system).toMatch(/project/i);
+    expect(system).toMatch(/skill/i);
+    expect(system).toMatch(/number|metric|result/i);
+    expect(system).toMatch(/JSON/i);
+  });
+
+  it('accepts only one bounded rewrite for every supplied evidence id', () => {
+    const parsed = parseResumePolishResponse(JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: 'Led roadmap planning at Acme, cutting cycle time by 20%.' },
+      { evidenceId: evidence[1].id, suggestionText: 'Product strategy and user research' },
+    ] }), evidence);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].evidenceId).toBe(evidence[0].id);
+  });
+
+  it('rejects unknown ids, missing entries, and newly invented numeric claims', () => {
+    expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: 'Led roadmap planning at Acme and reduced cycle time by 35%.' },
+      { evidenceId: evidence[1].id, suggestionText: 'Product strategy and user research' },
+    ] }), evidence)).toThrow('resume_polish_unsafe_claim');
+    expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: 'Led roadmap planning at Acme.' },
+    ] }), evidence)).toThrow('resume_polish_invalid_response');
+    expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: 'Led roadmap planning at Acme and reduced cycle time by 20%.' },
+      { evidenceId: 'resume_evidence_unknown', suggestionText: 'Invented' },
+    ] }), evidence)).toThrow('resume_polish_invalid_response');
+  });
+
+  it('fails closed on reordered relationships and omitted facts', () => {
+    const relationshipEvidence = [{
+      id: 'resume_evidence_relationships',
+      evidenceType: 'experience',
+      factText: 'Managed sales at Acme and interned at Globex for 6 months.',
+    }];
+    expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [{
+      evidenceId: relationshipEvidence[0].id,
+      suggestionText: 'Managed sales at Globex and interned at Acme for 6 months.',
+    }] }), relationshipEvidence)).toThrow('resume_polish_unsafe_claim');
+    expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [{
+      evidenceId: relationshipEvidence[0].id,
+      suggestionText: 'Managed sales at Acme.',
+    }] }), relationshipEvidence)).toThrow('resume_polish_unsafe_claim');
+  });
+
+  it('fails closed on newly invented nonnumeric facts and entities', () => {
+    const cases = [
+      ['Led roadmap planning at Globex and reduced cycle time by 20%.', 'Product strategy and user research'],
+      ['Led roadmap planning at Acme in California and reduced cycle time by 20%.', 'Product strategy and user research'],
+      ['Led roadmap planning at Acme and reduced cycle time by 20%.', 'Product strategy, user research, Python'],
+      ['Led roadmap planning at Acme and reduced cycle time by 20%.', 'Product strategy and MBA user research'],
+    ];
+    for (const [first, second] of cases) {
+      expect(() => parseResumePolishResponse(JSON.stringify({ suggestions: [
+        { evidenceId: evidence[0].id, suggestionText: first },
+        { evidenceId: evidence[1].id, suggestionText: second },
+      ] }), evidence)).toThrow('resume_polish_unsafe_claim');
+    }
+  });
+});

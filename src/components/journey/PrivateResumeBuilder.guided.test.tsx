@@ -1,0 +1,198 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams('template=modern'),
+}));
+
+import { ResumeEditor } from './PrivateResumeBuilder';
+
+function json(body: unknown, status = 200, etag = '"1"'): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', etag },
+  });
+}
+
+const projectPayload = {
+  project: { id: 'resume_project_12345678', title: 'My resume', template: 'modern', status: 'draft', version: 1, updatedAt: '2026-08-04T00:00:00Z' },
+  evidence: [],
+  sections: [],
+  suggestions: [],
+  versions: [],
+  exports: [],
+};
+
+describe('guided resume builder', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    document.cookie = '__aict_csrf=csrf-test; Path=/';
+  });
+
+  it('guides ordinary users through standard resume sections without internal workflow concepts', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(projectPayload));
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+
+    await screen.findByRole('heading', { name: 'Contact & target role' });
+    expect(screen.getByLabelText('Full name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Target role')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Work experience' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Education' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Skills' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Projects' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add another experience' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add education' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Section')).not.toBeInTheDocument();
+    expect(screen.queryByText('Suggestions')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Evidence:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/PENDING/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Confirm this saved fact')).not.toBeInTheDocument();
+  });
+
+  it('offers optional AI wording, visible template cards, one truth confirmation, and an explained generate action', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(projectPayload));
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+
+    await screen.findByRole('heading', { name: 'Choose your wording' });
+    expect(screen.getByLabelText('Keep my original wording')).toBeChecked();
+    expect(screen.getByLabelText('Improve my resume with AI')).not.toBeChecked();
+
+    const templates = screen.getByRole('group', { name: 'Resume templates' });
+    expect(within(templates).getByRole('radio', { name: /ATS Professional/i })).toBeChecked();
+    expect(within(templates).getByRole('radio', { name: /Modern/i })).toBeInTheDocument();
+    expect(within(templates).getByRole('radio', { name: /Executive/i })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'PDF layout' })).not.toBeInTheDocument();
+
+    const confirm = screen.getByLabelText('I confirm the information in this resume is accurate and mine to use.');
+    expect(confirm).not.toBeChecked();
+    const generate = screen.getByRole('button', { name: 'Generate my resume' });
+    expect(generate).toBeDisabled();
+    expect(screen.getByText(/Add your full name, contact details, target role, and at least one resume section/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Improve my resume with AI'));
+    expect(screen.getByRole('button', { name: 'Improve my wording' })).toBeInTheDocument();
+    expect(screen.getByText(/Only your summary, experience highlights, and project text are sent/)).toBeInTheDocument();
+  });
+
+  it('consumes aggregate revisions from polish and decisions, and resets truth confirmation after each', async () => {
+    const evidenceId = 'resume_evidence_summary_12345678';
+    const suggestionId = 'resume_suggestion_12345678';
+    const completePayload = {
+      ...projectPayload,
+      evidence: [
+        { id: 'resume_evidence_profile_12345678', evidenceType: 'profile', factText: 'Alex Morgan\nalex@example.com\nProduct Manager', details: { fullName: 'Alex Morgan', email: 'alex@example.com', targetRole: 'Product Manager' } },
+        { id: evidenceId, evidenceType: 'summary', factText: 'Product strategy', details: { summary: 'Product strategy' } },
+      ],
+      sections: [],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!init?.method) return json(completePayload, 200, '"1"');
+      if (url.endsWith('/polish')) return json({
+        projectVersion: 2,
+        $etag: '"2"',
+        suggestions: [{ id: suggestionId, evidenceIds: [evidenceId], suggestionText: 'Product strategy', decision: 'pending', version: 1 }],
+      }, 200, '"2"');
+      if (url.includes('/resume-suggestions/')) return json({ projectVersion: 3, $etag: '"3"', suggestion: { version: 2 } }, 200, '"3"');
+      if (url.endsWith('/versions')) return json({ projectVersion: 4, $etag: '"4"', version: { id: 'resume_version_12345678' } }, 201, '"4"');
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+    await screen.findByLabelText('Full name');
+    const confirmation = screen.getByLabelText('I confirm the information in this resume is accurate and mine to use.');
+    fireEvent.click(screen.getByLabelText('Improve my resume with AI'));
+    fireEvent.click(confirmation);
+    fireEvent.click(screen.getByRole('button', { name: 'Improve my wording' }));
+    await screen.findByText('AI option');
+    expect(confirmation).not.toBeChecked();
+
+    fireEvent.click(confirmation);
+    fireEvent.click(screen.getByRole('button', { name: 'Use original' }));
+    await waitFor(() => expect(confirmation).not.toBeChecked());
+
+    fireEvent.click(confirmation);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate my resume' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/versions'))).toBe(true));
+    const versionCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/versions'));
+    expect(new Headers((versionCall?.[1] as RequestInit).headers).get('If-Match')).toBe('"3"');
+  });
+
+  it('serializes an in-flight autosave, the latest edit, and version generation in order', async () => {
+    const completePayload = {
+      ...projectPayload,
+      evidence: [
+        { id: 'resume_evidence_profile_12345678', evidenceType: 'profile', factText: 'Alex Morgan\nalex@example.com\nProduct Manager', details: { fullName: 'Alex Morgan', email: 'alex@example.com', targetRole: 'Product Manager' } },
+        { id: 'resume_evidence_skills_12345678', evidenceType: 'skills', factText: 'Original skill', details: { skills: 'Original skill' } },
+      ],
+      sections: [],
+    };
+    let releaseFirstSave!: (response: Response) => void;
+    const firstSave = new Promise<Response>((resolve) => { releaseFirstSave = resolve; });
+    let draftCount = 0;
+    const callOrder: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!init?.method) return json(completePayload, 200, '"1"');
+      if (url.endsWith('/drafts')) {
+        draftCount += 1;
+        callOrder.push(`draft-${draftCount}`);
+        return draftCount === 1 ? firstSave : json({ version: 3, $etag: '"3"' }, 200, '"3"');
+      }
+      if (url.endsWith('/versions')) {
+        callOrder.push('version');
+        return json({ projectVersion: 4, $etag: '"4"', version: { id: 'resume_version_12345678' } }, 201, '"4"');
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+    const skills = await screen.findByLabelText('Skills');
+    fireEvent.change(skills, { target: { value: 'First edit' } });
+    await waitFor(() => expect(draftCount).toBe(1), { timeout: 2500 });
+
+    fireEvent.change(skills, { target: { value: 'Latest edit' } });
+    fireEvent.click(screen.getByLabelText('I confirm the information in this resume is accurate and mine to use.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate my resume' }));
+    expect(callOrder).toEqual(['draft-1']);
+
+    releaseFirstSave(json({ version: 2, $etag: '"2"' }, 200, '"2"'));
+    await waitFor(() => expect(callOrder).toEqual(['draft-1', 'draft-2', 'version']), { timeout: 2500 });
+    const draftCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/drafts'));
+    expect(JSON.parse(String((draftCalls[1]?.[1] as RequestInit).body)).evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ evidenceType: 'skills', factText: 'Latest edit' }),
+    ]));
+    const versionCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/versions'));
+    expect(new Headers((versionCall?.[1] as RequestInit).headers).get('If-Match')).toBe('"3"');
+  });
+
+  it('preserves legacy projects and unrecognized evidence when saving an edited guided draft', async () => {
+    const legacyPayload = {
+      ...projectPayload,
+      evidence: [
+        { id: 'resume_evidence_projects_12345678', evidenceType: 'projects', factText: 'Legacy portfolio', details: { name: 'Legacy portfolio', highlights: 'Original' }, sourceType: 'user_asserted', userAsserted: true, confirmed: true },
+        { id: 'resume_evidence_award_12345678', evidenceType: 'award', factText: 'Existing award', sourceType: 'ats_confirmed', userAsserted: false, confirmed: true },
+      ],
+      sections: [{ id: 'resume_section_award_12345678', sectionType: 'award', evidenceIds: ['resume_evidence_award_12345678'], position: 0 }],
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json(legacyPayload, 200, '"1"'))
+      .mockResolvedValue(json({ version: 2, $etag: '"2"' }, 200, '"2"'));
+
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+    await screen.findByDisplayValue('Legacy portfolio');
+    expect(screen.getByRole('link', { name: 'Back to resumes' })).toHaveAttribute('href', '/workspace/resumes');
+    fireEvent.change(screen.getByDisplayValue('Original'), { target: { value: 'Updated' } });
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/drafts'))).toBe(true), { timeout: 2500 });
+    const draftCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/drafts'));
+    const body = JSON.parse(String((draftCall?.[1] as RequestInit).body)) as { evidence: Array<{ evidenceType: string; factText: string }>; sections: Array<{ sectionType: string; evidenceIds: string[] }> };
+    expect(body.evidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({ evidenceType: 'projects', factText: 'Legacy portfolio\nUpdated' }),
+      expect.objectContaining({ evidenceType: 'award', factText: 'Existing award' }),
+    ]));
+    expect(body.sections).toEqual(expect.arrayContaining([expect.objectContaining({ sectionType: 'award', evidenceIds: ['resume_evidence_award_12345678'] })]));
+  });
+});

@@ -12,10 +12,7 @@ type Candidate = { id: string; factText: string; confirmedAt?: string };
 type Target = { targetId: string; targetType: 'career' | 'job'; roleTitle: string; companyName?: string | null };
 type Evidence = { id: string; evidenceType: string; factText: string; sourceType: string; userAsserted: boolean; confirmed: boolean; version?: number; etag?: string };
 type Section = { id: string; sectionType: string; evidenceIds: string[]; position: number };
-type Suggestion = { id: string; suggestionText: string; evidenceIds: string[]; decision: string; version: number; etag: string };
-type Version = { id: string; version: number; createdAt: string };
-type ExportItem = { id: string; versionId: string; status: string; objectDeleteAt: string; createdAt: string };
-type ProjectPayload = { etag?: string; project: Project; evidence: Evidence[]; sections: Section[]; suggestions: Suggestion[]; versions: Version[]; exports: ExportItem[] };
+
 type WritableEvidence = Pick<Evidence, 'id' | 'evidenceType' | 'factText' | 'sourceType' | 'userAsserted' | 'confirmed'>;
 type ResumeDraftPayload = { evidence: WritableEvidence[]; sections: Section[]; template: ResumeTemplate };
 
@@ -57,7 +54,20 @@ export function markResumeEvidenceDirty(item: Evidence, factText: string): Evide
 }
 
 const requestKey = () => crypto.randomUUID();
-const evidenceId = () => `resume_evidence_${crypto.randomUUID().replaceAll('-', '')}`;
+const idem = requestKey;
+async function checkedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const options: RequestInit = { credentials: 'same-origin', ...init };
+  let response = await fetch(input, options);
+  if (response.status !== 403 || ['GET', 'HEAD', 'OPTIONS'].includes(String(init?.method || 'GET').toUpperCase())) return response;
+  const error = await response.clone().json().catch(() => null) as { error?: { code?: string } } | null;
+  if (error?.error?.code !== 'CSRF_REJECTED') return response;
+  await fetch('/v1/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+  const headers = new Headers(init?.headers);
+  headers.set('X-CSRF-Token', csrfToken());
+  response = await fetch(input, { ...options, headers });
+  return response;
+}
+
 function csrfToken(): string {
   const entry = document.cookie.split(';').map((item) => item.trim()).find((item) => item.startsWith('__aict_csrf='));
   return entry ? decodeURIComponent(entry.slice('__aict_csrf='.length)) : '';
@@ -207,64 +217,321 @@ export function NewResumeProject() {
 }
 
 export function ResumeEditor({ projectId }: { projectId: string }) {
-  const searchParams = useSearchParams();
-  const requestedTemplate = searchParams.get('template');
-  const [selectedTemplate, setSelectedTemplate] = useState<ResumeTemplate>(() => normalizeTemplate(requestedTemplate));
-  const [data, setData] = useState<ProjectPayload | null>(null);
-  const [evidence, setEvidence] = useState<Evidence[]>([]);
-  const [sectionType, setSectionType] = useState('experience');
-  const [saving, setSaving] = useState(false);
-  const [state, setState] = useState('Saved');
-  const [error, setError] = useState<ApiError | null>(null);
-  const templateDirty = useRef(false);
+  type Details = Record<string, string>;
+  type Entry = { id: string; details: Details; evidenceType?: string };
+  type SavedSuggestion = { id: string; evidenceIds: string[]; suggestionText: string; decision: 'pending' | 'accepted' | 'rejected'; version: number };
+  type EditorPayload = {
+    project: { title: string; version: number; template?: ResumeTemplate };
+    evidence: Array<{ id: string; evidenceType: string; factText: string; details?: Details | null; sourceType?: string; userAsserted?: boolean; confirmed?: boolean; version?: number }>;
+    sections?: Section[];
+    suggestions?: SavedSuggestion[];
+    versions: Array<{ id: string }>;
+    exports: Array<{ id: string; versionId: string; status: string }>;
+  };
+
+  const [payload, setPayload] = useState<EditorPayload | null>(null);
+  const [profile, setProfile] = useState<Details>({ fullName: '', email: '', phone: '', targetRole: '', summary: '' });
+  const [skills, setSkills] = useState('');
+  const [experiences, setExperiences] = useState<Entry[]>([]);
+  const [projects, setProjects] = useState<Entry[]>([]);
+  const [education, setEducation] = useState<Entry[]>([]);
+  const [template, setTemplate] = useState<ResumeTemplate>('modern');
+  const [wordingMode, setWordingMode] = useState<'original' | 'ai'>('original');
+  const [suggestions, setSuggestions] = useState<SavedSuggestion[]>([]);
+  const [accuracyConfirmed, setAccuracyConfirmed] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'idle' | 'saving' | 'saved' | 'error'>('loading');
+  const [action, setAction] = useState<'polish' | 'decision' | 'generate' | 'download' | null>(null);
+  const [message, setMessage] = useState('');
+  const [generatedVersionId, setGeneratedVersionId] = useState<string | null>(null);
+  const etagRef = useRef('"resume-1"');
+  const versionRef = useRef(1);
+  const loadedRef = useRef(false);
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const hydratedDraftRef = useRef(false);
+  const lastSavedContentHashRef = useRef('');
+  const lastSavedTemplateRef = useRef<ResumeTemplate>('modern');
+
+  const markOutputChanged = () => {
+    setAccuracyConfirmed(false);
+    setGeneratedVersionId(null);
+  };
+  const updateProfile = (name: string, value: string) => { markOutputChanged(); setProfile((current) => ({ ...current, [name]: value })); };
+  const updateEntry = (setter: React.Dispatch<React.SetStateAction<Entry[]>>, entryId: string, name: string, value: string) => { markOutputChanged(); setter((items) => items.map((item) => item.id === entryId ? { ...item, details: { ...item.details, [name]: value } } : item)); };
+  const addEntry = (setter: React.Dispatch<React.SetStateAction<Entry[]>>, kind: string, details: Details) => { markOutputChanged(); setter((items) => [...items, { id: `resume_evidence_${kind}_${crypto.randomUUID()}`, details }]); };
+
   const load = useCallback(async () => {
-    try { const value = await api<ProjectPayload>(`/v1/resume-projects/${encodeURIComponent(projectId)}`); setData(value); setEvidence(value.evidence); setSelectedTemplate((current) => templateAfterProjectReload(value.project.template || null, current, templateDirty.current)); }
-    catch (caught) { setError(caught as ApiError); }
+    setStatus('loading'); setMessage('');
+    try {
+      const response = await fetch(`/v1/resume-projects/${projectId}`, { cache: 'no-store' });
+      const next = await response.json() as EditorPayload & { $etag?: string };
+      if (!response.ok) throw new Error('load');
+      setPayload(next);
+      versionRef.current = Number(next.project.version || 1);
+      etagRef.current = next.$etag || `"${versionRef.current}"`;
+      setTemplate(next.project.template || 'modern');
+      setSuggestions(next.suggestions || []);
+      setGeneratedVersionId(next.versions?.[0]?.id || null);
+      const byType = (kind: string) => next.evidence.filter((item) => item.evidenceType === kind);
+      const profileItem = byType('profile')[0];
+      if (profileItem?.details) setProfile((current) => ({ ...current, ...profileItem.details }));
+      else if (profileItem?.factText) {
+        const lines = profileItem.factText.split('\n');
+        setProfile((current) => ({ ...current, fullName: lines[0] || '', email: lines[1] || '', targetRole: lines[2] || '' }));
+      }
+      setSkills(byType('skills')[0]?.details?.skills || byType('skills')[0]?.factText || '');
+      const summaryItem = byType('summary')[0];
+      if (summaryItem) setProfile((current) => ({ ...current, summary: summaryItem.details?.summary || summaryItem.factText || '' }));
+      setExperiences(byType('experience').map((item) => ({ id: item.id, details: item.details || { highlights: item.factText } })));
+      setProjects(next.evidence.filter((item) => item.evidenceType === 'project' || item.evidenceType === 'projects').map((item) => ({ id: item.id, evidenceType: item.evidenceType, details: item.details || { highlights: item.factText } })));
+      setEducation(byType('education').map((item) => ({ id: item.id, details: item.details || { school: item.factText } })));
+      loadedRef.current = true;
+      setStatus('idle');
+    } catch { setStatus('error'); setMessage('Your resume could not be loaded. Try again.'); }
   }, [projectId]);
+
   useEffect(() => { void load(); }, [load]);
-  const unconfirmed = useMemo(() => evidence.filter((item) => item.userAsserted && !item.confirmed).length, [evidence]);
-  const pendingSuggestions = useMemo(() => data?.suggestions.filter((item) => item.decision === 'pending').length || 0, [data]);
-  function addFact() { setEvidence((current) => [...current, { id: evidenceId(), evidenceType: sectionType, factText: '', sourceType: 'user_asserted', userAsserted: true, confirmed: false }]); setState('Unsaved changes'); }
-  async function saveDraft() {
-    if (!data) return; setSaving(true); setError(null); setState('Saving…');
-    const draft = serializeResumeDraft(evidence, projectId, selectedTemplate);
+
+  const draft = useMemo(() => {
+    const evidence: Array<{ id: string; evidenceType: string; factText: string; details?: Details; sourceType?: string; userAsserted?: boolean; confirmed?: boolean }> = [];
+    const sections: Array<{ id: string; sectionType: string; evidenceIds: string[]; position: number }> = [];
+    const add = (id: string, evidenceType: string, details: Details, values: string[]) => {
+      const factText = values.map((value) => (value || '').trim()).filter(Boolean).join('\n');
+      if (!factText) return;
+      evidence.push({ id, evidenceType, factText, details });
+      sections.push({ id: `resume_section_${evidenceType}_${id.slice(-16)}`, sectionType: evidenceType, evidenceIds: [id], position: sections.length });
+    };
+    const projectKey = projectId.replace(/[^A-Za-z0-9]/g, '').slice(-48) || 'draft';
+    const existingByType = (kind: string) => payload?.evidence.find((item) => item.evidenceType === kind);
+    const profileItem = existingByType('profile');
+    const summaryItem = existingByType('summary');
+    const skillsItem = existingByType('skills');
+    add(profileItem?.id || `resume_evidence_profile_${projectKey}`, 'profile', profile, [profile.fullName, profile.email, profile.phone, profile.targetRole]);
+    if (profile.summary.trim()) add(summaryItem?.id || `resume_evidence_summary_${projectKey}`, 'summary', { summary: profile.summary }, [profile.summary]);
+    if (skills.trim()) add(skillsItem?.id || `resume_evidence_skills_${projectKey}`, 'skills', { skills }, [skills]);
+    experiences.forEach((item) => add(item.id, 'experience', item.details, [item.details.role, item.details.employer, item.details.dates, item.details.highlights]));
+    projects.forEach((item) => add(item.id, item.evidenceType === 'projects' ? 'projects' : 'project', item.details, [item.details.name, item.details.role, item.details.link, item.details.highlights]));
+    education.forEach((item) => add(item.id, 'education', item.details, [item.details.school, item.details.qualification, item.details.dates]));
+    const representedIds = new Set([
+      profileItem?.id,
+      summaryItem?.id,
+      skillsItem?.id,
+      ...experiences.map((item) => item.id),
+      ...projects.map((item) => item.id),
+      ...education.map((item) => item.id),
+    ].filter((value): value is string => Boolean(value)));
+    const preserved = (payload?.evidence || []).filter((item) => !representedIds.has(item.id));
+    const preservedIds = new Set(preserved.map((item) => item.id));
+    for (const item of preserved) {
+      evidence.push({
+        id: item.id,
+        evidenceType: item.evidenceType,
+        factText: item.factText,
+        ...(item.details ? { details: item.details } : {}),
+        sourceType: item.sourceType,
+        userAsserted: item.userAsserted,
+        confirmed: item.confirmed,
+      });
+    }
+    for (const item of payload?.sections || []) {
+      const evidenceIds = item.evidenceIds.filter((evidenceId) => preservedIds.has(evidenceId));
+      if (evidenceIds.length) sections.push({ ...item, evidenceIds, position: sections.length });
+    }
+    return { evidence, sections, template };
+  }, [profile, skills, experiences, projects, education, template, projectId, payload]);
+
+  const draftContentHash = useMemo(() => JSON.stringify({ evidence: draft.evidence, sections: draft.sections }), [draft.evidence, draft.sections]);
+
+  useEffect(() => {
+    if (!loadedRef.current || hydratedDraftRef.current) return;
+    lastSavedContentHashRef.current = draftContentHash;
+    lastSavedTemplateRef.current = template;
+    hydratedDraftRef.current = true;
+  }, [draftContentHash, template]);
+
+  useEffect(() => {
+    if (!hydratedDraftRef.current) return;
+    setAccuracyConfirmed(false);
+  }, [draftContentHash, template]);
+
+  const saveDraft = useCallback(async (quiet = false): Promise<boolean> => {
+    if (!loadedRef.current) return false;
+    const queuedDraft = draft;
+    const queuedContentHash = draftContentHash;
+    const queuedTemplate = template;
+    const task = async (): Promise<boolean> => {
+      const contentChanged = lastSavedContentHashRef.current !== queuedContentHash;
+      const templateChanged = lastSavedTemplateRef.current !== queuedTemplate;
+      if (!contentChanged && !templateChanged) {
+        if (!quiet) setStatus('saved');
+        return true;
+      }
+      if (!quiet) setStatus('saving');
+      try {
+        const response = await checkedFetch(contentChanged ? `/v1/resume-projects/${projectId}/drafts` : `/v1/resume-projects/${projectId}`, {
+          method: contentChanged ? 'PUT' : 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': etagRef.current },
+          body: JSON.stringify(contentChanged ? queuedDraft : { template: queuedTemplate }),
+        });
+        const next = await response.json() as { $etag?: string; version?: number; error?: { code?: string } };
+        if (!response.ok) throw new Error(next.error?.code || 'save');
+        versionRef.current = Number(next.version || versionRef.current + 1);
+        etagRef.current = next.$etag || `"${versionRef.current}"`;
+        lastSavedContentHashRef.current = queuedContentHash;
+        lastSavedTemplateRef.current = queuedTemplate;
+        if (contentChanged) setSuggestions([]);
+        if (!quiet) { setStatus('saved'); setMessage(''); }
+        return true;
+      } catch {
+        setStatus('error');
+        setMessage('Changes were not saved. Your entries are still here—try again.');
+        return false;
+      }
+    };
+    const queued = saveQueueRef.current.then(task, task);
+    saveQueueRef.current = queued;
+    return queued;
+  }, [draft, draftContentHash, projectId, template]);
+
+  useEffect(() => {
+    if (!loadedRef.current) return;
+    const timer = window.setTimeout(() => { void saveDraft(); }, 700);
+    return () => window.clearTimeout(timer);
+  }, [draftContentHash, draft.evidence.length, template, saveDraft]);
+
+  const missing = useMemo(() => {
+    const items: string[] = [];
+    if (!profile.fullName.trim()) items.push('Full name');
+    if (!profile.email.trim() && !profile.phone.trim()) items.push('Email or phone');
+    if (!profile.targetRole.trim()) items.push('Target role');
+    const hasContent = Boolean(profile.summary.trim() || skills.trim() || experiences.some((item) => Object.values(item.details).some((value) => value.trim())) || projects.some((item) => Object.values(item.details).some((value) => value.trim())) || education.some((item) => Object.values(item.details).some((value) => value.trim())));
+    if (!hasContent) items.push('At least one content section');
+    if (!accuracyConfirmed) items.push('Truth confirmation');
+    return items;
+  }, [profile, skills, experiences, projects, education, accuracyConfirmed]);
+
+  const improve = async () => {
+    markOutputChanged();
+    setAction('polish'); setMessage('');
+    if (!await saveDraft(true)) { setAction(null); return; }
     try {
-      const saved = await api<{ etag?: string }>(`/v1/resume-projects/${encodeURIComponent(projectId)}/drafts`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': data.etag || `"${data.project.version}"` }, body: JSON.stringify(draft) });
-      if (saved.etag) setData((current) => current ? { ...current, etag: saved.etag } : current);
-      templateDirty.current = false;
-      await load(); setState('Saved');
-    } catch (caught) { setError(caught as ApiError); setState('Not saved'); } finally { setSaving(false); }
-  }
-  async function confirmEvidence(item: Evidence) {
-    if (!item.etag) return;
-    setSaving(true); setError(null);
+      const response = await checkedFetch(`/v1/resume-projects/${projectId}/polish`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': etagRef.current }, body: '{}',
+      });
+      const next = await response.json() as { $etag?: string; projectVersion?: number; suggestions?: SavedSuggestion[] };
+      if (!response.ok || !next.suggestions) throw new Error('polish');
+      versionRef.current = Number(next.projectVersion || versionRef.current + 1);
+      etagRef.current = next.$etag || `"${versionRef.current}"`;
+      setSuggestions(next.suggestions);
+      setAccuracyConfirmed(false);
+    } catch {
+      setWordingMode('original');
+      setMessage('AI wording is unavailable. Your original text is safe and you can still generate.');
+    } finally { setAction(null); }
+  };
+
+  const decideSuggestion = async (suggestion: SavedSuggestion, decision: 'accepted' | 'rejected') => {
+    markOutputChanged();
+    setAction('decision');
+    setMessage('');
     try {
-      await api(`/v1/resume-evidence/${encodeURIComponent(item.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': item.etag }, body: JSON.stringify({ confirmed: true }) });
-      await load(); setState('Fact confirmed');
-    } catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
-  }
-  async function decide(suggestion: Suggestion, decision: 'accepted' | 'rejected') {
-    try { await api(`/v1/resume-suggestions/${encodeURIComponent(suggestion.id)}`, { method: 'PATCH', headers: { 'Idempotency-Key': requestKey(), 'If-Match': suggestion.etag }, body: JSON.stringify({ decision }) }); await load(); }
-    catch (caught) { setError(caught as ApiError); }
-  }
-  async function createVersion() {
-    if (!data || unconfirmed || pendingSuggestions) return; setSaving(true); setError(null);
-    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}/versions`, { method: 'POST', headers: { 'Idempotency-Key': requestKey(), 'If-Match': data.etag || `"${data.project.version}"` }, body: '{}' }); await load(); setState('Version created'); }
-    catch (caught) { setError(caught as ApiError); } finally { setSaving(false); }
-  }
-  async function exportPdf() {
-    const latest = data?.versions[0]; if (!latest) return; setSaving(true); setError(null);
+      const response = await checkedFetch(`/v1/resume-suggestions/${suggestion.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': `"${suggestion.version}"` }, body: JSON.stringify({ decision }),
+      });
+      const next = await response.json() as { $etag?: string; projectVersion?: number; suggestion?: { version?: number } };
+      if (!response.ok) throw new Error('decision');
+      versionRef.current = Number(next.projectVersion || versionRef.current + 1);
+      etagRef.current = next.$etag || `"${versionRef.current}"`;
+      setSuggestions((items) => items.map((item) => item.id === suggestion.id ? { ...item, decision, version: Number(next.suggestion?.version || item.version + 1) } : item));
+    } catch { setMessage('That wording choice was not saved. Try again.'); }
+    finally { setAction(null); }
+  };
+
+  const generate = async () => {
+    if (missing.length) return;
+    setAction('generate'); setMessage('');
+    if (!await saveDraft(true)) { setAction(null); return; }
     try {
-      const result = await api<{ export: { downloadUrl: string } }>(`/v1/resume-versions/${encodeURIComponent(latest.id)}/exports`, { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: JSON.stringify({ template: normalizeTemplate(selectedTemplate) }) });
-      location.assign(result.export.downloadUrl);
-    } catch (caught) { setError(caught as ApiError); setSaving(false); }
-  }
-  async function remove() {
-    if (!confirm('Delete this private resume project and revoke its downloads?')) return;
-    try { await api(`/v1/resume-projects/${encodeURIComponent(projectId)}`, { method: 'DELETE', headers: { 'Idempotency-Key': requestKey() }, body: '{}' }); location.assign('/workspace/resumes'); }
-    catch (caught) { setError(caught as ApiError); }
-  }
-  if (error && !data) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes/${projectId}`} /></main>;
-  if (!data) return <main id="main" className="resume-shell"><p role="status">Loading private resume…</p></main>;
-  return <main id="main" className="resume-shell"><header className="resume-editor-head"><div><Link className="growth-back" href="/workspace/resumes">← My resumes</Link><span className="growth-eyebrow">Private · evidence-first</span><h1>{data.project.title}</h1></div><strong className="resume-save-state" role="status">{state}</strong></header>{error && <p className="growth-inline-error" role="alert">{error.message}</p>}<div className="resume-editor-grid"><section className="resume-writing"><div className="resume-section-head"><div><h2>Your facts</h2><p>Add only facts you can stand behind. The system does not verify user-entered claims.</p></div><label>Section<select value={sectionType} onChange={(event) => setSectionType(event.target.value)}><option value="summary">Summary</option><option value="experience">Experience</option><option value="education">Education</option><option value="skills">Skills</option><option value="projects">Projects</option></select></label></div>{evidence.map((item, index) => <article className="resume-fact" key={item.id}><label>{item.evidenceType.replaceAll('_', ' ')} fact<textarea maxLength={4000} value={item.factText} onChange={(event) => { const factText = event.target.value; setEvidence((current) => current.map((candidate, i) => i === index ? markResumeEvidenceDirty(candidate, factText) : candidate)); setState('Unsaved changes'); }} /></label>{item.userAsserted && (item.confirmed ? <p className="resume-confirm-message">Confirmed fact.</p> : item.etag ? <button className="btn btn-secondary" disabled={saving} onClick={() => void confirmEvidence(item)}>Confirm this saved fact</button> : <p className="resume-confirm-message">Save this draft before confirming the fact.</p>)}<button className="resume-remove" onClick={() => { setEvidence((current) => current.filter((_, i) => i !== index)); setState('Unsaved changes'); }}>Remove fact</button></article>)}<button className="btn btn-secondary" onClick={addFact}>Add {sectionType} fact</button><div className="resume-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void saveDraft()}>Save draft</button><button className="btn btn-secondary" disabled={saving || Boolean(unconfirmed) || Boolean(pendingSuggestions) || !evidence.length} onClick={() => void createVersion()}>Create version</button><label>PDF layout<select aria-label="PDF layout" disabled={saving} value={selectedTemplate} onChange={(event) => { templateDirty.current = true; setSelectedTemplate(normalizeTemplate(event.target.value)); setState('Unsaved changes'); }}>{RESUME_TEMPLATE_OPTIONS.map((option) => <option key={option.key} value={option.key}>{option.name}</option>)}</select></label><button className="btn btn-secondary" disabled={saving || !data.versions.length} onClick={() => void exportPdf()}>Export latest PDF</button></div>{unconfirmed > 0 && <p className="resume-warning" role="status">Confirm {unconfirmed} user-entered {unconfirmed === 1 ? 'fact' : 'facts'} before creating a version.</p>}</section><aside className="resume-sidebar"><section><h2>Suggestions</h2><p>Every suggestion shows its evidence link. You decide before it can enter a version.</p>{data.suggestions.length ? data.suggestions.map((item) => <article className="resume-suggestion" key={item.id}><p>{item.suggestionText}</p><small>Evidence: {item.evidenceIds.join(', ') || 'None'}</small><strong>{item.decision}</strong>{item.decision === 'pending' && <div><button onClick={() => void decide(item, 'accepted')}>Accept</button><button onClick={() => void decide(item, 'rejected')}>Reject</button></div>}</article>) : <p>No suggestions yet. Save a draft to create evidence-backed wording candidates.</p>}</section><section><h2>Versions</h2><ol>{data.versions.map((item) => <li key={item.id}>Version {item.version} · {item.createdAt.slice(0, 10)}</li>)}</ol></section><section><h2>Private retention</h2><p>Project data: 30 days. Export objects: 7 days. Download handles: 15 minutes.</p><button className="practice-danger" onClick={() => void remove()}>Delete project</button></section></aside></div></main>;
+      const pending = suggestions.filter((item) => item.decision === 'pending');
+      for (const suggestion of pending) {
+        const response = await checkedFetch(`/v1/resume-suggestions/${suggestion.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': `"${suggestion.version}"` }, body: JSON.stringify({ decision: 'rejected' }),
+        });
+        const nextDecision = await response.json() as { $etag?: string; projectVersion?: number };
+        if (!response.ok) throw new Error('decision');
+        versionRef.current = Number(nextDecision.projectVersion || versionRef.current + 1);
+        etagRef.current = nextDecision.$etag || `"${versionRef.current}"`;
+        setAccuracyConfirmed(false);
+      }
+      const response = await checkedFetch(`/v1/resume-projects/${projectId}/versions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': etagRef.current }, body: JSON.stringify({ accuracyConfirmed: true }),
+      });
+      const next = await response.json() as { $etag?: string; projectVersion?: number; id?: string; version?: { id?: string } };
+      if (!response.ok) throw new Error('generate');
+      versionRef.current = Number(next.projectVersion || versionRef.current + 1);
+      etagRef.current = next.$etag || `"${versionRef.current}"`;
+      setGeneratedVersionId(next.version?.id || next.id || 'latest');
+      setSuggestions((items) => items.map((item) => item.decision === 'pending' ? { ...item, decision: 'rejected' } : item));
+      setMessage('Your resume is ready. Preview it or download the PDF.');
+    } catch { setMessage('Your resume could not be generated. Your information is safe—try again.'); }
+    finally { setAction(null); }
+  };
+
+  const download = async () => {
+    if (!generatedVersionId) return;
+    setAction('download'); setMessage('');
+    try {
+      const response = await checkedFetch(`/v1/resume-versions/${generatedVersionId}/exports`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem() }, body: JSON.stringify({ template }),
+      });
+      const next = await response.json() as { export?: { downloadUrl?: string } };
+      if (!response.ok) throw new Error('download');
+      const url = next.export?.downloadUrl;
+      if (url) window.location.assign(url);
+      else setMessage('Your PDF is ready in this private workspace.');
+    } catch { setMessage('The PDF could not be prepared. Try again.'); }
+    finally { setAction(null); }
+  };
+
+  if (status === 'loading') return <div className="workspace-shell"><p>Loading your resume…</p></div>;
+  if (!payload) return <div className="workspace-shell"><p className="journey-error">{message}</p><button className="button button-primary" type="button" onClick={() => void load()}>Try again</button></div>;
+
+  const templateOptions: Array<{ value: ResumeTemplate; name: string; use: string }> = [
+    { value: 'modern', name: 'ATS Professional', use: 'Best default for most roles and applicant tracking systems.' },
+    { value: 'contemporary-clean', name: 'Modern', use: 'A clean visual hierarchy for product, creative, and growth roles.' },
+    { value: 'executive', name: 'Executive', use: 'Leadership emphasis for senior and management roles.' },
+  ];
+
+  return <div className="workspace-shell resume-guided-shell">
+    <header className="resume-guided-header"><div><p className="eyebrow">Private Resume Builder</p><h1>{payload.project.title}</h1><p className="workspace-lede">Fill in your information once, choose a style, and generate a private PDF.</p></div><Link className="button button-secondary" href="/workspace/resumes">Back to resumes</Link></header>
+    <div className="resume-guided-grid">
+      <main className="workspace-main-column" inert={action !== null}>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>1</span><div><h2>Contact & target role</h2><p>Required information used at the top of your resume.</p></div></div>
+          <div className="resume-field-grid"><label>Full name<input value={profile.fullName} onChange={(event) => updateProfile('fullName', event.target.value)} autoComplete="name" /></label><label>Email<input type="email" value={profile.email} onChange={(event) => updateProfile('email', event.target.value)} autoComplete="email" /></label><label>Phone<input value={profile.phone} onChange={(event) => updateProfile('phone', event.target.value)} autoComplete="tel" /></label><label>Target role<input value={profile.targetRole} onChange={(event) => updateProfile('targetRole', event.target.value)} /></label></div>
+          <label>Professional summary<textarea rows={4} value={profile.summary} onChange={(event) => updateProfile('summary', event.target.value)} placeholder="A short overview of your experience and strengths." /></label>
+        </section>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>2</span><div><h2>Work experience</h2><p>Add your most relevant roles. You can skip this section.</p></div></div>
+          {experiences.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Experience {index + 1}</h3><div className="resume-field-grid"><label>Job title<input value={entry.details.role || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'role', event.target.value)} /></label><label>Employer<input value={entry.details.employer || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'employer', event.target.value)} /></label><label>Dates<input value={entry.details.dates || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'dates', event.target.value)} placeholder="2022–Present" /></label></div><label>Highlights<textarea rows={4} value={entry.details.highlights || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'highlights', event.target.value)} /></label></div>)}
+          <button className="button button-secondary" type="button" onClick={() => addEntry(setExperiences, 'experience', { role: '', employer: '', dates: '', highlights: '' })}>Add another experience</button>
+        </section>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>3</span><div><h2>Skills</h2><p>List skills that support your target role.</p></div></div><label>Skills<textarea rows={4} value={skills} onChange={(event) => { markOutputChanged(); setSkills(event.target.value); }} placeholder="Product strategy, user research, analytics" /></label></section>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>4</span><div><h2>Projects</h2><p>Add selected work, portfolio projects, or independent projects. Optional.</p></div></div>
+          {projects.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Project {index + 1}</h3><div className="resume-field-grid"><label>Project name<input value={entry.details.name || ''} onChange={(event) => updateEntry(setProjects, entry.id, 'name', event.target.value)} /></label><label>Your role<input value={entry.details.role || ''} onChange={(event) => updateEntry(setProjects, entry.id, 'role', event.target.value)} /></label><label>Link<input value={entry.details.link || ''} onChange={(event) => updateEntry(setProjects, entry.id, 'link', event.target.value)} /></label></div><label>Highlights<textarea rows={4} value={entry.details.highlights || ''} onChange={(event) => updateEntry(setProjects, entry.id, 'highlights', event.target.value)} /></label></div>)}
+          <button className="button button-secondary" type="button" onClick={() => addEntry(setProjects, 'project', { name: '', role: '', link: '', highlights: '' })}>Add project</button>
+        </section>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>5</span><div><h2>Education</h2><p>Add relevant education or credentials. Optional.</p></div></div>
+          {education.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Education {index + 1}</h3><div className="resume-field-grid"><label>School or provider<input value={entry.details.school || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'school', event.target.value)} /></label><label>Qualification<input value={entry.details.qualification || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'qualification', event.target.value)} /></label><label>Dates<input value={entry.details.dates || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'dates', event.target.value)} /></label></div></div>)}
+          <button className="button button-secondary" type="button" onClick={() => addEntry(setEducation, 'education', { school: '', qualification: '', dates: '' })}>Add education</button>
+        </section>
+      </main>
+      <aside className="workspace-side-column resume-build-panel">
+        <section className="journey-card"><p className="eyebrow">Wording</p><h2>Choose your wording</h2><label className="resume-choice"><input aria-label="Keep my original wording" type="radio" name="wording" checked={wordingMode === 'original'} disabled={action !== null} onChange={() => setWordingMode('original')} /> <span><strong>Keep my original wording</strong><small>Generate without AI. You can edit any field first.</small></span></label><label className="resume-choice"><input aria-label="Improve my resume with AI" type="radio" name="wording" checked={wordingMode === 'ai'} disabled={action !== null} onChange={() => setWordingMode('ai')} /> <span><strong>Improve my resume with AI</strong><small>Optional. AI may improve clarity and ATS phrasing, but cannot add facts.</small></span></label>
+          {wordingMode === 'ai' && <button className="button button-secondary" type="button" disabled={action !== null || !draft.evidence.some((item) => ['summary', 'experience', 'project', 'projects'].includes(item.evidenceType) && item.factText.trim())} onClick={() => void improve()}>{action === 'polish' ? 'Improving…' : 'Improve my wording'}</button>}
+          {wordingMode === 'ai' && <p className="journey-note">Only your summary, experience highlights, and project text are sent to the configured AI provider. Contact details, skills, education, and unsupported legacy fields stay private. AI must not invent facts; review every change before using it.</p>}
+          {suggestions.map((suggestion) => { const original = draft.evidence.find((item) => item.id === suggestion.evidenceIds[0])?.factText || ''; return <article className="resume-wording-review" key={suggestion.id}><div><strong>Original</strong><p>{original}</p></div><div><strong>AI option</strong><p>{suggestion.suggestionText}</p></div><div className="button-row"><button className="button button-secondary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'rejected')}>Use original</button><button className="button button-primary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'accepted')}>Use AI wording</button></div></article>; })}
+        </section>
+        <fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend>{templateOptions.map((option) => <label className={`resume-template-card${template === option.value ? ' is-selected' : ''}`} key={option.value}><input type="radio" name="template" value={option.value} checked={template === option.value} onChange={() => { markOutputChanged(); setTemplate(option.value); }} /><span><strong>{option.name}</strong><small>{option.use}</small><em>Preview: {option.name}</em></span></label>)}<details><summary>More templates</summary><div className="resume-more-templates">{RESUME_TEMPLATE_OPTIONS.filter((item) => !templateOptions.some((option) => option.value === item.key)).map((item) => <label key={item.key}><input type="radio" name="template" checked={template === item.key} onChange={() => { markOutputChanged(); setTemplate(item.key); }} /> {item.name}</label>)}</div></details></fieldset>
+        <section className="journey-card resume-generate-card"><label className="resume-truth"><input type="checkbox" checked={accuracyConfirmed} disabled={action !== null} onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> <span>I confirm the information in this resume is accurate and mine to use.</span></label>{missing.length > 0 && <div className="resume-missing" role="status"><p>Add your full name, contact details, target role, and at least one resume section. Then confirm the information once.</p><strong>To generate, add:</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}<button className="button button-primary resume-primary-action" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{action === 'generate' ? 'Generating…' : 'Generate my resume'}</button><div className="button-row"><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => setMessage('Your generated resume is ready to preview in the downloaded PDF.')}>Preview resume</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>{action === 'download' ? 'Preparing PDF…' : 'Download PDF'}</button></div><p className={`resume-save-state resume-save-${status}`} aria-live="polite">{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</p>{message && <p className={status === 'error' ? 'journey-error' : 'journey-note'} role="status">{message}</p>}</section>
+      </aside>
+    </div>
+  </div>;
 }

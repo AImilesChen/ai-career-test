@@ -1,13 +1,15 @@
 import { JourneyError } from '@/lib/journey-contract';
-import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
+import { isResumeTemplate, normalizeResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
 import { buildPdf } from './resume-pipeline';
 import { constantTimeEqual } from './crypto';
 import { env } from './env';
 import { journeyJson, publicJourneyEnabled, requireJourneyAccess, type JourneyDb } from './journey';
 import { getCsrfTokenFromHeader } from './session';
+import { generateResumePolish } from './resume-polish';
 
 type Row = Record<string, unknown>;
-type EvidenceInput = { id?: string; evidenceType: string; factText: string; sourceType?: string; userAsserted?: boolean; confirmed?: boolean };
+type EvidenceDetails = Record<string, string>;
+type EvidenceInput = { id?: string; evidenceType: string; factText: string; details?: EvidenceDetails; sourceType?: string; userAsserted?: boolean; confirmed?: boolean };
 type CreateProjectInput = { title: string; targetCareerId: string | null; targetJobId: string | null; atsCandidateIds: string[]; template: ResumeTemplate };
 type SectionInput = { id?: string; sectionType: string; evidenceIds: string[]; position: number };
 type EvidenceState = { id: string; userAsserted: boolean; confirmed: boolean };
@@ -39,6 +41,17 @@ async function sha256(value: string): Promise<string> {
 
 function parseArray(value: unknown): unknown[] {
   try { const parsed = JSON.parse(String(value || '[]')); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+
+function parseDetails(value: unknown): EvidenceDetails | null {
+  if (!value) return null;
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    if (entries.length > 24 || entries.some(([name, field]) => !/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) || typeof field !== 'string' || field.length > 1000)) return null;
+    return Object.fromEntries(entries) as EvidenceDetails;
+  } catch { return null; }
 }
 
 function key(request: Request): string {
@@ -124,7 +137,7 @@ function projectDto(row: Row): Row {
 }
 function evidenceDto(row: Row): Row {
   const version = Number(row.version || 1);
-  return { id: row.id, evidenceType: row.evidence_type, factText: row.fact_text, sourceType: row.source_type, userAsserted: Boolean(row.user_asserted), confirmed: Boolean(row.confirmed), version, etag: formatResumeEtag(version), createdAt: row.created_at, updatedAt: row.updated_at || row.created_at };
+  return { id: row.id, evidenceType: row.evidence_type, factText: row.fact_text, details: parseDetails(row.details_json), sourceType: row.source_type, userAsserted: Boolean(row.user_asserted), confirmed: Boolean(row.confirmed), version, etag: formatResumeEtag(version), createdAt: row.created_at, updatedAt: row.updated_at || row.created_at };
 }
 function sectionDto(row: Row): Row {
   const content = parseArray(row.content_json);
@@ -170,7 +183,7 @@ type ReplayClaim = { replay: Row | null; hash: string; leaseToken: string };
 
 async function replayResourceExists(userId: string, operation: string, response: Row, at: string): Promise<boolean> {
   let statement: ReturnType<JourneyDb['prepare']> | null = null;
-  if (operation === 'project-create' || operation.startsWith('project-patch:') || operation.startsWith('draft:')) {
+  if (operation === 'project-create' || operation.startsWith('project-patch:') || operation.startsWith('draft:') || operation.startsWith('polish:')) {
     const projectId = String(response.projectId || response.id || (response.project as Row | undefined)?.id || '');
     statement = db().prepare(`SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=?
       AND status NOT IN ('deletion_requested','deleted') AND delete_at>? LIMIT 1`).bind(projectId, userId, at);
@@ -344,7 +357,7 @@ export async function patchResumeProject(request: Request, projectId: string): P
   const session = await requireJourneyAccess(request, 'RESUME_BUILDER_V2_ENABLED');
   if (typeof session.csrfToken === 'string') assertResumeCsrf(request, session.csrfToken);
   const requestKey = key(request);
-  const body = strictObject(await journeyJson(request), ['title', 'status']);
+  const body = strictObject(await journeyJson(request), ['title', 'status', 'template']);
   if (!Object.keys(body).length) fail('JSON_REQUIRED', 422);
   const expected = expectedVersion(request);
   const replay = await replayJob(session.userId, `project-patch:${projectId}`, requestKey, { expected, body });
@@ -354,14 +367,16 @@ export async function patchResumeProject(request: Request, projectId: string): P
   const current = await ownedProject(session.userId, projectId);
   const nextTitle = body.title === undefined ? String(current.title) : title(body.title);
   const nextStatus = body.status === undefined ? String(current.status) : String(body.status);
+  const nextTemplate = body.template === undefined ? normalizeResumeTemplate(String(current.selected_template || 'modern')) : normalizeResumeTemplate(body.template);
+  if (body.template !== undefined && body.template !== nextTemplate) fail('JSON_REQUIRED', 422);
   if (!['draft', 'active', 'archived'].includes(nextStatus)) fail('JSON_REQUIRED', 422);
   const at = now();
   const writeToken = id('resume_write');
-  const response = { id: projectId, $etag: formatResumeEtag(expected + 1), project: { id: projectId, title: nextTitle, status: nextStatus, version: expected + 1, updatedAt: at } };
+  const response = { id: projectId, $etag: formatResumeEtag(expected + 1), project: { id: projectId, title: nextTitle, status: nextStatus, template: nextTemplate, version: expected + 1, updatedAt: at } };
   await runAtomic([
-    db().prepare(`UPDATE resume_projects_v2 SET title=?,status=?,version=version+1,updated_at=?,draft_write_token=?
+    db().prepare(`UPDATE resume_projects_v2 SET title=?,status=?,selected_template=?,version=version+1,updated_at=?,draft_write_token=?
       WHERE id=? AND user_id=? AND version=? AND status NOT IN ('deletion_requested','deleted') AND delete_at>?`)
-      .bind(nextTitle, nextStatus, at, writeToken, projectId, session.userId, expected, at),
+      .bind(nextTitle, nextStatus, nextTemplate, at, writeToken, projectId, session.userId, expected, at),
     completeJobStatement(session.userId, requestKey, replay.hash, replay.leaseToken, { ...response, commitToken: writeToken }, at),
   ], session.userId, requestKey, replay.hash, replay.leaseToken);
   return response;
@@ -369,12 +384,12 @@ export async function patchResumeProject(request: Request, projectId: string): P
 }
 
 const DRAFT_KEYS = new Set(['evidence', 'sections', 'template']);
-const EVIDENCE_KEYS = new Set(['id', 'evidenceType', 'factText', 'sourceType', 'userAsserted', 'confirmed']);
+const EVIDENCE_KEYS = new Set(['id', 'evidenceType', 'factText', 'details', 'sourceType', 'userAsserted', 'confirmed']);
 const SECTION_KEYS = new Set(['id', 'sectionType', 'evidenceIds', 'position']);
 
 export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]; sections: SectionInput[]; template?: ResumeTemplate } {
   strictObject(body, [...DRAFT_KEYS], ['evidence', 'sections']);
-  if (!Array.isArray(body.evidence) || !Array.isArray(body.sections) || body.evidence.length < 1 || body.sections.length < 1 || body.evidence.length > 100 || body.sections.length > 20) fail('JSON_REQUIRED', 422);
+  if (!Array.isArray(body.evidence) || !Array.isArray(body.sections) || body.evidence.length > 100 || body.sections.length > 20) fail('JSON_REQUIRED', 422);
   const evidenceRows = body.evidence as unknown[];
   const sectionRows = body.sections as unknown[];
   const evidence = evidenceRows.map((raw) => {
@@ -383,6 +398,8 @@ export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]
     if (Object.keys(item).some((name) => !EVIDENCE_KEYS.has(name))) fail('JSON_REQUIRED', 422);
     const evidenceType = typeof item.evidenceType === 'string' ? item.evidenceType.trim() : '';
     const factText = typeof item.factText === 'string' ? item.factText.trim() : '';
+    const details = item.details === undefined ? undefined : parseDetails(item.details);
+    if (item.details !== undefined && details === null) fail('JSON_REQUIRED', 422);
     if (item.sourceType !== undefined && typeof item.sourceType !== 'string') fail('JSON_REQUIRED', 422);
     if (item.userAsserted !== undefined && typeof item.userAsserted !== 'boolean') fail('JSON_REQUIRED', 422);
     if (item.confirmed !== undefined && typeof item.confirmed !== 'boolean') fail('JSON_REQUIRED', 422);
@@ -392,7 +409,7 @@ export function validateResumeDraftInput(body: Row): { evidence: EvidenceInput[]
     const evidenceId = typeof item.id === 'string' ? item.id : id('resume_evidence');
     if (!RESUME_ID.test(evidenceId)) fail('JSON_REQUIRED', 422);
     // User-asserted text is always persisted unconfirmed first. Confirmation is a separate mutation.
-    return { id: evidenceId, evidenceType, factText, sourceType, userAsserted, confirmed: userAsserted ? false : item.confirmed === true };
+    return { id: evidenceId, evidenceType, factText, ...(details ? { details } : {}), sourceType, userAsserted, confirmed: userAsserted ? false : item.confirmed === true };
   });
   const ids = new Set(evidence.map((item) => item.id).filter(Boolean));
   if (ids.size !== evidence.length) fail('JSON_REQUIRED', 422);
@@ -419,13 +436,20 @@ export function resolveResumeDraftTemplate(requested: ResumeTemplate | undefined
   return isResumeTemplate(persisted) ? persisted : 'modern';
 }
 
+export function validateResumeVersionInput(value: unknown): { accuracyConfirmed: true } {
+  const body = strictObject(value, ['accuracyConfirmed'], ['accuracyConfirmed']);
+  if (body.accuracyConfirmed !== true) fail('JSON_REQUIRED', 422);
+  return { accuracyConfirmed: true };
+}
+
 export function normalizeResumeEvidenceForSave(input: EvidenceInput[], existing: Row[]): EvidenceInput[] {
   const existingById = new Map(existing.map((item) => [String(item.id), item]));
   return input.map((item) => {
     const prior = item.id ? existingById.get(item.id) : undefined;
     const unchanged = prior
       && String(prior.fact_text) === item.factText
-      && String(prior.evidence_type) === item.evidenceType;
+      && String(prior.evidence_type) === item.evidenceType
+      && String(prior.details_json || '') === (item.details ? JSON.stringify(item.details) : '');
     if (unchanged) {
       return {
         ...item,
@@ -442,28 +466,34 @@ export function resumeEvidenceVersionForSave(item: EvidenceInput, prior: Row | u
   if (!prior) return 1;
   const current = Number(prior.version);
   if (!Number.isSafeInteger(current) || current < 1) fail('INVALID_STATE_TRANSITION', 500);
-  const unchanged = String(prior.fact_text) === item.factText && String(prior.evidence_type) === item.evidenceType;
+  const unchanged = String(prior.fact_text) === item.factText
+    && String(prior.evidence_type) === item.evidenceType
+    && String(prior.details_json || '') === (item.details ? JSON.stringify(item.details) : '');
   return unchanged ? current : current + 1;
 }
 
 export function selectVersionDocument(evidence: Row[], sections: Row[], suggestions: Row[]): { evidence: Row[]; sections: Row[]; acceptedSuggestions: Row[] } {
-  if (suggestions.some((item) => item.decision === 'pending')) throw new JourneyError('INVALID_STATE_TRANSITION', 409, 'Resolve every pending suggestion before creating a version.');
+  if (suggestions.some((item) => item.decision === 'pending')) throw new JourneyError('INVALID_STATE_TRANSITION', 409, 'Review each AI wording option before generating your resume.');
   const acceptedSuggestions = suggestions.filter((item) => item.decision === 'accepted');
-  const acceptedEvidenceIds = new Set<string>();
+  const acceptedByEvidence = new Map<string, Row>();
   for (const suggestion of acceptedSuggestions) {
     const lineage = parseArray(suggestion.evidence_ids_json).filter((value): value is string => typeof value === 'string');
     assertAcceptedSuggestion('accepted', lineage);
-    for (const evidenceId of lineage) acceptedEvidenceIds.add(evidenceId);
+    if (lineage.length !== 1 || acceptedByEvidence.has(lineage[0])) fail('INVALID_STATE_TRANSITION', 422);
+    acceptedByEvidence.set(lineage[0], suggestion);
   }
-  const acceptedEvidence = evidence.filter((item) => acceptedEvidenceIds.has(String(item.id)) && (!Boolean(item.user_asserted) || Boolean(item.confirmed)));
-  if (acceptedEvidenceIds.size !== acceptedEvidence.length) fail('INVALID_STATE_TRANSITION', 422);
-  const existing = new Set(acceptedEvidence.map((item) => String(item.id)));
-  const acceptedSections = sections.map((item) => {
+  const selectedEvidence = evidence.filter((item) => !Boolean(item.user_asserted) || Boolean(item.confirmed)).map((item) => {
+    const suggestion = acceptedByEvidence.get(String(item.id));
+    return suggestion ? { ...item, fact_text: suggestion.suggestion_text } : item;
+  });
+  const existing = new Set(selectedEvidence.map((item) => String(item.id)));
+  if ([...acceptedByEvidence].some(([evidenceId]) => !existing.has(evidenceId))) fail('INVALID_STATE_TRANSITION', 422);
+  const selectedSections = sections.map((item) => {
     const evidenceIds = parseArray(item.content_json).filter((value): value is string => typeof value === 'string' && existing.has(value));
     return { ...sectionDto(item), evidenceIds };
   }).filter((item) => (item.evidenceIds as string[]).length > 0);
-  if (!acceptedEvidence.length || !acceptedSections.length) fail('INVALID_STATE_TRANSITION', 422);
-  return { evidence: acceptedEvidence.map(evidenceDto), sections: acceptedSections, acceptedSuggestions: acceptedSuggestions.map((item) => ({ id: item.id, suggestionText: item.suggestion_text, evidenceIds: parseArray(item.evidence_ids_json) })) };
+  if (!selectedEvidence.length || !selectedSections.length) fail('INVALID_STATE_TRANSITION', 422);
+  return { evidence: selectedEvidence.map(evidenceDto), sections: selectedSections, acceptedSuggestions: acceptedSuggestions.map((item) => ({ id: item.id, suggestionText: item.suggestion_text, evidenceIds: parseArray(item.evidence_ids_json) })) };
 }
 
 export async function saveResumeDraft(request: Request, projectId: string): Promise<Row> {
@@ -480,7 +510,7 @@ export async function saveResumeDraft(request: Request, projectId: string): Prom
   await rateLimit(session.userId, 'resume_v2_draft', 60);
   const current = await ownedProject(session.userId, projectId);
   const template = resolveResumeDraftTemplate(input.template, current.selected_template);
-  const existingEvidence = await db().prepare(`SELECT id,evidence_type,fact_text,source_type,user_asserted,confirmed,version
+  const existingEvidence = await db().prepare(`SELECT id,evidence_type,fact_text,details_json,source_type,user_asserted,confirmed,version
     FROM resume_evidence_items WHERE project_id=? AND user_id=?`).bind(projectId, session.userId).all<Row>();
   const normalizedEvidence = normalizeResumeEvidenceForSave(input.evidence, existingEvidence.results);
   const existingEvidenceById = new Map(existingEvidence.results.map((item) => [String(item.id), item]));
@@ -499,10 +529,10 @@ export async function saveResumeDraft(request: Request, projectId: string): Prom
   ];
   for (const item of normalizedEvidence) {
     statements.push(db().prepare(`INSERT INTO resume_evidence_items
-      (id,project_id,user_id,evidence_type,fact_text,source_type,user_asserted,confirmed,created_at,version,updated_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS
+      (id,project_id,user_id,evidence_type,fact_text,details_json,source_type,user_asserted,confirmed,created_at,version,updated_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS
       (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND draft_write_token=?)`)
-      .bind(item.id, projectId, session.userId, item.evidenceType, item.factText, item.sourceType, item.userAsserted ? 1 : 0, item.confirmed ? 1 : 0, at, resumeEvidenceVersionForSave(item, existingEvidenceById.get(String(item.id))), at, projectId, session.userId, writeToken));
+      .bind(item.id, projectId, session.userId, item.evidenceType, item.factText, item.details ? JSON.stringify(item.details) : null, item.sourceType, item.userAsserted ? 1 : 0, item.confirmed ? 1 : 0, at, resumeEvidenceVersionForSave(item, existingEvidenceById.get(String(item.id))), at, projectId, session.userId, writeToken));
   }
   for (const item of input.sections) {
     statements.push(db().prepare(`INSERT INTO resume_sections_v2
@@ -510,19 +540,54 @@ export async function saveResumeDraft(request: Request, projectId: string): Prom
       SELECT ?,?,?,?,?,?,1,?,? WHERE EXISTS
       (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND draft_write_token=?)`)
       .bind(item.id, projectId, session.userId, item.sectionType, JSON.stringify(item.evidenceIds), item.position, at, at, projectId, session.userId, writeToken));
-    for (const evidenceId of item.evidenceIds) {
-      const evidence = normalizedEvidence.find((candidate) => candidate.id === evidenceId);
-      if (!evidence) fail('JSON_REQUIRED', 422);
-      statements.push(db().prepare(`INSERT INTO resume_suggestions_v2
-        (id,project_id,user_id,suggestion_text,evidence_ids_json,decision,version,created_at,updated_at)
-        SELECT ?,?,?,?,?,'pending',1,?,? WHERE EXISTS
-        (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND draft_write_token=?)`)
-        .bind(id('resume_suggestion'), projectId, session.userId, evidence.factText, JSON.stringify([evidenceId]), at, at, projectId, session.userId, writeToken));
-    }
   }
   statements.push(completeJobStatement(session.userId, requestKey, replay.hash, replay.leaseToken, { ...response, commitToken: writeToken }, at));
   await runAtomic(statements, session.userId, requestKey, replay.hash, replay.leaseToken);
   return response;
+  });
+}
+
+export async function polishResumeDraft(request: Request, projectId: string): Promise<Row> {
+  requireFlag();
+  const session = await requireJourneyAccess(request, 'RESUME_BUILDER_V2_ENABLED');
+  if (typeof session.csrfToken === 'string') assertResumeCsrf(request, session.csrfToken);
+  const requestKey = key(request);
+  const body = strictObject(await journeyJson(request), []);
+  const expected = expectedVersion(request);
+  const operation = `polish:${projectId}`;
+  const replay = await replayJob(session.userId, operation, requestKey, { expected, body });
+  if (replay.replay) return replay.replay;
+  return withClaim(session.userId, requestKey, replay.hash, replay.leaseToken, async () => {
+    await rateLimit(session.userId, 'resume_v2_polish', 10);
+    const project = await ownedProject(session.userId, projectId);
+    if (Number(project.version) !== expected) fail('VERSION_CONFLICT', 409);
+    const evidence = await db().prepare(`SELECT id,evidence_type,fact_text FROM resume_evidence_items
+      WHERE project_id=? AND user_id=? AND evidence_type IN ('summary','experience','project','projects')
+        AND length(trim(fact_text))>0 ORDER BY created_at,id LIMIT 100`).bind(projectId, session.userId).all<Row>();
+    if (!evidence.results.length) fail('INVALID_STATE_TRANSITION', 422);
+    const source = evidence.results.map((item) => ({ id: String(item.id), evidenceType: String(item.evidence_type), factText: String(item.fact_text) }));
+    const generated = await generateResumePolish(source, env());
+    const at = now();
+    const writeToken = id('resume_polish');
+    const nextVersion = expected + 1;
+    const suggestions = generated.map((item) => ({ id: id('resume_suggestion'), evidenceIds: [item.evidenceId], suggestionText: item.suggestionText, decision: 'pending' as const, version: 1 }));
+    const response = { id: projectId, projectId, $etag: formatResumeEtag(nextVersion), projectVersion: nextVersion, suggestions };
+    const statements: ReturnType<JourneyDb['prepare']>[] = [
+      db().prepare(`UPDATE resume_projects_v2 SET version=version+1,updated_at=?,draft_write_token=? WHERE id=? AND user_id=? AND version=?
+        AND status NOT IN ('deletion_requested','deleted') AND delete_at>?`).bind(at, writeToken, projectId, session.userId, expected, at),
+      db().prepare(`DELETE FROM resume_suggestions_v2 WHERE project_id=? AND user_id=? AND EXISTS
+        (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND version=? AND draft_write_token=?)`).bind(projectId, session.userId, projectId, session.userId, nextVersion, writeToken),
+    ];
+    for (const item of suggestions) {
+      statements.push(db().prepare(`INSERT INTO resume_suggestions_v2
+        (id,project_id,user_id,suggestion_text,evidence_ids_json,decision,version,created_at,updated_at)
+        SELECT ?,?,?,?,?,'pending',1,?,? WHERE EXISTS
+        (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND version=? AND draft_write_token=?)`)
+        .bind(item.id, projectId, session.userId, item.suggestionText, JSON.stringify(item.evidenceIds), at, at, projectId, session.userId, nextVersion, writeToken));
+    }
+    statements.push(completeJobStatement(session.userId, requestKey, replay.hash, replay.leaseToken, { ...response, commitToken: writeToken }, at));
+    await runAtomic(statements, session.userId, requestKey, replay.hash, replay.leaseToken);
+    return response;
   });
 }
 
@@ -604,7 +669,7 @@ export async function createResumeVersion(request: Request, projectId: string): 
   const session = await requireJourneyAccess(request, 'RESUME_BUILDER_V2_ENABLED');
   if (typeof session.csrfToken === 'string') assertResumeCsrf(request, session.csrfToken);
   const requestKey = key(request);
-  const body = strictObject(await journeyJson(request), []);
+  const body = validateResumeVersionInput(await journeyJson(request));
   const expected = expectedVersion(request);
   const replay = await replayJob(session.userId, `version:${projectId}`, requestKey, { expected, body });
   if (replay.replay) return replay.replay;
@@ -612,11 +677,12 @@ export async function createResumeVersion(request: Request, projectId: string): 
   await rateLimit(session.userId, 'resume_v2_version', 30);
   const project = await ownedProject(session.userId, projectId);
   if (Number(project.version) !== expected) { await releaseJob(session.userId, requestKey, replay.hash, replay.leaseToken); fail('VERSION_CONFLICT', 409); }
-  const evidence = await db().prepare('SELECT id,user_asserted,confirmed,fact_text,evidence_type,source_type,created_at FROM resume_evidence_items WHERE project_id=? AND user_id=? ORDER BY created_at,id').bind(projectId, session.userId).all<Row>();
-  assertVersionEvidence(evidence.results.map((row) => ({ id: String(row.id), userAsserted: Boolean(row.user_asserted), confirmed: Boolean(row.confirmed) })));
+  const evidence = await db().prepare('SELECT id,user_asserted,confirmed,fact_text,details_json,evidence_type,source_type,version,created_at FROM resume_evidence_items WHERE project_id=? AND user_id=? ORDER BY created_at,id').bind(projectId, session.userId).all<Row>();
+  const confirmedEvidence: Row[] = evidence.results.map((row) => ({ ...(row as Row), confirmed: 1, version: Number(row.version || 1) + (Boolean(row.confirmed) ? 0 : 1) }));
+  assertVersionEvidence(confirmedEvidence.map((row) => ({ id: String(row.id), userAsserted: Boolean(row.user_asserted), confirmed: true })));
   const suggestions = await db().prepare('SELECT id,suggestion_text,evidence_ids_json,decision FROM resume_suggestions_v2 WHERE project_id=? AND user_id=? ORDER BY created_at,id').bind(projectId, session.userId).all<Row>();
   const sections = await db().prepare('SELECT id,section_type,content_json,position,version,updated_at FROM resume_sections_v2 WHERE project_id=? AND user_id=? ORDER BY position,id').bind(projectId, session.userId).all<Row>();
-  const selected = selectVersionDocument(evidence.results, sections.results, suggestions.results);
+  const selected = selectVersionDocument(confirmedEvidence, sections.results, suggestions.results);
   const prior = await db().prepare('SELECT MAX(version) AS version FROM resume_versions_v2 WHERE project_id=? AND user_id=?').bind(projectId, session.userId).first<Row>();
   const versionNumber = Number(prior?.version || 0) + 1;
   const versionId = id('resume_version');
@@ -629,6 +695,8 @@ export async function createResumeVersion(request: Request, projectId: string): 
   await runAtomic([
     db().prepare(`UPDATE resume_projects_v2 SET version=version+1,updated_at=?,draft_write_token=? WHERE id=? AND user_id=? AND version=?
       AND status NOT IN ('deletion_requested','deleted') AND delete_at>?`).bind(at, writeToken, projectId, session.userId, expected, at),
+    db().prepare(`UPDATE resume_evidence_items SET confirmed=1,version=CASE WHEN confirmed=1 THEN version ELSE version+1 END,updated_at=? WHERE project_id=? AND user_id=? AND EXISTS
+      (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND version=? AND draft_write_token=?)`).bind(at, projectId, session.userId, projectId, session.userId, nextProjectVersion, writeToken),
     db().prepare(`INSERT INTO resume_versions_v2 (id,project_id,user_id,document_json,version,created_at)
       SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND version=? AND draft_write_token=?)`)
       .bind(versionId, projectId, session.userId, JSON.stringify(document), versionNumber, at, projectId, session.userId, nextProjectVersion, writeToken),

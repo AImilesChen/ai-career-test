@@ -13,7 +13,7 @@ describe('private resume text layout contract', () => {
     expect(css).not.toMatch(/(?:^|[},])\.resume-confirm\{[^}]*grid-template-columns:22px 1fr/);
     expect(css).toMatch(/\.resume-confirm-message\{[^}]*display:block/);
     expect(builder).not.toMatch(/<p className="resume-confirm">/);
-    expect(builder.match(/<p className="resume-confirm-message">/g)).toHaveLength(4);
+    expect(builder.match(/<p className="resume-confirm-message">/g)).toHaveLength(2);
     expect(coverLetter).toContain('<label className="resume-confirm"');
   });
 });

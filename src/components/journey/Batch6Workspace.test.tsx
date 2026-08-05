@@ -21,6 +21,56 @@ describe('Batch6 private workspace UI', () => {
     expect(screen.queryByText(/accent|personality|emotion|hire probability/i)).not.toBeInTheDocument();
   });
 
+  it('submits a conversational turn once, advances automatically, and shows actionable transcript feedback', async () => {
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
+    const first = {
+      session: { id: 'mock_1', career: 'Product Manager', interviewType: 'behavioral', difficulty: 'standard', status: 'active', currentQuestion: 0, questionCount: 5, version: 2 },
+      current: { question: { id: 'question_1', position: 0, kind: 'opening', promptText: 'Tell me about a launch.' }, answer: null, feedback: null }, answered: [], summary: null,
+    };
+    const second = {
+      session: { ...first.session, currentQuestion: 1, version: 3 },
+      current: { question: { id: 'question_2', position: 1, kind: 'adaptive_follow_up', promptText: 'What measurable result changed?' }, answer: null, feedback: null },
+      answered: [{ question: first.current.question, answer: { answerText: 'I led the launch.' }, feedback: { structureCode: 'developing', relevanceCode: 'focused', specificityCode: 'general', evidenceQualityCode: 'insufficient_evidence', summary: 'Clear ownership; add a measurable result.', strengths: ['You stated your role.'], improvements: ['Add the outcome.'] } }], summary: null,
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json(first, 200, '\"2\"'))
+      .mockImplementationOnce(() => json({ saved: true, advanced: true, version: 3 }, 200))
+      .mockImplementationOnce(() => json(second, 200, '\"3\"'));
+    render(<MockInterviewSession sessionId="mock_1" />);
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'I led the launch.' } });
+    const submit = screen.getByRole('button', { name: 'Submit answer' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(await screen.findByText('What measurable result changed?')).toBeVisible();
+    expect(screen.getByText('Clear ownership; add a measurable result.')).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toMatchObject({ advance: true });
+  });
+
+  it('reuses the same idempotency key when a submitted answer is retried after a network failure', async () => {
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
+    const active = {
+      session: { id: 'mock_retry', career: 'Designer', interviewType: 'behavioral', difficulty: 'standard', status: 'active', currentQuestion: 0, questionCount: 5, version: 2 },
+      current: { question: { id: 'question_retry', position: 0, promptText: 'Tell me about a project.' }, answer: null, feedback: null }, answered: [], summary: null,
+    };
+    const advanced = { ...active, session: { ...active.session, currentQuestion: 1, version: 3 }, current: { question: { id: 'question_next', position: 1, promptText: 'What was the impact?' }, answer: null, feedback: null } };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json(active, 200, '\"2\"'))
+      .mockRejectedValueOnce(new TypeError('network lost'))
+      .mockImplementationOnce(() => json({ saved: true, advanced: true, version: 3 }, 200))
+      .mockImplementationOnce(() => json(advanced, 200, '\"3\"'));
+    render(<MockInterviewSession sessionId="mock_retry" />);
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'I led the project.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }));
+    expect(await screen.findByText('What was the impact?')).toBeVisible();
+    const firstKey = ((fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
+    const retryKey = ((fetchMock.mock.calls[2][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
+    expect(firstKey).toBeTruthy();
+    expect(retryKey).toBe(firstKey);
+  });
+
   it('converts major-unit form values to integer minor units before creating a case', async () => {
     Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ case: { id: 'neg_1' } }));

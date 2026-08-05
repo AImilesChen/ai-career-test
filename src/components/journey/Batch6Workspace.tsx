@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { journeyErrorMessage } from '@/lib/journey-error-copy';
 
 type ApiError = { code: string; message: string };
 type Row = Record<string, unknown>;
-type MockFeedback = { structureCode: string; relevanceCode: string; specificityCode: string; evidenceQualityCode: string };
-type MockItem = { question: { id: string; position: number; promptText: string }; answer: { answerText: string } | null; feedback: MockFeedback | null };
-type MockData = { etag?: string; $etag?: string; session: { career: string; interviewType: string; difficulty: string; status: string; questionCount: number; version: number }; current: MockItem | null; answered: MockItem[] };
+type MockFeedback = { structureCode: string; relevanceCode: string; specificityCode: string; evidenceQualityCode: string; summary?: string | null; strengths?: string[]; improvements?: string[] };
+type MockItem = { question: { id: string; position: number; promptText: string; kind?: string }; answer: { answerText: string } | null; feedback: MockFeedback | null };
+type MockSummary = { totalAnswers: number; clearStructure: number; focused: number; specific: number; evidencePresent: number; strengths: string[]; nextSteps: string[] };
+type MockData = { etag?: string; $etag?: string; session: { career: string; interviewType: string; difficulty: string; status: string; questionCount: number; version: number }; current: MockItem | null; answered: MockItem[]; summary?: MockSummary | null };
 type NegotiationComponent = { id?: string; componentType: string; amountMinor: number | null; currency: string; note?: string | null };
 type NegotiationScenarioItem = { id?: string; scenarioType: string; content: { title: string; summary?: string; talkingPoints: string[] } };
 type NegotiationScriptItem = { id: string; channel: 'email' | 'phone'; scriptText: string };
@@ -41,12 +42,58 @@ export function NewMockInterview() {
   return <main id="main" className="resume-shell"><section className="resume-panel"><p className="eyebrow">New private mock interview</p><h1>Set up text practice.</h1><p>You will answer one question at a time and receive feedback on structure, relevance, specificity, and evidence quality.</p>{error && <ErrorState error={error} />}<form className="resume-form" onSubmit={submit}><label>Career or role<input value={career} onChange={(e) => setCareer(e.target.value)} maxLength={120} required /></label><label>Interview type<select value={type} onChange={(e) => setType(e.target.value)}><option value="behavioral">Behavioral</option><option value="situational">Situational</option><option value="role_specific">Role-specific</option></select></label><label>Difficulty<select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}><option value="standard">Standard</option><option value="advanced">Advanced</option></select></label><label>Question count<select value={count} onChange={(e) => setCount(Number(e.target.value))}>{[5,6,7,8].map((value) => <option key={value}>{value}</option>)}</select></label><button className="btn btn-primary" disabled={saving}>{saving ? 'Creating…' : 'Create text session'}</button></form><p className="resume-helper">This does not predict interview, hiring, or employment outcomes.</p></section></main>;
 }
 export function MockInterviewSession({ sessionId }: { sessionId: string }) {
-  const [data, setData] = useState<MockData>(); const [error, setError] = useState<ApiError>(); const [answer, setAnswer] = useState('');
-  const load = useCallback(() => api<MockData>(`/v1/mock-interviews/${encodeURIComponent(sessionId)}`).then((result) => { setData(result); setAnswer(result.current?.answer?.answerText || ''); }).catch(setError), [sessionId]); useEffect(() => { load(); }, [load]);
-  async function mutate(path: string, body: Row, method = 'POST') { if (!data) return; try { await api(`/v1/mock-interviews/${encodeURIComponent(sessionId)}${path}`, { method, headers: { 'If-Match': data.etag || data.$etag || `"${data.session.version}"` }, body: JSON.stringify(body) }); await load(); } catch (caught) { setError(caught as ApiError); } }
-  if (!data) return <main id="main" className="resume-shell">{error ? <ErrorState error={error} /> : <p role="status">Loading private practice…</p>}</main>;
+  const [data, setData] = useState<MockData>();
+  const [error, setError] = useState<ApiError>();
+  const [answer, setAnswer] = useState('');
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const draftKey = (questionId: string) => `mock-interview-draft:${sessionId}:${questionId}`;
+  const load = useCallback(async () => {
+    try {
+      const result = await api<MockData>(`/v1/mock-interviews/${encodeURIComponent(sessionId)}`);
+      setData(result); setError(undefined);
+      const questionId = result.current?.question.id;
+      const prefix = `mock-interview-draft:${sessionId}:`;
+      for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+        const storedKey = localStorage.key(index);
+        const currentDraftKey = questionId ? `${prefix}${questionId}` : '';
+        const currentRequestKey = currentDraftKey ? `${currentDraftKey}:request-key` : '';
+        if (storedKey?.startsWith(prefix) && storedKey !== currentDraftKey && storedKey !== currentRequestKey) localStorage.removeItem(storedKey);
+      }
+      const draft = questionId ? localStorage.getItem(`${prefix}${questionId}`) : null;
+      setAnswer(draft ?? result.current?.answer?.answerText ?? '');
+    } catch (caught) { setError(caught as ApiError); }
+  }, [sessionId]);
+  useEffect(() => { void load(); }, [load]);
+  async function mutate(path: string, body: Row, method = 'POST', idempotencyKey?: string) {
+    if (!data || pendingRef.current) return false;
+    pendingRef.current = true; setPending(true); setError(undefined);
+    try {
+      await api(`/v1/mock-interviews/${encodeURIComponent(sessionId)}${path}`, { method, headers: { 'If-Match': data.etag || data.$etag || `"${data.session.version}"`, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) }, body: JSON.stringify(body) });
+      await load(); return true;
+    } catch (caught) { setError(caught as ApiError); return false; }
+    finally { pendingRef.current = false; setPending(false); }
+  }
+  async function submitTurn() {
+    if (!data?.current || !answer.trim()) return;
+    const questionId = data.current.question.id;
+    const requestKey = `${draftKey(questionId)}:request-key`;
+    const idempotencyKey = localStorage.getItem(requestKey) || key();
+    localStorage.setItem(requestKey, idempotencyKey);
+    const saved = await mutate('/answers', { questionId, answerText: answer, advance: true }, 'POST', idempotencyKey);
+    if (saved) { localStorage.removeItem(draftKey(questionId)); localStorage.removeItem(requestKey); }
+  }
+  if (!data) return <main id="main" className="resume-shell">{error ? <><ErrorState error={error} /><button className="btn btn-secondary" onClick={() => void load()}>Reload session</button></> : <p role="status">Loading private practice…</p>}</main>;
   const current = data.current;
-  return <main id="main" className="resume-shell"><header className="resume-editor-head"><div><Link href="/workspace/mock-interviews">← Mock Interviews</Link><h1>{data.session.career}</h1><p>{data.session.interviewType} · {data.session.difficulty}</p></div><span className="resume-save-state">{data.session.status}</span></header>{error && <ErrorState error={error} />}<div className="resume-trust"><strong>Answer-quality feedback only</strong><span>This practice does not predict an interview or employment outcome.</span></div>{data.session.status === 'draft' && <button className="btn btn-primary" onClick={() => mutate('/transitions', { action: 'start' })}>Start session</button>}{current && <section className="resume-panel"><p className="eyebrow">Question {Number(current.question.position) + 1} of {data.session.questionCount}</p><h2>{current.question.promptText}</h2><label>Your text answer<textarea rows={8} maxLength={6000} value={answer} onChange={(e) => setAnswer(e.target.value)} /></label>{current.feedback && <div className="resume-alert"><strong>Feedback</strong><span>Structure: {current.feedback.structureCode} · Relevance: {current.feedback.relevanceCode} · Specificity: {current.feedback.specificityCode} · Evidence: {current.feedback.evidenceQualityCode}</span></div>}<div className="resume-actions">{data.session.status === 'active' && <button className="btn btn-primary" onClick={() => mutate('/answers', { questionId: current.question.id, answerText: answer })}>Save answer</button>}{current.answer && Number(current.question.position) < Number(data.session.questionCount) - 1 && <button className="btn btn-secondary" onClick={() => mutate('/next', {})}>Next question</button>}{current.answer && Number(current.question.position) === Number(data.session.questionCount) - 1 && <button className="btn btn-secondary" onClick={() => mutate('/complete', {})}>Complete and review</button>}</div></section>}<section className="resume-panel"><h2>Review</h2>{data.answered.map((item) => <article key={item.question.id} className="resume-version"><strong>Question {Number(item.question.position) + 1}</strong><p>{item.answer?.answerText}</p><small>{item.feedback?.structureCode} · {item.feedback?.relevanceCode} · {item.feedback?.specificityCode} · {item.feedback?.evidenceQualityCode}</small></article>)}</section></main>;
+  return <main id="main" className="resume-shell">
+    <header className="resume-editor-head"><div><Link href="/workspace/mock-interviews">← Mock Interviews</Link><h1>{data.session.career}</h1><p>{data.session.interviewType} · {data.session.difficulty}</p></div><span className="resume-save-state">{pending ? 'Saving…' : data.session.status}</span></header>
+    {error && <div><ErrorState error={error} /><button className="btn btn-secondary" onClick={() => void load()}>Reload session</button></div>}
+    <div className="resume-trust"><strong>Private, adaptive text practice</strong><span>Your answer is evaluated locally for structure, relevance, specificity, and evidence. It does not predict an interview or employment outcome.</span></div>
+    {data.session.status === 'draft' && <button className="btn btn-primary" disabled={pending} onClick={() => void mutate('/transitions', { action: 'start' })}>Start session</button>}
+    {data.answered.length > 0 && <section className="resume-panel" aria-label="Interview transcript"><h2>Conversation</h2>{data.answered.map((item) => <article className="resume-review-card" key={item.question.id}><p className="eyebrow">Interviewer</p><h3>{item.question.promptText}</h3><p><strong>You:</strong> {item.answer?.answerText}</p>{item.feedback && <div className="resume-alert"><strong>Coach feedback</strong><span>{item.feedback.summary || `Structure: ${item.feedback.structureCode} · Relevance: ${item.feedback.relevanceCode} · Specificity: ${item.feedback.specificityCode} · Evidence: ${item.feedback.evidenceQualityCode}`}</span>{item.feedback.strengths?.map((text) => <span key={text}>✓ {text}</span>)}{item.feedback.improvements?.map((text) => <span key={text}>Next: {text}</span>)}</div>}</article>)}</section>}
+    {current && data.session.status !== 'completed' && <section className="resume-panel"><p className="eyebrow">Question {Number(current.question.position) + 1} of {data.session.questionCount}</p><h2>{current.question.promptText}</h2><label>Your answer<textarea rows={8} maxLength={6000} value={answer} disabled={pending || data.session.status !== 'active'} onChange={(e) => { setAnswer(e.target.value); localStorage.setItem(draftKey(current.question.id), e.target.value); }} /></label><div className="resume-actions">{data.session.status === 'active' && <><button className="btn btn-primary" disabled={pending || !answer.trim()} onClick={() => void submitTurn()}>Submit answer</button><button className="btn btn-secondary" disabled={pending} onClick={() => void mutate('/transitions', { action: 'pause' })}>Pause</button></>}{data.session.status === 'paused' && <button className="btn btn-primary" disabled={pending} onClick={() => void mutate('/transitions', { action: 'resume' })}>Resume</button>}</div></section>}
+    {data.session.status === 'completed' && data.summary && <section className="resume-panel"><p className="eyebrow">Interview complete</p><h2>Your practice summary</h2><p>{data.summary.totalAnswers} answers reviewed.</p><div className="resume-grid"><div><strong>{data.summary.clearStructure}/{data.summary.totalAnswers}</strong><span>Clear structure</span></div><div><strong>{data.summary.specific}/{data.summary.totalAnswers}</strong><span>Specific detail</span></div><div><strong>{data.summary.evidencePresent}/{data.summary.totalAnswers}</strong><span>Evidence included</span></div></div><h3>What went well</h3><ul>{data.summary.strengths.map((strength) => <li key={strength}>{strength}</li>)}</ul><h3>What to practice next</h3><ul>{data.summary.nextSteps.map((step) => <li key={step}>{step}</li>)}</ul><Link className="btn btn-primary" href="/workspace/mock-interviews/new">Start another interview</Link></section>}
+  </main>;
 }
 
 export function NegotiationList() {

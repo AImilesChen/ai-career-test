@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildInterviewFeedback,
   buildInterviewQuestions,
+  buildInterviewTurn,
   buildNegotiationScenarios,
   buildNegotiationScripts,
   nextInterviewStatus,
@@ -32,6 +33,18 @@ describe('Batch6 Mock Interview and Negotiation contracts', () => {
     const sparse = buildInterviewFeedback('I helped.');
     expect(sparse.evidenceQuote).toBeNull();
     expect(sparse.evidenceQualityCode).toBe('insufficient_evidence');
+  });
+
+  it('builds an adaptive interviewer follow-up and actionable coaching without exposing the raw answer', () => {
+    const answer = 'I coordinated the launch team and delivered the release on time.';
+    const turn = buildInterviewTurn(answer, 'Tell me about a launch.', 'Product Manager');
+    expect(turn.followUpPrompt).toMatch(/result|changed|measure|impact/i);
+    expect(turn.feedback.summary).toBeTruthy();
+    expect(turn.feedback.strengths.length).toBeGreaterThan(0);
+    expect(turn.feedback.improvements.length).toBeGreaterThan(0);
+    expect(turn.followUpPrompt).not.toContain(answer);
+    expect(turn.feedback.summary).not.toContain(answer);
+    expect(JSON.stringify(turn)).not.toMatch(/personality|emotion|accent|hire probability/i);
   });
 
   it('enforces the frozen interview state machine', () => {

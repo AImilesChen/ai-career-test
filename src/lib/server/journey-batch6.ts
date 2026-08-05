@@ -122,6 +122,59 @@ export function buildInterviewFeedback(answer: string): { structureCode: string;
     evidenceQuote: hasEvidence ? value.slice(0, 240) : null,
   };
 }
+
+export function buildInterviewTurn(answer: string, _question: string, career: string) {
+  const codes = buildInterviewFeedback(answer);
+  const value = answer.trim();
+  const hasContext = /\b(?:when|while|at|during|situation|context|team|project)\b/i.test(value);
+  const hasAction = /\b(?:I|my)\s+(?:led|built|created|changed|decided|coordinated|managed|implemented|proposed|tested|owned)\b/i.test(value);
+  const hasResult = /\b(?:result|outcome|impact|improved|reduced|increased|delivered|launched)\b/i.test(value) || /\b\d+(?:[.,]\d+)*(?:%|x)?\b/i.test(value);
+  const hasMeasure = /\b\d+(?:[.,]\d+)*(?:%|x)?\b/i.test(value);
+  const strengths = [
+    ...(codes.relevanceCode === 'focused' ? ['Your answer stayed connected to the question.'] : []),
+    ...(hasAction ? ['You made your own contribution visible.'] : []),
+    ...(hasResult ? ['You included an outcome or evidence.'] : []),
+  ];
+  const improvements = [
+    ...(!hasContext ? ['Add enough context to make the challenge clear.'] : []),
+    ...(!hasAction ? ['State the specific action you personally took.'] : []),
+    ...(!hasResult ? ['Close with a measurable result or observable impact.'] : []),
+  ];
+  const followUpPrompt = !hasAction
+    ? `What did you personally do in that situation as ${career}?`
+    : !hasResult
+      ? 'What changed as a result, and how did you measure the impact?'
+      : !hasMeasure
+        ? 'How did you measure the result, and what evidence shows the impact?'
+        : !hasContext
+          ? 'What was the situation and why was it difficult at the time?'
+          : 'What trade-off did you make, and what would you do differently next time?';
+  return {
+    followUpPrompt,
+    feedback: {
+      ...codes,
+      summary: improvements.length ? `${strengths[0] || 'You answered the question.'} ${improvements[0]}` : 'Strong, specific answer with clear ownership and evidence.',
+      strengths: strengths.length ? strengths : ['You provided a direct answer.'],
+      improvements: improvements.length ? improvements : ['Keep the same clarity in your next answer.'],
+    },
+  };
+}
+
+export function buildInterviewSummary(feedback: Array<{ structureCode: unknown; relevanceCode: unknown; specificityCode: unknown; evidenceQualityCode: unknown }>) {
+  const total = feedback.length;
+  const counts = {
+    clearStructure: feedback.filter((item) => item.structureCode === 'clear').length,
+    focused: feedback.filter((item) => item.relevanceCode === 'focused').length,
+    specific: feedback.filter((item) => item.specificityCode === 'specific').length,
+    evidencePresent: feedback.filter((item) => item.evidenceQualityCode === 'evidence_present').length,
+  };
+  const focus = [
+    ...(counts.clearStructure < total ? ['Use a clear situation, action, and result structure.'] : []),
+    ...(counts.specific < total ? ['Replace general claims with concrete details.'] : []),
+    ...(counts.evidencePresent < total ? ['Add measurable outcomes or observable evidence.'] : []),
+  ];
+  return { totalAnswers: total, ...counts, strengths: [counts.focused === total ? 'Your answers stayed relevant.' : 'You completed the full interview.'], nextSteps: focus.length ? focus : ['Keep practicing with the same level of ownership and evidence.'] };
+}
 export function nextInterviewStatus(status: MockStatus, action: MockAction): MockStatus {
   const transitions: Record<string, MockStatus> = { 'draft:start': 'active', 'active:pause': 'paused', 'paused:resume': 'active' };
   const next = transitions[`${status}:${action}`];
@@ -184,23 +237,65 @@ export async function createMockInterview(request: Request): Promise<Row> {
   let target: { roleTitle?: string; jdText?: string } | undefined;
   if (input.targetId) { const row = await db().prepare('SELECT role_title,jd_text FROM journey_targets WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1').bind(input.targetId, session.userId, now()).first<Row>(); if (!row) fail('RESOURCE_NOT_FOUND', 404); target = { roleTitle: String(row.role_title || ''), jdText: String(row.jd_text || '') }; }
   const id = makeId('mock_session'); const at = now(); const questions = buildInterviewQuestions(input, target); const response: Row = { session: { id, ...input, status: 'draft', currentQuestion: 0, version: 1 } };
-  await batch([db().prepare(`INSERT INTO mock_interview_sessions (id,user_id,target_id,interview_type,difficulty,status,current_question,question_count,version,created_at,updated_at,delete_at,career_title) VALUES (?,?,?,?,?,'draft',0,?,1,?,?,?,?)`).bind(id, session.userId, input.targetId, input.interviewType, input.difficulty, input.questionCount, at, at, new Date(Date.now() + 30 * DAY).toISOString(), input.career), ...questions.map((question) => db().prepare('INSERT INTO mock_interview_questions (id,session_id,position,prompt_text,created_at) VALUES (?,?,?,?,?)').bind(makeId('mock_question'), id, question.position, question.promptText, at)), jobStatement('mock_interview_jobs', 'session_id', id, session.userId, key, 'create', requestHash, response, at)]);
+  await batch([db().prepare(`INSERT INTO mock_interview_sessions (id,user_id,target_id,interview_type,difficulty,status,current_question,question_count,version,created_at,updated_at,delete_at,career_title) VALUES (?,?,?,?,?,'draft',0,?,1,?,?,?,?)`).bind(id, session.userId, input.targetId, input.interviewType, input.difficulty, input.questionCount, at, at, new Date(Date.now() + 30 * DAY).toISOString(), input.career), ...questions.map((question) => db().prepare('INSERT INTO mock_interview_questions (id,session_id,position,prompt_text,created_at,question_kind) VALUES (?,?,?,?,?,?)').bind(makeId('mock_question'), id, question.position, question.promptText, at, question.position === 0 ? 'opening' : 'planned')), jobStatement('mock_interview_jobs', 'session_id', id, session.userId, key, 'create', requestHash, response, at)]);
   return response;
 }
 export async function getMockInterview(request: Request, id: string): Promise<Row> {
   requireFlag('TEXT_MOCK_INTERVIEW_ENABLED'); const actor = await requireJourneyAccess(request, 'TEXT_MOCK_INTERVIEW_ENABLED'); await rateLimit(actor.userId, 'mock_read', 120); const session = await ownedSession(actor.userId, id);
-  const questions = await db().prepare(`SELECT q.*,a.id AS answer_id,a.answer_text,a.version AS answer_version,f.structure_code,f.relevance_code,f.specificity_code,f.evidence_quality_code,f.evidence_quote FROM mock_interview_questions q LEFT JOIN mock_interview_answers a ON a.question_id=q.id AND a.user_id=? LEFT JOIN mock_interview_feedback f ON f.answer_id=a.id WHERE q.session_id=? ORDER BY q.position`).bind(actor.userId, id).all<Row>();
-  const items = questions.results.map((row) => ({ question: { id: row.id, position: Number(row.position), promptText: row.prompt_text }, answer: row.answer_id ? { id: row.answer_id, answerText: row.answer_text, version: Number(row.answer_version) } : null, feedback: row.answer_id ? { structureCode: row.structure_code, relevanceCode: row.relevance_code, specificityCode: row.specificity_code, evidenceQualityCode: row.evidence_quality_code, evidenceQuote: row.evidence_quote } : null }));
-  const current = Number(session.current_question); return { $etag: etag(Number(session.version)), session: sessionDto(session), current: items[current] || null, answered: items.filter((item) => item.answer), questions: items };
+  const questions = await db().prepare(`SELECT q.*,a.id AS answer_id,a.answer_text,a.version AS answer_version,f.structure_code,f.relevance_code,f.specificity_code,f.evidence_quality_code,f.evidence_quote,f.summary_text,f.strengths_json,f.improvements_json FROM mock_interview_questions q LEFT JOIN mock_interview_answers a ON a.question_id=q.id AND a.user_id=? LEFT JOIN mock_interview_feedback f ON f.answer_id=a.id WHERE q.session_id=? ORDER BY q.position`).bind(actor.userId, id).all<Row>();
+  const items = questions.results.map((row) => ({ question: { id: row.id, position: Number(row.position), promptText: row.prompt_text, kind: row.question_kind || (Number(row.position) === 0 ? 'opening' : 'planned'), parentQuestionId: row.parent_question_id || null }, answer: row.answer_id ? { id: row.answer_id, answerText: row.answer_text, version: Number(row.answer_version) } : null, feedback: row.answer_id ? { structureCode: row.structure_code, relevanceCode: row.relevance_code, specificityCode: row.specificity_code, evidenceQualityCode: row.evidence_quality_code, evidenceQuote: row.evidence_quote, summary: row.summary_text || null, strengths: row.strengths_json ? JSON.parse(String(row.strengths_json)) : [], improvements: row.improvements_json ? JSON.parse(String(row.improvements_json)) : [] } : null }));
+  const answered = items.filter((item) => item.answer);
+  const current = Number(session.current_question);
+  const summary = session.status === 'completed' ? buildInterviewSummary(answered.map((item) => item.feedback).filter(Boolean) as Array<NonNullable<(typeof items)[number]['feedback']>>) : null;
+  return { $etag: etag(Number(session.version)), session: sessionDto(session), current: items[current] || null, answered, questions: items, summary };
 }
 async function mockMutation(request: Request, actor: JourneyActor, id: string, operation: string, payload: unknown, statements: (session: Row, at: string, response: Row) => ReturnType<JourneyDb['prepare']>[], response: (session: Row) => Row): Promise<Row> {
   const key = requestKey(request); const requestHash = await hash({ operation, id, payload }); const previous = await replay('mock_interview_jobs', actor.userId, key, operation, requestHash); if (previous) return previous; const row = await ownedSession(actor.userId, id); if (parseEtag(request) !== Number(row.version)) fail('VERSION_CONFLICT', 409); const result = response(row); const at = now();
-  try { await batch([...statements(row, at, result), assertPreviousChange(), jobStatement('mock_interview_jobs', 'session_id', id, actor.userId, key, operation, requestHash, result, at)]); } catch (error) { if (error instanceof JourneyError) throw error; if (error instanceof Error && error.message.includes('integer overflow')) fail('VERSION_CONFLICT', 409); throw error; }
+  try {
+    await batch([...statements(row, at, result), assertPreviousChange(), jobStatement('mock_interview_jobs', 'session_id', id, actor.userId, key, operation, requestHash, result, at)]);
+  } catch (error) {
+    const racedReplay = await replay('mock_interview_jobs', actor.userId, key, operation, requestHash);
+    if (racedReplay) return racedReplay;
+    if (error instanceof JourneyError) throw error;
+    if (error instanceof Error && error.message.includes('integer overflow')) fail('VERSION_CONFLICT', 409);
+    throw error;
+  }
   return result;
 }
 export async function answerMockInterview(request: Request, id: string): Promise<Row> {
-  const actor = await authorizeWrite(request, 'TEXT_MOCK_INTERVIEW_ENABLED'); const body = await journeyJson(request); const answerText = text(strictObject(body, ['questionId', 'answerText'], ['questionId', 'answerText']).answerText, 6000); const questionId = resource(body.questionId) as string; const feedback = buildInterviewFeedback(answerText);
-  return mockMutation(request, actor, id, 'answer', { questionId, answerText }, (session, at) => { if (session.status !== 'active') fail('INVALID_STATE_TRANSITION', 409); const answerId = `mock_answer_${questionId}`; return [db().prepare(`INSERT INTO mock_interview_answers (id,session_id,question_id,user_id,answer_text,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=?) ON CONFLICT(user_id,question_id) DO UPDATE SET answer_text=excluded.answer_text,version=mock_interview_answers.version+1,updated_at=excluded.updated_at`).bind(answerId, id, questionId, String(session.user_id), answerText, at, at, questionId, id, Number(session.current_question)), assertPreviousChange(), db().prepare(`INSERT INTO mock_interview_feedback (id,answer_id,structure_code,relevance_code,specificity_code,evidence_quality_code,evidence_quote,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(answer_id) DO UPDATE SET structure_code=excluded.structure_code,relevance_code=excluded.relevance_code,specificity_code=excluded.specificity_code,evidence_quality_code=excluded.evidence_quality_code,evidence_quote=excluded.evidence_quote,created_at=excluded.created_at`).bind(`mock_feedback_${questionId}`, answerId, feedback.structureCode, feedback.relevanceCode, feedback.specificityCode, feedback.evidenceQualityCode, feedback.evidenceQuote, at), db().prepare("UPDATE mock_interview_sessions SET version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND status='active' AND EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=mock_interview_sessions.current_question)").bind(at, id, String(session.user_id), parseEtag(request), questionId, id)]; }, (session) => ({ saved: true, feedback, version: Number(session.version) + 1 }));
+  const actor = await authorizeWrite(request, 'TEXT_MOCK_INTERVIEW_ENABLED');
+  const body = await journeyJson(request);
+  const parsed = strictObject(body, ['questionId', 'answerText', 'advance'], ['questionId', 'answerText']);
+  if (parsed.advance !== undefined && typeof parsed.advance !== 'boolean') fail('JSON_REQUIRED', 422);
+  const answerText = text(parsed.answerText, 6000);
+  const questionId = resource(parsed.questionId) as string;
+  const advance = parsed.advance === true;
+  return mockMutation(request, actor, id, 'answer', { questionId, answerText, advance }, (session, at) => {
+    if (session.status !== 'active') fail('INVALID_STATE_TRANSITION', 409);
+    const position = Number(session.current_question);
+    const last = position === Number(session.question_count) - 1;
+    const turn = buildInterviewTurn(answerText, '', String(session.career_title));
+    const answerId = `mock_answer_${questionId}`;
+    const statements = [
+      db().prepare(`INSERT INTO mock_interview_answers (id,session_id,question_id,user_id,answer_text,version,created_at,updated_at) SELECT ?,?,?,?,?,1,?,? WHERE EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=?) ON CONFLICT(user_id,question_id) DO UPDATE SET answer_text=excluded.answer_text,version=mock_interview_answers.version+1,updated_at=excluded.updated_at`).bind(answerId, id, questionId, String(session.user_id), answerText, at, at, questionId, id, position),
+      assertPreviousChange(),
+      db().prepare(`INSERT INTO mock_interview_feedback (id,answer_id,structure_code,relevance_code,specificity_code,evidence_quality_code,evidence_quote,created_at,summary_text,strengths_json,improvements_json) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(answer_id) DO UPDATE SET structure_code=excluded.structure_code,relevance_code=excluded.relevance_code,specificity_code=excluded.specificity_code,evidence_quality_code=excluded.evidence_quality_code,evidence_quote=excluded.evidence_quote,created_at=excluded.created_at,summary_text=excluded.summary_text,strengths_json=excluded.strengths_json,improvements_json=excluded.improvements_json`).bind(`mock_feedback_${questionId}`, answerId, turn.feedback.structureCode, turn.feedback.relevanceCode, turn.feedback.specificityCode, turn.feedback.evidenceQualityCode, turn.feedback.evidenceQuote, at, turn.feedback.summary, JSON.stringify(turn.feedback.strengths), JSON.stringify(turn.feedback.improvements)),
+    ];
+    if (advance && !last) {
+      statements.push(db().prepare(`UPDATE mock_interview_questions SET prompt_text=?,question_kind='adaptive_follow_up',parent_question_id=? WHERE session_id=? AND position=?`).bind(turn.followUpPrompt, questionId, id, position + 1));
+      statements.push(db().prepare("UPDATE mock_interview_sessions SET current_question=current_question+1,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND status='active' AND EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=mock_interview_sessions.current_question)").bind(at, id, String(session.user_id), parseEtag(request), questionId, id));
+    } else if (advance && last) {
+      statements.push(db().prepare(`UPDATE mock_interview_sessions SET status='completed',completed_at=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND status='active' AND EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=mock_interview_sessions.current_question)`).bind(at, at, id, String(session.user_id), parseEtag(request), questionId, id));
+    } else {
+      statements.push(db().prepare("UPDATE mock_interview_sessions SET version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND status='active' AND EXISTS (SELECT 1 FROM mock_interview_questions WHERE id=? AND session_id=? AND position=mock_interview_sessions.current_question)").bind(at, id, String(session.user_id), parseEtag(request), questionId, id));
+    }
+    return statements;
+  }, (session) => {
+    const position = Number(session.current_question);
+    const last = position === Number(session.question_count) - 1;
+    const turn = buildInterviewTurn(answerText, '', String(session.career_title));
+    return { saved: true, advanced: advance && !last, completed: advance && last, currentQuestion: advance && !last ? position + 1 : position, feedback: turn.feedback, version: Number(session.version) + 1 };
+  });
 }
 export async function advanceMockInterview(request: Request, id: string): Promise<Row> {
   const actor = await authorizeWrite(request, 'TEXT_MOCK_INTERVIEW_ENABLED'); await journeyJson(request); return mockMutation(request, actor, id, 'next', {}, (session, at) => { if (session.status !== 'active' || Number(session.current_question) >= Number(session.question_count) - 1) fail('INVALID_STATE_TRANSITION', 409); const expected = parseEtag(request); return [db().prepare('UPDATE mock_interview_sessions SET current_question=current_question+1,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND EXISTS (SELECT 1 FROM mock_interview_answers WHERE session_id=? AND user_id=? AND question_id=(SELECT id FROM mock_interview_questions WHERE session_id=? AND position=?))').bind(at, id, String(session.user_id), expected, id, String(session.user_id), id, Number(session.current_question))]; }, (session) => ({ advanced: true, currentQuestion: Number(session.current_question) + 1, version: Number(session.version) + 1 }));

@@ -100,6 +100,33 @@ describe('Batch6 real SQLite service flow', () => {
     expect((state.sqlite.prepare("SELECT status FROM mock_interview_sessions WHERE id=?").get(session.id) as { status: string }).status).toBe('active');
   });
 
+  it('submits one answer and advances to an adaptive follow-up atomically with exact retry', async () => {
+    const input = { career: 'Product Manager', targetId: null, interviewType: 'behavioral', difficulty: 'standard', questionCount: 5 };
+    const created = await createMockInterview(request(input, 'mock-p1-create'));
+    const session = created.session as { id: string };
+    await transitionMockInterview(request({ action: 'start' }, 'mock-p1-start', 1), session.id);
+    const before = await getMockInterview(new Request('https://aicareertest.work/v1/batch6'), session.id);
+    const current = before.current as { question: { id: string } };
+    const body = { questionId: current.question.id, answerText: 'I coordinated the launch team and delivered the release on time.', advance: true };
+    const submitted = await answerMockInterview(request(body, 'mock-p1-turn', 2), session.id);
+    const replayed = await answerMockInterview(request(body, 'mock-p1-turn', 2), session.id);
+    expect(replayed).toEqual(submitted);
+    expect(submitted).toMatchObject({ saved: true, advanced: true, currentQuestion: 1, version: 3 });
+    const after = await getMockInterview(new Request('https://aicareertest.work/v1/batch6'), session.id);
+    expect((after.current as { question: { kind: string } }).question).toMatchObject({ kind: 'adaptive_follow_up' });
+    expect((after.current as { question: { promptText: string } }).question.promptText).toMatch(/result|changed|measure|impact/i);
+    expect((state.sqlite.prepare('SELECT COUNT(*) AS count FROM mock_interview_answers WHERE session_id=?').get(session.id) as { count: number }).count).toBe(1);
+    for (let position = 1; position < 5; position += 1) {
+      const detail = await getMockInterview(new Request('https://aicareertest.work/v1/batch6'), session.id);
+      const question = (detail.current as { question: { id: string } }).question;
+      const result = await answerMockInterview(request({ questionId: question.id, answerText: `I owned step ${position}, improved the result by ${position + 10}%, and documented the impact.`, advance: true }, `mock-p1-turn-${position}`, position + 2), session.id);
+      if (position === 4) expect(result).toMatchObject({ completed: true, advanced: false });
+    }
+    const completed = await getMockInterview(new Request('https://aicareertest.work/v1/batch6'), session.id);
+    expect((completed.session as { status: string }).status).toBe('completed');
+    expect(completed.summary).toMatchObject({ totalAnswers: 5, focused: 5 });
+  });
+
   it('stores integer money, generates three bounded scenarios, and replays regeneration without a second write', async () => {
     const input = { caseName: 'PM offer', role: 'Product Manager', level: 'Senior', location: 'Remote', currency: 'USD', payPeriod: 'annual', baseMinor: 9000000, bonusMinor: 1000000, equityNote: 'Options, valuation unknown', benefitsNote: 'Health insurance', idealMinor: 11000000, minimumMinor: 9500000, nonCompensationPriorities: 'Remote work' };
     const created = await createNegotiationCase(request(input, 'neg-create-0001'));

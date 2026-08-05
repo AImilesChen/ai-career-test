@@ -153,11 +153,15 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
             <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/resumes/new', placement: 'content_detail' }} className="btn btn-primary" href="/workspace/resumes/new">Build a resume for this direction</TrackedLink>
           </article>
         </> : <>
-          <article className="contextual-action">
+          {String(entry.interview_type) === 'self-check' ? <article className="contextual-action">
+            <h3>Use this after you answer</h3>
+            <p>This is an answer-checking guide, not an interview question. Choose a reviewed question first, then use this guide to reflect.</p>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/interview-prep', placement: 'content_detail' }} className="btn btn-primary" href="/interview-prep?type=behavioral">Choose a real question</TrackedLink>
+          </article> : <article className="contextual-action">
             <h3>Practice this question privately</h3>
             <p>Write an answer from evidence you can personally confirm, then keep your notes private.</p>
             <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: kind, destination: '/workspace/interview-practice/new', placement: 'content_detail' }} className="btn btn-primary" href={`/workspace/interview-practice/new?item=${encodeURIComponent(String(entry.practice_item_id))}&version=${encodeURIComponent(String(entry.version || 1))}`}>Practice privately</TrackedLink>
-          </article>
+          </article>}
           <article className="contextual-action">
             <h3>Rehearse a complete interview</h3>
             <p>Move from one reviewed prompt to a private text-based interview flow.</p>

@@ -25,7 +25,7 @@ const careerTools: NavigationItem[] = [
   { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', free: true },
   { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.' },
   { label: 'Cover Letter Builder', href: '/workspace/cover-letters/new', match: '/workspace/cover-letters', description: 'Draft a private cover letter for a specific role.' },
-  { label: 'Mock Interviews', href: '/workspace/mock-interviews/new', match: '/workspace/mock-interviews', description: 'Practice interview answers in a private session.' },
+  { label: 'Interview Practice', href: '/workspace/interview-practice', match: '/workspace/interview-practice', description: 'Choose one question or run a private mock interview.' },
   { label: 'Career Growth', href: '/growth', match: '/growth', description: 'Turn your career direction into a 30/90-day action plan.' },
 ];
 

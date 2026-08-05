@@ -1,10 +1,10 @@
 import { JourneyError, validateJourneyLink } from '@/lib/journey-contract';
 import { env } from './env';
 import { journeyJson, publicJourneyEnabled, requireJourneyAccess, type JourneyDb } from './journey';
-import { getEligibleInterviewCatalogItem } from './journey-catalog';
+import { getEligibleInterviewCatalogItem, listEligibleInterviewCatalogItems } from './journey-catalog';
 
 type Row = Record<string, unknown>;
-type PracticeInput = { catalogItemId: string; catalogItemVersion: number; targetId: string };
+type PracticeInput = { catalogItemId: string; catalogItemVersion: number; targetId: string | null; manualRole: string | null };
 type VersionInput = { answer: string; reflection: string };
 
 const db = () => env().DB as JourneyDb;
@@ -38,9 +38,12 @@ async function rateLimit(userId: string, action: string, limit = 120): Promise<v
 function practiceInput(body: Row): PracticeInput {
   const catalogItemId = typeof body.catalogItemId === 'string' ? body.catalogItemId.trim() : '';
   const catalogItemVersion = Number(body.catalogItemVersion);
-  const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
-  if (!/^[A-Za-z0-9_:-]{1,160}$/.test(catalogItemId) || !Number.isInteger(catalogItemVersion) || catalogItemVersion < 1 || !/^[A-Za-z0-9_:-]{1,160}$/.test(targetId)) fail('JSON_REQUIRED', 400);
-  return { catalogItemId, catalogItemVersion, targetId };
+  const targetId = typeof body.targetId === 'string' && body.targetId.trim() ? body.targetId.trim() : null;
+  const manualRole = typeof body.manualRole === 'string' && body.manualRole.trim() ? body.manualRole.trim() : null;
+  if (!/^[A-Za-z0-9_:-]{1,160}$/.test(catalogItemId) || !Number.isInteger(catalogItemVersion) || catalogItemVersion < 1
+    || (targetId !== null && !/^[A-Za-z0-9_:-]{1,160}$/.test(targetId)) || (manualRole !== null && manualRole.length > 160)
+    || (!targetId && !manualRole) || Boolean(targetId && manualRole)) fail('JSON_REQUIRED', 400);
+  return { catalogItemId, catalogItemVersion, targetId, manualRole };
 }
 function versionInput(body: Row): VersionInput {
   const answer = typeof body.answer === 'string' ? body.answer : '';
@@ -78,14 +81,31 @@ export async function listJourneyTargets(request: Request): Promise<Row> {
 
 export const listPracticeTargets = listJourneyTargets;
 
+export async function listPracticeSetup(request: Request): Promise<Row> {
+  requireFlag('PRIVATE_INTERVIEW_PRACTICE_ENABLED');
+  const session = await requireJourneyAccess(request, 'PRIVATE_INTERVIEW_PRACTICE_ENABLED');
+  await rateLimit(session.userId, 'practice_setup');
+  const [targets, catalog] = await Promise.all([
+    db().prepare(`SELECT target_id,target_type,career_entry_id,role_title,company_name,version,updated_at
+      FROM journey_targets WHERE user_id=? AND delete_at>? ORDER BY updated_at DESC LIMIT 100`).bind(session.userId, now()).all<Row>(),
+    listEligibleInterviewCatalogItems(db()),
+  ]);
+  return {
+    targets: targets.results.map((row) => ({ targetId: row.target_id, targetType: row.target_type, careerEntryId: row.career_entry_id || null, roleTitle: row.role_title, companyName: row.company_name || null, version: Number(row.version), updatedAt: row.updated_at })),
+    questions: catalog.filter((row) => row.interview_type !== 'self-check').map((row) => ({ id: row.id, version: Number(row.version), title: row.title, interviewType: row.interview_type })),
+  };
+}
+
 export async function listInterviewPractices(request: Request): Promise<Row> {
   requireFlag('PRIVATE_INTERVIEW_PRACTICE_ENABLED');
   const session = await requireJourneyAccess(request, 'PRIVATE_INTERVIEW_PRACTICE_ENABLED');
   await rateLimit(session.userId, 'practice_list');
   const rows = await db().prepare(`SELECT p.id,p.catalog_item_id,p.catalog_item_version,p.target_id,p.status,p.version,p.created_at,p.updated_at,
-      v.answer_text,v.reflection_text
+      v.answer_text,v.reflection_text,c.title AS question_title,c.interview_type AS question_type,t.role_title AS target_role_title
     FROM private_interview_practices p
     LEFT JOIN private_interview_practice_versions v ON v.practice_id=p.id AND v.version=p.version
+    LEFT JOIN interview_catalog_entries c ON c.id=p.catalog_item_id AND c.version=p.catalog_item_version
+    LEFT JOIN journey_targets t ON t.target_id=p.target_id AND t.user_id=p.user_id
     WHERE p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') AND p.delete_at>?
     ORDER BY p.updated_at DESC LIMIT 100`).bind(session.userId, now()).all<Row>();
   return { practices: rows.results.map(practiceDto) };
@@ -99,31 +119,43 @@ export async function createInterviewPractice(request: Request): Promise<Row> {
   const input = practiceInput(await journeyJson(request));
   const replay = await replayOrReserve(session.userId, 'practice-create', key, input);
   if (replay) return replay;
-  const target = await db().prepare(`SELECT target_id,target_type,career_entry_id,role_title,company_name,version FROM journey_targets
-    WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1`).bind(input.targetId, session.userId, now()).first<Row>();
-  if (!target) fail('RESOURCE_NOT_FOUND', 404);
   const catalog = await getEligibleInterviewCatalogItem(db(), input.catalogItemId, input.catalogItemVersion);
-  if (!catalog) fail('RESOURCE_NOT_FOUND', 404);
+  if (!catalog) throw new JourneyError('RESOURCE_NOT_FOUND', 404);
+  if (catalog.interview_type === 'self-check') fail('RESOURCE_NOT_FOUND', 404);
+  const questionTitle = catalog.title;
+  const questionType = catalog.interview_type;
   const id = opaqueId('practice');
   const at = now();
   const deleteAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  let targetId = input.targetId;
+  if (targetId) {
+    const target = await db().prepare(`SELECT target_id FROM journey_targets WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1`).bind(targetId, session.userId, at).first<Row>();
+    if (!target) fail('RESOURCE_NOT_FOUND', 404);
+  } else {
+    targetId = opaqueId('target');
+    await db().prepare(`INSERT INTO journey_targets (target_id,user_id,target_type,career_entry_id,role_title,company_name,jd_text,version,created_at,updated_at,delete_at)
+      VALUES (?,?,'career',NULL,?,NULL,NULL,1,?,?,?)`).bind(targetId, session.userId, input.manualRole, at, at, deleteAt).run();
+  }
   await db().prepare(`INSERT INTO private_interview_practices
     (id,user_id,catalog_item_id,catalog_item_version,target_id,status,version,created_at,updated_at,delete_at)
-    VALUES (?,?,?,?,?,'active',1,?,?,?)`).bind(id, session.userId, input.catalogItemId, input.catalogItemVersion, input.targetId, at, at, deleteAt).run();
+    VALUES (?,?,?,?,?,'active',1,?,?,?)`).bind(id, session.userId, input.catalogItemId, input.catalogItemVersion, targetId, at, at, deleteAt).run();
   await db().prepare(`INSERT INTO private_interview_practice_versions
     (id,practice_id,user_id,answer_text,reflection_text,version,created_at) VALUES (?,?,?,'','',1,?)`)
     .bind(opaqueId('practice_version'), id, session.userId, at).run();
-  const response = { practice: { id, ...input, status: 'active', version: 1, answer: '', reflection: '', createdAt: at, updatedAt: at } };
+  const response = { practice: { id, catalogItemId: input.catalogItemId, catalogItemVersion: input.catalogItemVersion, targetId, questionTitle, questionType, targetRoleTitle: input.manualRole, status: 'active', version: 1, answer: '', reflection: '', createdAt: at, updatedAt: at } };
   await completeIdempotency(session.userId, 'practice-create', key, response);
   return response;
 }
 
 function practiceDto(row: Row): Row {
-  return { id: row.id, catalogItemId: row.catalog_item_id, catalogItemVersion: Number(row.catalog_item_version), targetId: row.target_id || null, status: row.status, version: Number(row.version), answer: row.answer_text || '', reflection: row.reflection_text || '', createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, catalogItemId: row.catalog_item_id, catalogItemVersion: Number(row.catalog_item_version), targetId: row.target_id || null, questionTitle: row.question_title || null, questionType: row.question_type || null, targetRoleTitle: row.target_role_title || null,
+ status: row.status, version: Number(row.version), answer: row.answer_text || '', reflection: row.reflection_text || '', createdAt: row.created_at, updatedAt: row.updated_at };
 }
 async function ownedPractice(userId: string, practiceId: string): Promise<Row> {
-  const row = await (await db().prepare(`SELECT p.*,v.answer_text,v.reflection_text FROM private_interview_practices p
+  const row = await (await db().prepare(`SELECT p.*,v.answer_text,v.reflection_text,c.title AS question_title,c.interview_type AS question_type,t.role_title AS target_role_title FROM private_interview_practices p
     LEFT JOIN private_interview_practice_versions v ON v.practice_id=p.id AND v.version=p.version
+    LEFT JOIN interview_catalog_entries c ON c.id=p.catalog_item_id AND c.version=p.catalog_item_version
+    LEFT JOIN journey_targets t ON t.target_id=p.target_id AND t.user_id=p.user_id
     WHERE p.id=? AND p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') AND p.delete_at>? LIMIT 1`)
     .bind(practiceId, userId, now()).first<Row>());
   if (!row) throw new JourneyError('RESOURCE_NOT_FOUND', 404);

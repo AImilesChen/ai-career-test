@@ -109,7 +109,7 @@ export async function listEligibleInterviewCatalogItems(db: Pick<JourneyDb, 'pre
 
 export async function getEligibleInterviewCatalogItem(db: Pick<JourneyDb, 'prepare'>, itemId: string, version?: number): Promise<Row | null> {
   const versionClause = version === undefined ? '' : ' AND e.version=?';
-  const statement = db.prepare(`SELECT e.id,e.version FROM interview_catalog_entries e
+  const statement = db.prepare(`SELECT e.id,e.version,e.title,e.interview_type FROM interview_catalog_entries e
     WHERE ${eligibleSql('interview')} AND e.id=?${versionClause} LIMIT 1`);
   return version === undefined ? statement.bind(itemId).first<Row>() : statement.bind(itemId, version).first<Row>();
 }

@@ -10,7 +10,7 @@ const toolLinks = [
   ['ATS Resume Checker', '/ats-resume-checker', 'Check how well your resume works with ATS screening.'],
   ['Resume Builder', '/workspace/resumes/new', 'Create and export a private, evidence-based resume.'],
   ['Cover Letter Builder', '/workspace/cover-letters/new', 'Draft a private cover letter for a specific role.'],
-  ['Mock Interviews', '/workspace/mock-interviews/new', 'Practice interview answers in a private session.'],
+  ['Interview Practice', '/workspace/interview-practice', 'Choose one question or run a private mock interview.'],
   ['Career Growth', '/growth', 'Turn your career direction into a 30/90-day action plan.'],
 ] as const;
 

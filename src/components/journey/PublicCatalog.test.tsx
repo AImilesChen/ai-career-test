@@ -90,6 +90,13 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(html).not.toContain('reflection=');
   });
 
+  it('keeps answer-checking guides separate from real interview questions', () => {
+    const html = renderToStaticMarkup(<PublicCatalogDetail kind="interview" entry={{ ...entry, interview_type: 'self-check' }} sources={sources} />);
+    expect(html).toContain('This is an answer-checking guide, not an interview question.');
+    expect(html).toContain('Choose a real question');
+    expect(html).not.toContain('/workspace/interview-practice/new?item=');
+  });
+
   it('connects free guides to contextual next tasks and labels access before users click', () => {
     const careerHtml = renderToStaticMarkup(withAnonymousAccess(<PublicCatalogDetail kind="career" entry={{
       slug: 'data-analyst', title: 'Data Analyst', summary: 'Use evidence to explain patterns.',

@@ -368,7 +368,7 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       if (!quiet) setStatus('saving');
       try {
         const response = await checkedFetch(contentChanged ? `/v1/resume-projects/${projectId}/drafts` : `/v1/resume-projects/${projectId}`, {
-          method: contentChanged ? 'PUT' : 'PATCH',
+          method: contentChanged ? 'POST' : 'PATCH',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': etagRef.current },
           body: JSON.stringify(contentChanged ? queuedDraft : { template: queuedTemplate }),
         });

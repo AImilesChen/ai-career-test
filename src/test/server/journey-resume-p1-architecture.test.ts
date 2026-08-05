@@ -68,6 +68,8 @@ describe('Resume Builder v2 P1 architecture gates', () => {
 
   it('uses visible template choices and serializes autosaves so generation waits for the latest save', () => {
     const ui = readFileSync(`${root}/src/components/journey/PrivateResumeBuilder.tsx`, 'utf8');
+    expect(ui).toContain('contentChanged ? `/v1/resume-projects/${projectId}/drafts`');
+    expect(ui).toContain("method: contentChanged ? 'POST' : 'PATCH'");
     expect(ui).toContain('<fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend>');
     expect(ui).toContain('saveQueueRef.current.then(task, task)');
     expect(ui).toContain('saveQueueRef.current = queued');

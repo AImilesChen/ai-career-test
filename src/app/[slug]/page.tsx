@@ -67,10 +67,18 @@ const legal: Record<string, LegalPage> = {
   },
 };
 
+const careerTestFaq = [
+  { q: 'What does the assessment consider?', a: 'It combines RIASEC interests, Big Five personality signals, work values, practical strengths, and AI-era preferences. These dimensions provide several perspectives rather than reducing you to one label.' },
+  { q: 'How should I use my results?', a: 'Treat the matches as hypotheses to investigate. Compare daily work, entry paths, skill requirements, and trade-offs, then test promising directions through conversations, projects, courses, or applications.' },
+  { q: 'Will the results tell me the one right job?', a: 'No. The assessment supports self-exploration and does not provide professional advice, predict outcomes, or guarantee that a role will suit you. Your circumstances and real-world evidence still matter.' },
+  { q: 'What can I do after reviewing my matches?', a: 'You can explore reviewed career profiles, inspect a sample report, create a practical action plan when eligible, or review your current resume against a target job description.' },
+] as const;
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   if (slug === 'ai-career-test') return { title: 'AI Career Test — Discover Your Next Career Path', description: 'Explore career directions through interests, personality, values, and skills.', alternates: { canonical: '/ai-career-test' } };
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
+  if (slug === 'career-test' && seo) return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
   if (seo) return { title: seo.title, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
   const page = legal[slug];
   if (page) return { title: page.title, description: page.desc, alternates: { canonical: `/${slug}` } };
@@ -81,6 +89,17 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   if (slug === 'ai-career-test') return <main id="main" className="section"><div className="shell prose"><h1>AI Career Test</h1><p className="muted">Explore career directions using your interests, personality, values, and skills.</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div><FAQ /><FAQSchema /></main>;
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
+  if (slug === 'career-test' && seo) return <main id="main">
+    <section className="section"><div className="shell prose"><p className="eyebrow">Structured self-exploration</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
+    <section className="section" aria-labelledby="career-assessment-signals"><div className="shell prose"><p className="eyebrow">Several signals, one clearer view</p><h2 id="career-assessment-signals">What the assessment considers</h2><p>Career direction is rarely explained by personality alone. This reflection considers the kinds of activities that hold your attention, the environments where you prefer to work, the values that guide your decisions, and the strengths you use to move work forward.</p><p>It also considers how you respond to changing tools and learning demands. These signals are interpreted together so you can see why a direction appears, where the fit may be uncertain, and what to investigate next.</p></div></section>
+    <section className="section"><div className="shell grid3">
+      <article className="panel result-card"><h2>Understand the match</h2><p className="muted">Review the interests, values, work-style signals, and strengths behind each suggested direction instead of relying on a label.</p></article>
+      <article className="panel result-card"><h2>Check the trade-offs</h2><p className="muted">Compare daily work, learning requirements, entry paths, and possible watch-outs against your circumstances.</p></article>
+      <article className="panel result-card"><h2>Test the direction</h2><p className="muted">Use conversations, small projects, courses, or targeted applications to collect real evidence before making a major decision.</p></article>
+    </div></section>
+    <section className="section"><div className="shell prose"><p className="eyebrow">From reflection to action</p><h2>Use the result as a starting point</h2><p>The output is informational and cannot identify one guaranteed path. Start by comparing two or three plausible options, then validate them against role requirements and your real constraints.</p><p><Link href="/careers">Explore reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or open the <Link href="/ats-resume-checker">ATS resume checker</Link> when you want to compare your existing resume with a target role.</p></div></section>
+    <FAQ items={careerTestFaq} title="Questions about the assessment" /><FAQSchema items={careerTestFaq} />
+  </main>;
   if (seo) return <main id="main"><section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section><section className="section"><div className="shell grid3">{['Interests and work environments', 'Personality and work style', 'Values, skills, and practical next steps'].map((item) => <article className="panel result-card" key={item}><h2>{item}</h2><p className="muted">Build a structured view of your signals, then use it as a starting point for real-world exploration.</p></article>)}</div></section><FAQ /><FAQSchema /></main>;
   const page = legal[slug];
   if (page) return (

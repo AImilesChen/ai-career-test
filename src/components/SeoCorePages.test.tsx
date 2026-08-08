@@ -1,0 +1,57 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import Home, { metadata as homeMetadata } from '@/app/page';
+import AtsResumeCheckerPage, { metadata as atsMetadata } from '@/app/ats-resume-checker/page';
+import SlugPage, { generateMetadata } from '@/app/[slug]/page';
+
+vi.mock('@/components/resume/ResumeUpload', () => ({
+  ResumeUpload: () => <div data-testid="resume-upload">Resume upload</div>,
+}));
+
+describe('P0 SEO core pages', () => {
+  it('gives the home page a career-test H1, definition, FAQ, and independent metadata', () => {
+    const { container } = render(<Home />);
+
+    expect(screen.getByRole('heading', { level: 1, name: /Free Career Test/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'What is an AI career test?' })).toBeInTheDocument();
+    expect(screen.getByText('What does the free career test measure?')).toBeInTheDocument();
+    expect(container.querySelector('script[type="application/ld+json"]')?.textContent).toContain('FAQPage');
+    expect(homeMetadata).toMatchObject({
+      title: { absolute: 'Free Career Test — Explore Your Career Direction' },
+      description: expect.stringContaining('free career test'),
+      alternates: { canonical: '/' },
+    });
+  });
+
+  it('expands the ATS checker around real user tasks with matching FAQ schema and links', async () => {
+    const { container } = render(await AtsResumeCheckerPage({ searchParams: Promise.resolve({}) }));
+
+    expect(screen.getByRole('heading', { level: 1, name: /ATS Resume Checker/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'What this resume review checks' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'How to make your resume easier for an ATS to read' })).toBeInTheDocument();
+    expect(screen.getByText('Is this ATS resume checker free?')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /ATS-friendly resume templates/i })).toHaveAttribute('href', '/resume-templates');
+    expect(container.textContent).toContain('FAQPage');
+    expect(atsMetadata).toMatchObject({
+      title: { absolute: 'Free ATS Resume Checker — Private Resume Review' },
+      alternates: { canonical: '/ats-resume-checker' },
+    });
+  });
+
+  it('keeps the career-test exact phrase restrained while adding semantic depth and page-specific FAQ', async () => {
+    const page = await SlugPage({ params: Promise.resolve({ slug: 'career-test' }) });
+    const { container } = render(page);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Career Test with AI Insights' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'What the assessment considers' })).toBeInTheDocument();
+    expect(screen.getByText('How should I use my results?')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Explore reviewed career paths/i })).toHaveAttribute('href', '/careers');
+    expect(container.textContent).toContain('FAQPage');
+
+    const metadata = await generateMetadata({ params: Promise.resolve({ slug: 'career-test' }) });
+    expect(metadata).toMatchObject({
+      title: { absolute: 'Career Test with AI Insights' },
+      alternates: { canonical: '/career-test' },
+    });
+  });
+});

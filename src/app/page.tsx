@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FAQ, FAQSchema } from '@/components/FAQ';
 import { AccessBadges } from '@/components/AccessBadges';
@@ -5,7 +6,24 @@ import { HomepageSections } from '@/components/HomepageSections';
 import { SignalNavigator } from '@/components/SignalNavigator';
 import { TrackedLink } from '@/components/TrackedLink';
 
-export const metadata = { alternates: { canonical: '/' } };
+export const metadata: Metadata = {
+  title: { absolute: 'Free Career Test — Explore Your Career Direction' },
+  description: 'Take a free career test to explore your interests, work style, values, strengths, and practical career directions in about 10 minutes.',
+  alternates: { canonical: '/' },
+  openGraph: {
+    title: 'Free Career Test — Explore Your Career Direction',
+    description: 'Explore explainable career matches and practical next steps from your interests, values, strengths, and work style.',
+    url: '/',
+    type: 'website',
+  },
+};
+
+const homeFaq = [
+  { q: 'What does the free career test measure?', a: 'It considers RIASEC interests, Big Five personality signals, work values, practical strengths, and AI-era preferences. The result is a structured starting point for exploration, not a professional assessment or a prediction.' },
+  { q: 'Is the career test free?', a: 'You can answer all 40 questions and review starter career matches with a basic summary for free. Optional expanded reports are separate one-time purchases.' },
+  { q: 'How long does the assessment take?', a: 'Most people can complete the 40 focused questions in about 10 minutes. Take enough time to choose the answer that best reflects your usual preferences.' },
+  { q: 'Can I check my resume after exploring career directions?', a: 'Yes. The Career Toolkit includes one anonymous basic ATS resume scan, ATS-friendly template previews, and private resume tools with their access requirements shown before you open them.' },
+] as const;
 
 export default function Home() {
   return (
@@ -14,7 +32,7 @@ export default function Home() {
         <div className="shell public-v5-hero-grid">
           <div className="public-v5-hero-copy">
             <p className="eyebrow">About 10 minutes · Free to start</p>
-            <h1>Find a career direction that actually fits you</h1>
+            <h1>Free Career Test to Find a Direction That Fits You</h1>
             <p className="muted public-v5-hero-intro">
               Explore your interests, work style, values, and AI-era skills. See explainable career matches and practical next steps.
             </p>
@@ -33,10 +51,19 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="section" aria-labelledby="home-career-test-definition">
+        <div className="shell prose">
+          <p className="eyebrow">A structured starting point</p>
+          <h2 id="home-career-test-definition">What is an AI career test?</h2>
+          <p>An AI career test helps you organize signals from your interests, work style, values, and strengths into career directions you can investigate. This free assessment combines established career frameworks with explainable AI-era skill preferences; it does not label you or promise one correct job.</p>
+          <p>Use your starter matches to <Link href="/careers">compare reviewed career paths</Link>, open the <Link href="/report/sample">sample report</Link> to see the level of detail, or use the <Link href="/ats-resume-checker">ATS resume checker</Link> when you are ready to review application materials.</p>
+        </div>
+      </section>
+
       <HomepageSections>
-        <FAQ />
+        <FAQ items={homeFaq} />
       </HomepageSections>
-      <FAQSchema />
+      <FAQSchema items={homeFaq} />
     </main>
   );
 }

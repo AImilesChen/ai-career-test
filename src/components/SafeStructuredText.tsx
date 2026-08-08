@@ -4,10 +4,12 @@ function safeInline(value: string): ReactNode[] {
   const withoutEmbeddedLinks = value
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
-  const parts = withoutEmbeddedLinks.split(/(\*\*[^*\n]+\*\*)/g).filter(Boolean);
+  const parts = withoutEmbeddedLinks.split(/(\*\*[^*\n]+\*\*|\*(?!\*)[^*\n]+\*)/g).filter(Boolean);
   return parts.map((part, index) => {
-    const match = /^\*\*([^*\n]+)\*\*$/.exec(part);
-    return match ? <strong key={index}>{match[1]}</strong> : <Fragment key={index}>{part}</Fragment>;
+    const bold = /^\*\*([^*\n]+)\*\*$/.exec(part);
+    if (bold) return <strong key={index}>{bold[1]}</strong>;
+    const unsupportedEmphasis = /^\*([^*\n]+)\*$/.exec(part);
+    return <Fragment key={index}>{unsupportedEmphasis ? unsupportedEmphasis[1] : part}</Fragment>;
   });
 }
 

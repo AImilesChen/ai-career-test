@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { atsResourcePaths } from '@/lib/ats-resources';
 import { seoPages, siteUrl } from '@/lib/content';
 import { mergePublicCatalogPaths } from '@/lib/sitemap-contract';
 import { isPublicCatalogEnabled, listSitemapCatalogSlugs } from '@/lib/server/journey-catalog';
@@ -20,15 +21,15 @@ async function catalogPaths(): Promise<string[][]> {
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const basePaths = [
-    '', '/ats-resume-checker', '/resume-templates', '/report/sample', '/pricing', ...Object.keys(seoPages),
+    '', '/ats-resume-checker', ...atsResourcePaths, '/resume-templates', '/report/sample', '/pricing', ...Object.keys(seoPages),
     '/privacy', '/terms', '/cookie-policy', '/refund-policy', '/disclaimer', '/ai-policy',
   ];
   const [careerPaths, interviewPaths] = await catalogPaths();
   const paths = mergePublicCatalogPaths(basePaths, careerPaths, interviewPaths);
   return paths.map((path) => ({
     url: `${siteUrl}${path}`,
-    lastModified: new Date('2026-07-31'),
+    lastModified: new Date(path.startsWith('/resources/ats-resumes/') ? '2026-08-08' : '2026-07-31'),
     changeFrequency: path === '' ? 'weekly' : 'monthly',
-    priority: path === '' ? 1 : path === '/ats-resume-checker' || path.startsWith('/report') || path === '/pricing' ? 0.8 : 0.7,
+    priority: path === '' ? 1 : path === '/ats-resume-checker' || path.startsWith('/report') || path === '/pricing' ? 0.8 : path.startsWith('/resources/ats-resumes/') ? 0.75 : 0.7,
   }));
 }

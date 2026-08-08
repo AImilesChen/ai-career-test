@@ -29,6 +29,8 @@ describe('P0 SEO core pages', () => {
     expect(screen.getByRole('heading', { level: 1, name: /ATS Resume Checker/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'What this resume review checks' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'How to make your resume easier for an ATS to read' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Solve the next resume question' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/resources/ats-resumes/'))).toHaveLength(8);
     expect(screen.getByText('Is this ATS resume checker free?')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /ATS-friendly resume templates/i })).toHaveAttribute('href', '/resume-templates');
     expect(container.textContent).toContain('FAQPage');

@@ -103,7 +103,8 @@ export function ResumeProjectList() {
     if (!confirmingId) return;
     const action = confirmActionRef.current;
     action?.focus();
-    action?.scrollIntoView?.({ block: 'nearest' });
+    const scrollTimer = window.setTimeout(() => action?.scrollIntoView?.({ block: 'center' }), 0);
+    return () => window.clearTimeout(scrollTimer);
   }, [confirmingId]);
 
   function openConfirmation(projectId: string) {

@@ -5,6 +5,7 @@ import { journeyErrorMessage } from '@/lib/journey-error-copy';
 
 type ApiError = { code: string; message: string };
 type Row = Record<string, unknown>;
+type MockListItem = { id: string; career: string; interviewType: string; questionCount: number; status: string; version: number };
 type MockFeedback = { structureCode: string; relevanceCode: string; specificityCode: string; evidenceQualityCode: string; summary?: string | null; strengths?: string[]; improvements?: string[] };
 type MockItem = { question: { id: string; position: number; promptText: string; kind?: string }; answer: { answerText: string } | null; feedback: MockFeedback | null };
 type MockSummary = { totalAnswers: number; clearStructure: number; focused: number; specific: number; evidencePresent: number; strengths: string[]; nextSteps: string[] };
@@ -38,9 +39,27 @@ function minor(value: string): number { const match = /^(-?\d+)(?:\.(\d{1,2}))?$
 function formatMinor(value: number | null, currency: string) { if (value === null) return 'Not entered'; return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value / 100); }
 
 export function MockInterviewList() {
-  const [data, setData] = useState<{ sessions: Row[] }>(); const [error, setError] = useState<ApiError>();
-  useEffect(() => { api<{ sessions: Row[] }>('/v1/mock-interviews').then(setData).catch(setError); }, []);
-  return <main id="main" className="resume-shell"><header className="resume-hero"><div><p className="eyebrow">Private text practice</p><h1>Mock Interviews</h1><p>Practice 5–8 text questions one at a time. Feedback covers answer quality only.</p></div><Link className="btn btn-primary" href="/workspace/mock-interviews/new">New mock interview</Link></header><div className="resume-trust"><strong>Text only</strong><span>No voice, video, accent, emotion, personality, hiring, or employment-outcome prediction.</span></div>{error && <ErrorState error={error} />}<section className="resume-list">{data?.sessions.length ? data.sessions.map((item) => <Link className="resume-list-card" href={`/workspace/mock-interviews/${item.id}`} key={String(item.id)}><div><h2>{String(item.career)}</h2><p>{String(item.interviewType)} · {String(item.questionCount)} questions</p></div><span>{String(item.status)}</span></Link>) : <div className="resume-empty"><h2>No mock interviews yet</h2><p>Create a private text-only session when you are ready.</p></div>}</section></main>;
+  const [data, setData] = useState<{ sessions: MockListItem[] }>(); const [error, setError] = useState<ApiError>();
+  const [confirmingId, setConfirmingId] = useState<string>(); const [deletingId, setDeletingId] = useState<string>();
+  const deleteKeysRef = useRef(new Map<string, string>()); const deleteTriggersRef = useRef(new Map<string, HTMLButtonElement>()); const confirmActionRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { api<{ sessions: MockListItem[] }>('/v1/mock-interviews').then(setData).catch(setError); }, []);
+  useEffect(() => { if (confirmingId) confirmActionRef.current?.focus(); }, [confirmingId]);
+  function cancelConfirmation() {
+    const id = confirmingId; setConfirmingId(undefined);
+    if (id) setTimeout(() => deleteTriggersRef.current.get(id)?.focus(), 0);
+  }
+  async function remove(item: MockListItem) {
+    setDeletingId(item.id); setError(undefined);
+    const requestKey = deleteKeysRef.current.get(item.id) || key(); deleteKeysRef.current.set(item.id, requestKey);
+    try {
+      await api(`/v1/mock-interviews/${encodeURIComponent(item.id)}`, { method: 'DELETE', headers: { 'If-Match': `"${item.version}"`, 'Idempotency-Key': requestKey }, body: '{}' });
+      deleteKeysRef.current.delete(item.id);
+      setData((current) => current ? { sessions: current.sessions.filter((session) => session.id !== item.id) } : current);
+      setConfirmingId(undefined);
+    } catch (caught) { setError(caught as ApiError); }
+    finally { setDeletingId(undefined); }
+  }
+  return <main id="main" className="resume-shell"><header className="resume-hero"><div><p className="eyebrow">Private text practice</p><h1>Mock Interviews</h1><p>Practice 5–8 text questions one at a time. Feedback covers answer quality only.</p></div><Link className="btn btn-primary" href="/workspace/mock-interviews/new">New mock interview</Link></header><div className="resume-trust"><strong>Text only</strong><span>No voice, video, accent, emotion, personality, hiring, or employment-outcome prediction.</span></div>{error && <ErrorState error={error} />}<section className="resume-list">{data?.sessions.length ? data.sessions.map((item) => <article className="mock-list-item" key={item.id}><Link className="resume-list-card" href={`/workspace/mock-interviews/${item.id}`}><div><h2>{item.career}</h2><p>{item.interviewType} · {item.questionCount} questions</p></div><span>{item.status}</span></Link><button ref={(element) => { if (element) deleteTriggersRef.current.set(item.id, element); else deleteTriggersRef.current.delete(item.id); }} className="mock-delete-trigger" type="button" aria-label={`Delete ${item.career}`} disabled={Boolean(deletingId)} onClick={() => setConfirmingId(item.id)}>Delete</button>{confirmingId === item.id && <div className="mock-delete-confirm" role="alertdialog" aria-labelledby={`delete-title-${item.id}`}><strong id={`delete-title-${item.id}`}>Delete this mock interview?</strong><p>This removes its questions, answers, and feedback. This can’t be undone.</p><div><button className="btn btn-secondary" type="button" disabled={deletingId === item.id} onClick={cancelConfirmation}>Cancel</button><button ref={confirmActionRef} className="btn mock-delete-danger" type="button" disabled={deletingId === item.id} onClick={() => void remove(item)}>{deletingId === item.id ? 'Deleting…' : 'Delete permanently'}</button></div></div>}</article>) : <div className="resume-empty"><h2>No mock interviews yet</h2><p>Create a private text-only session when you are ready.</p></div>}</section></main>;
 }
 export function NewMockInterview() {
   const [career, setCareer] = useState(''); const [type, setType] = useState('behavioral'); const [difficulty, setDifficulty] = useState('standard'); const [count, setCount] = useState(6); const [error, setError] = useState<ApiError>(); const [saving, setSaving] = useState(false);

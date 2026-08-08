@@ -39,8 +39,10 @@ import {
   advanceMockInterview,
   createMockInterview,
   createNegotiationCase,
+  deleteMockInterview,
   getMockInterview,
   getNegotiationCase,
+  listMockInterviews,
   regenerateNegotiationScenarios,
   transitionMockInterview,
 } from '@/lib/server/journey-batch6';
@@ -98,6 +100,30 @@ describe('Batch6 real SQLite service flow', () => {
     expect((state.sqlite.prepare("SELECT COUNT(*) AS count FROM mock_interview_jobs WHERE idempotency_key='mock-answer-wrong-question'").get() as { count: number }).count).toBe(0);
     await expect(transitionMockInterview(request({ action: 'pause' }, 'mock-pause-stale', 4), session.id)).rejects.toMatchObject({ code: 'VERSION_CONFLICT', status: 409 });
     expect((state.sqlite.prepare("SELECT status FROM mock_interview_sessions WHERE id=?").get(session.id) as { status: string }).status).toBe('active');
+  });
+
+  it('owner-scopes deletion, hides the session immediately, and cascades all private interview data on retention cleanup', async () => {
+    const input = { career: 'Delete QA', targetId: null, interviewType: 'behavioral' as const, difficulty: 'standard' as const, questionCount: 5 };
+    const created = await createMockInterview(request(input, 'mock-delete-create'));
+    const session = created.session as { id: string };
+    await transitionMockInterview(request({ action: 'start' }, 'mock-delete-start', 1), session.id);
+    const detail = await getMockInterview(new Request('https://aicareertest.work/v1/batch6'), session.id);
+    const questionId = (detail.current as { question: { id: string } }).question.id;
+    await answerMockInterview(request({ questionId, answerText: 'I led the work and improved completion by 20%.' }, 'mock-delete-answer', 2), session.id);
+
+    state.userId = 'user_other';
+    state.sqlite.prepare('INSERT INTO users (id,provider,provider_id,email,name,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(state.userId, 'google', 'provider_other', 'other@example.com', 'Other', Date.now(), Date.now());
+    await expect(deleteMockInterview(request({}, 'mock-delete-other', 3), session.id)).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+
+    state.userId = 'user_batch6_owner';
+    await deleteMockInterview(request({}, 'mock-delete-owner', 3), session.id);
+    const listed = await listMockInterviews(new Request('https://aicareertest.work/v1/batch6'));
+    expect(listed.sessions as unknown[]).toHaveLength(0);
+
+    state.sqlite.exec(`DELETE FROM mock_interview_sessions WHERE delete_at<=datetime('now','+1 day')`);
+    for (const table of ['mock_interview_sessions', 'mock_interview_questions', 'mock_interview_answers', 'mock_interview_feedback', 'mock_interview_jobs', 'mock_interview_events']) {
+      expect((state.sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number }).count, table).toBe(0);
+    }
   });
 
   it('submits one answer and advances to an adaptive follow-up atomically with exact retry', async () => {

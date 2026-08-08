@@ -1,11 +1,56 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MockInterviewSession, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
+import { MockInterviewList, MockInterviewSession, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
 
 const json = (body: unknown, status = 200, etag?: string) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } }));
 afterEach(() => vi.restoreAllMocks());
 
 describe('Batch6 private workspace UI', () => {
+  it('requires explicit confirmation before deleting a mock interview and removes it from the list', async () => {
+    Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json({ sessions: [{ id: 'mock_delete', career: 'QA interview', interviewType: 'behavioral', questionCount: 6, status: 'active', version: 4 }] }))
+      .mockImplementationOnce(() => json({ deleted: true, version: 5 }));
+
+    render(<MockInterviewList />);
+    expect(await screen.findByRole('heading', { name: 'QA interview' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete QA interview' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('questions, answers, and feedback');
+    expect(screen.getByRole('button', { name: 'Delete permanently' })).toHaveFocus();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'QA interview' })).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'No mock interviews yet' })).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe('/v1/mock-interviews/mock_delete');
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE', body: '{}' });
+    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ 'If-Match': '"4"', 'X-CSRF-Token': 'csrf-token' });
+  });
+
+  it('retains the deletion idempotency key across an ambiguous network retry and restores focus on cancel', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json({ sessions: [{ id: 'mock_retry_delete', career: 'Retry interview', interviewType: 'situational', questionCount: 5, status: 'completed', version: 7 }] }))
+      .mockRejectedValueOnce(new TypeError('response lost'))
+      .mockImplementationOnce(() => json({ deleted: true, version: 8 }));
+
+    render(<MockInterviewList />);
+    const trigger = await screen.findByRole('button', { name: 'Delete Retry interview' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Retry interview' })).not.toBeInTheDocument());
+    const firstKey = ((fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
+    const retryKey = ((fetchMock.mock.calls[2][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
+    expect(firstKey).toBeTruthy();
+    expect(retryKey).toBe(firstKey);
+  });
+
   it('shows one mock question at a time with only answer-quality feedback', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({
       session: { id: 'mock_1', career: 'Product Manager', interviewType: 'behavioral', difficulty: 'standard', status: 'active', currentQuestion: 1, questionCount: 6, version: 2 },

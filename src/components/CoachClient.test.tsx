@@ -111,16 +111,25 @@ describe('CoachClient guided start', () => {
     expect(screen.getByRole('textbox', { name: 'Follow-up for coaching session' })).toBeEnabled();
   });
 
-  it('renders a completed session as read-only history', async () => {
+  it('renders a completed session as safe structured read-only history', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       ...activeState,
       quota: { used: 1, reserved: 0, limit: 5 },
-      sessions: [{ id: 'coach-complete', intentCode: 'career_transition', state: 'completed', guidance: 'Use a two-step transition plan.', clarificationPrompt: null, clarificationUsed: false, followUpUsed: true, followUpAnswer: 'Start with one informational interview.' }],
+      sessions: [{
+        id: 'coach-complete', intentCode: 'career_transition', state: 'completed',
+        guidance: '**Recommendation:**\nChoose one adjacent role.\n\n1. Compare role tasks\n2. Validate one assumption',
+        clarificationPrompt: null, clarificationUsed: false, followUpUsed: true,
+        followUpAnswer: '**Example:**\n- Ask about one daily task\n- Record one useful signal',
+      }],
     }), { status: 200 }));
-    render(<CoachClient assessmentId="assessment-1" />);
+    const { container } = render(<CoachClient assessmentId="assessment-1" />);
 
     expect(await screen.findByText('Session complete')).toBeInTheDocument();
-    expect(screen.getByText('Start with one informational interview.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Recommendation:' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Example:' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.safe-structured-text ol > li')).toHaveLength(2);
+    expect(container.querySelectorAll('.safe-structured-text ul > li')).toHaveLength(2);
+    expect(container).not.toHaveTextContent('**');
     expect(screen.queryByRole('textbox', { name: /Follow-up for coaching session/i })).not.toBeInTheDocument();
   });
 
@@ -177,6 +186,37 @@ describe('CoachClient guided start', () => {
     expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
       action: 'follow_up', assessmentId: 'assessment-1', sessionId: 'coach-answered', message: 'What should the project include?',
     });
+  });
+
+  it('keeps a failed follow-up beside its composer and retries with the same idempotency key', async () => {
+    const answered = {
+      ...activeState,
+      quota: { used: 1, reserved: 0, limit: 5 },
+      sessions: [{ id: 'coach-answered', intentCode: 'interview_preparation', state: 'follow_up_available', guidance: 'Prepare one truthful example.', clarificationPrompt: null, clarificationUsed: false, followUpUsed: false, followUpAnswer: null }],
+    };
+    const completed = { ...answered, sessions: [{ ...answered.sessions[0], state: 'completed', followUpUsed: true, followUpAnswer: 'Use a concise situation, action, and result.' }] };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(answered), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'COACH_PROVIDER_UNAVAILABLE', message: 'Career Coach is temporarily unavailable.' } }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(completed), { status: 200 }));
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('11111111-1111-4111-8111-111111111111');
+    render(<CoachClient assessmentId="assessment-1" />);
+
+    const input = await screen.findByRole('textbox', { name: 'Follow-up for coaching session' });
+    fireEvent.change(input, { target: { value: 'Can you give me an example?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask my included follow-up' }));
+
+    expect(await screen.findByRole('alert', { name: 'Follow-up could not be prepared' })).toHaveTextContent('included follow-up is still available');
+    expect(input).toHaveValue('Can you give me an example?');
+    fireEvent.click(screen.getByRole('button', { name: 'Try follow-up again' }));
+
+    expect(await screen.findByRole('heading', { name: 'Your follow-up guidance' })).toHaveFocus();
+    expect(screen.getByText('Follow-up used')).toBeInTheDocument();
+    const firstHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
+    const retryHeaders = fetchMock.mock.calls[2][1]?.headers as Record<string, string>;
+    expect(firstHeaders['Idempotency-Key']).toBe('11111111-1111-4111-8111-111111111111');
+    expect(retryHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
   it('shows career-specific skills, resources, weekly and daily tasks, completion standards, and alternatives', async () => {

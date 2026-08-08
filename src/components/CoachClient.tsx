@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { buildCoachValuePlan } from '@/lib/coach-value-plan';
+import { SafeStructuredText } from '@/components/SafeStructuredText';
 
 type CoachSession = {
   id: string;
@@ -54,6 +55,7 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
   const [state, setState] = useState<CoachState | null>(null);
   const [question, setQuestion] = useState('');
   const [turnInputs, setTurnInputs] = useState<Record<string, string>>({});
+  const [turnErrors, setTurnErrors] = useState<Record<string, { action: 'clarify' | 'follow_up'; message: string }>>({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -63,6 +65,8 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
   const [planResult, setPlanResult] = useState<{ id?: string; message?: string; error?: string }>({});
   const planIdempotencyKey = useRef<string>('');
   const coachIdempotencyKey = useRef<string>('');
+  const followUpHeadingRefs = useRef(new Map<string, HTMLHeadingElement>());
+  const [focusFollowUpId, setFocusFollowUpId] = useState<string | null>(null);
 
   const load = useCallback(async (background = false) => {
     if (!background) setLoading(true);
@@ -92,10 +96,18 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
   const sessions = normalizedSessions(state);
   const hasAnsweredQuestion = sessions.some((session) => Boolean(session.guidance));
   const valuePlan = hasAnsweredQuestion ? buildCoachValuePlan(topCareer) : null;
+  useEffect(() => {
+    if (!focusFollowUpId || !sessions.some((session) => session.id === focusFollowUpId && session.followUpAnswer)) return;
+    const heading = followUpHeadingRefs.current.get(focusFollowUpId);
+    heading?.focus();
+    heading?.scrollIntoView?.({ block: 'center' });
+    setFocusFollowUpId(null);
+  }, [focusFollowUpId, sessions]);
 
   const submitSession = async (action: 'start' | 'clarify' | 'follow_up', message: string, sessionId?: string) => {
     if (!message.trim() || syncPending) return;
     setSubmitting(true); setPendingTurn({ action, sessionId }); setError('');
+    if (sessionId) setTurnErrors((current) => { const next = { ...current }; delete next[sessionId]; return next; });
     try {
       if (!coachIdempotencyKey.current) coachIdempotencyKey.current = crypto.randomUUID();
       const response = await fetch('/v1/coach', {
@@ -105,7 +117,7 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
       });
       const data = await response.json() as { error?: { message?: string; code?: string } };
       if (!response.ok) {
-        if (response.status < 500 || response.status === 503) {
+        if (response.status < 500) {
           if (data.error?.code !== 'idempotency_in_progress') coachIdempotencyKey.current = '';
         }
         throw new Error(data.error?.message || 'Unable to continue this coaching session.');
@@ -117,11 +129,14 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
         setSyncPending(null);
         if (action === 'start') setQuestion('');
         if (sessionId) setTurnInputs((current) => ({ ...current, [sessionId]: '' }));
+        if (action === 'follow_up' && sessionId) setFocusFollowUpId(sessionId);
       } else {
         setError('Your action was accepted, but the latest session status could not be reloaded. Use Retry status before submitting again.');
       }
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Unable to continue this coaching session.');
+      const message = submitError instanceof Error ? submitError.message : 'Unable to continue this coaching session.';
+      if (sessionId && action !== 'start') setTurnErrors((current) => ({ ...current, [sessionId]: { action, message } }));
+      else setError(message);
     } finally { setSubmitting(false); setPendingTurn(null); }
   };
   const submit = async (event: FormEvent) => { event.preventDefault(); await submitSession('start', question); };
@@ -131,6 +146,7 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
     coachIdempotencyKey.current = '';
     if (syncPending.action === 'start') setQuestion('');
     if (syncPending.sessionId) setTurnInputs((current) => ({ ...current, [syncPending.sessionId!]: '' }));
+    if (syncPending.action === 'follow_up' && syncPending.sessionId) setFocusFollowUpId(syncPending.sessionId);
     setSyncPending(null);
   };
 
@@ -201,12 +217,12 @@ export function CoachClient({ assessmentId }: { assessmentId: string }) {
           <div className="coach-answer-list">{sessions.map((session) => (
             <article className="coach-answer-card" key={session.id}>
               <div className="coach-answer-meta"><span>{intentLabels[session.intentCode] || 'Career guidance'}</span><span>{sessionStateLabels[session.state]}</span></div>
-              {session.guidance ? <p>{session.guidance}</p> : null}
+              {session.guidance ? <SafeStructuredText value={session.guidance} className="coach-generated-guidance" /> : null}
               {session.state === 'generating' ? <div className="coach-session-status"><p role="status">Generating your structured guidance…</p><button className="btn btn-secondary" type="button" disabled={submitting} onClick={() => void load(true)}>Refresh session status</button></div> : null}
               {session.state === 'failed' ? <div className="coach-session-status coach-session-failed"><p>This failed attempt did not use one of your five sessions.</p>{remaining > 0 ? <button className="btn btn-secondary" type="button" onClick={() => document.getElementById('coach-question')?.focus()}>Start a new session</button> : null}</div> : null}
-              {session.state === 'clarifying' && session.clarificationPrompt ? <div className="coach-session-turn" aria-busy={pendingTurn?.sessionId === session.id}><strong>{session.clarificationPrompt}</strong><label className="sr-only" htmlFor={`clarify-${session.id}`}>Clarification for coaching session</label><textarea id={`clarify-${session.id}`} rows={3} maxLength={2000} value={turnInputs[session.id] || ''} onChange={(event) => setTurnInputs((current) => ({ ...current, [session.id]: event.target.value }))} /><button className="btn btn-primary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('clarify', turnInputs[session.id] || '', session.id)}>{pendingTurn?.action === 'clarify' && pendingTurn.sessionId === session.id ? 'Preparing guidance…' : 'Continue this session'}</button>{pendingTurn?.action === 'clarify' && pendingTurn.sessionId === session.id ? <span className="sr-only" role="status" aria-live="polite">Preparing guidance.</span> : null}</div> : null}
-              {session.state === 'follow_up_available' ? <div className="coach-session-turn" aria-busy={pendingTurn?.sessionId === session.id}><strong>One follow-up is included in this session.</strong><label className="sr-only" htmlFor={`follow-${session.id}`}>Follow-up for coaching session</label><textarea id={`follow-${session.id}`} rows={3} maxLength={2000} value={turnInputs[session.id] || ''} onChange={(event) => setTurnInputs((current) => ({ ...current, [session.id]: event.target.value }))} /><button className="btn btn-secondary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('follow_up', turnInputs[session.id] || '', session.id)}>{pendingTurn?.action === 'follow_up' && pendingTurn.sessionId === session.id ? 'Preparing follow-up…' : 'Ask my included follow-up'}</button>{pendingTurn?.action === 'follow_up' && pendingTurn.sessionId === session.id ? <span className="sr-only" role="status" aria-live="polite">Preparing follow-up.</span> : null}</div> : null}
-              {session.followUpAnswer ? <div className="coach-follow-up-answer"><strong>Follow-up</strong><p>{session.followUpAnswer}</p></div> : null}
+              {session.state === 'clarifying' && session.clarificationPrompt ? <div className="coach-session-turn" aria-busy={pendingTurn?.sessionId === session.id}><strong>{session.clarificationPrompt}</strong><label className="sr-only" htmlFor={`clarify-${session.id}`}>Clarification for coaching session</label><textarea id={`clarify-${session.id}`} rows={3} maxLength={2000} value={turnInputs[session.id] || ''} onChange={(event) => setTurnInputs((current) => ({ ...current, [session.id]: event.target.value }))} />{turnErrors[session.id]?.action === 'clarify' ? <div className="coach-turn-error" role="alert" aria-label="Clarification could not be prepared"><p>{turnErrors[session.id].message}</p><p>This clarification is still available.</p><button className="btn btn-secondary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('clarify', turnInputs[session.id] || '', session.id)}>Try clarification again</button></div> : null}<button className="btn btn-primary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('clarify', turnInputs[session.id] || '', session.id)}>{pendingTurn?.action === 'clarify' && pendingTurn.sessionId === session.id ? 'Preparing guidance…' : 'Continue this session'}</button>{pendingTurn?.action === 'clarify' && pendingTurn.sessionId === session.id ? <span className="sr-only" role="status" aria-live="polite">Preparing guidance.</span> : null}</div> : null}
+              {session.state === 'follow_up_available' ? <div className="coach-session-turn" aria-busy={pendingTurn?.sessionId === session.id}><strong>One follow-up is included in this session.</strong><label className="sr-only" htmlFor={`follow-${session.id}`}>Follow-up for coaching session</label><textarea id={`follow-${session.id}`} rows={3} maxLength={2000} value={turnInputs[session.id] || ''} onChange={(event) => setTurnInputs((current) => ({ ...current, [session.id]: event.target.value }))} />{turnErrors[session.id]?.action === 'follow_up' ? <div className="coach-turn-error" role="alert" aria-label="Follow-up could not be prepared"><p>{turnErrors[session.id].message}</p><p>Your included follow-up is still available.</p><button className="btn btn-secondary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('follow_up', turnInputs[session.id] || '', session.id)}>Try follow-up again</button></div> : null}<button className="btn btn-secondary" type="button" disabled={submitting || Boolean(syncPending) || !(turnInputs[session.id] || '').trim()} onClick={() => void submitSession('follow_up', turnInputs[session.id] || '', session.id)}>{pendingTurn?.action === 'follow_up' && pendingTurn.sessionId === session.id ? 'Preparing follow-up…' : 'Ask my included follow-up'}</button>{pendingTurn?.action === 'follow_up' && pendingTurn.sessionId === session.id ? <span className="sr-only" role="status" aria-live="polite">Preparing follow-up.</span> : null}</div> : null}
+              {session.followUpAnswer ? <div className="coach-follow-up-answer"><span>Follow-up used</span><h3 ref={(element) => { if (element) followUpHeadingRefs.current.set(session.id, element); else followUpHeadingRefs.current.delete(session.id); }} tabIndex={-1}>Your follow-up guidance</h3><SafeStructuredText value={session.followUpAnswer} headingLevel={4} /></div> : null}
             </article>
           ))}</div>
         </section>

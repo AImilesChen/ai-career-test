@@ -93,7 +93,7 @@ describe('guided resume builder', () => {
       if (url.endsWith('/polish')) return json({
         projectVersion: 2,
         $etag: '"2"',
-        suggestions: [{ id: suggestionId, evidenceIds: [evidenceId], suggestionText: 'Product strategy', decision: 'pending', version: 1 }],
+        suggestions: [{ id: suggestionId, evidenceIds: [evidenceId], suggestionText: '**Product strategy**', decision: 'pending', version: 1 }],
       }, 200, '"2"');
       if (url.includes('/resume-suggestions/')) return json({ projectVersion: 3, $etag: '"3"', suggestion: { version: 2 } }, 200, '"3"');
       if (url.endsWith('/versions')) return json({ projectVersion: 4, $etag: '"4"', version: { id: 'resume_version_12345678' } }, 201, '"4"');
@@ -107,6 +107,8 @@ describe('guided resume builder', () => {
     fireEvent.click(confirmation);
     fireEvent.click(screen.getByRole('button', { name: 'Improve my wording' }));
     await screen.findByText('AI option');
+    expect(screen.getByRole('heading', { name: 'Product strategy' })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('**Product strategy**');
     expect(confirmation).not.toBeChecked();
 
     fireEvent.click(confirmation);

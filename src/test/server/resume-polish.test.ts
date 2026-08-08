@@ -20,6 +20,18 @@ describe('resume AI wording safety', () => {
     expect(system).toMatch(/skill/i);
     expect(system).toMatch(/number|metric|result/i);
     expect(system).toMatch(/JSON/i);
+    expect(system).toMatch(/plain text|no Markdown/i);
+  });
+
+  it('normalizes harmless emphasis markers so accepted AI wording stays plain text', () => {
+    const parsed = parseResumePolishResponse(JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: '**Led** roadmap planning at Acme, cutting cycle time by 20%.' },
+      { evidenceId: evidence[1].id, suggestionText: 'Product strategy and **user research**' },
+    ] }), evidence);
+    expect(parsed.map((item) => item.suggestionText)).toEqual([
+      'Led roadmap planning at Acme, cutting cycle time by 20%.',
+      'Product strategy and user research',
+    ]);
   });
 
   it('accepts only one bounded rewrite for every supplied evidence id', () => {

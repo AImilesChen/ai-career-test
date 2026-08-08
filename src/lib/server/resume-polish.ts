@@ -21,6 +21,7 @@ export function buildResumePolishRequest(model: string, evidence: ResumePolishEv
           'Improve resume wording while preserving every supplied fact.',
           'Never invent or alter an employer or company, role, education, project, skill, date, number, metric, result, credential, location, or link.',
           'Do not add claims that are absent from the source text. If a claim needs more detail, keep the original meaning rather than guessing.',
+          'Use plain text inside suggestionText. Do not use Markdown, HTML, links, images, or formatting markers.',
           'Return JSON only: {"suggestions":[{"evidenceId":"...","suggestionText":"..."}]}.',
           'Return exactly one suggestion for every supplied evidenceId and no other fields.',
         ].join(' '),
@@ -83,6 +84,13 @@ function hasUnsafeNewToken(sourceText: string, suggestionText: string): boolean 
   });
 }
 
+function normalizeResumePolishText(value: string): string {
+  return value
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .trim();
+}
+
 export function parseResumePolishResponse(content: string, evidence: ResumePolishEvidence[]): ResumePolishSuggestion[] {
   let parsed: unknown;
   try { parsed = JSON.parse(content); } catch { throw new Error('resume_polish_invalid_response'); }
@@ -98,7 +106,7 @@ export function parseResumePolishResponse(content: string, evidence: ResumePolis
     const item = raw as Record<string, unknown>;
     if (Object.keys(item).some((key) => !['evidenceId', 'suggestionText'].includes(key))) throw new Error('resume_polish_invalid_response');
     const evidenceId = typeof item.evidenceId === 'string' ? item.evidenceId : '';
-    const suggestionText = typeof item.suggestionText === 'string' ? item.suggestionText.trim() : '';
+    const suggestionText = typeof item.suggestionText === 'string' ? normalizeResumePolishText(item.suggestionText) : '';
     const source = sourceById.get(evidenceId);
     if (!source || seen.has(evidenceId) || !suggestionText || suggestionText.length > 4000) throw new Error('resume_polish_invalid_response');
     seen.add(evidenceId);

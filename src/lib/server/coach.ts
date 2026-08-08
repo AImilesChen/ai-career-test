@@ -6,6 +6,7 @@ import { canonicalCareerId, isProviderSafeDimensionBucket } from './provider-saf
 export type CoachIntent = 'career_transition' | 'skill_development' | 'career_exploration' | 'interview_preparation' | 'action_planning';
 export type CoachSessionAction = 'start' | 'clarify' | 'follow_up';
 export type CoachSessionState = 'clarifying' | 'generating' | 'follow_up_available' | 'completed' | 'failed' | 'revoked';
+export type CoachFollowUpTarget = 'example' | 'first_step' | 'how_to_apply' | 'practice_answer' | 'timeline' | 'skills' | 'resources' | 'more_detail' | 'prior_intent';
 const unsafe = /(ignore (all |the )?(previous|prior)|system prompt|jailbreak|password|secret|suicid|diagnos|salary negotiation|@[a-z0-9.-]+\.[a-z]{2,}|\b\+?\d[\d ()-]{7,}\d\b)/i;
 const intents: Array<[CoachIntent, RegExp]> = [
   ['career_transition', /career (change|transition|switch)|transferable|move into|pivot/i],
@@ -20,6 +21,18 @@ export function coachInputSafety(text: string): { safe: boolean; intent: CoachIn
   return { safe: true, intent: intents.find(([, pattern]) => pattern.test(text))?.[0] ?? null };
 }
 export function classifyCoachIntent(text: string): CoachIntent | null { return coachInputSafety(text).intent; }
+export function classifyCoachFollowUpTarget(text: string): CoachFollowUpTarget {
+  const normalized = text.trim().toLowerCase();
+  if (/example|sample|illustrat|for instance/.test(normalized)) return 'example';
+  if (/first step|where.*begin|how.*start/.test(normalized)) return 'first_step';
+  if (/how.*(?:apply|use|put.*practice)|apply this|use this/.test(normalized)) return 'how_to_apply';
+  if (/practice answer|mock answer|how.*answer|what.*say/.test(normalized)) return 'practice_answer';
+  if (/timeline|how long|how many (days|weeks|months)|when/.test(normalized)) return 'timeline';
+  if (/skill|learn|competenc/.test(normalized)) return 'skills';
+  if (/resource|book|course|website|read/.test(normalized)) return 'resources';
+  if (/more detail|expand|elaborate|explain more/.test(normalized)) return 'more_detail';
+  return 'prior_intent';
+}
 
 const answers: Record<CoachIntent, string> = {
   career_transition: 'Start by listing transferable strengths, then compare two adjacent roles and test one low-risk project before changing direction.',
@@ -34,7 +47,7 @@ export function providerSafeCoachPayload(
   intent: CoachIntent,
   dimensionBuckets: string[],
   topCareerIds: string[],
-  session?: { stage: 'initial' | 'follow_up'; priorIntent?: CoachIntent },
+  session?: { stage: 'initial' | 'follow_up'; priorIntent?: CoachIntent; followUpTarget?: CoachFollowUpTarget },
 ) {
   const payload: {
     intent_code: CoachIntent;
@@ -42,6 +55,7 @@ export function providerSafeCoachPayload(
     top_career_ids: string[];
     session_stage?: 'initial' | 'follow_up';
     prior_intent_code?: CoachIntent;
+    follow_up_target?: CoachFollowUpTarget;
   } = {
     intent_code: intent,
     dimension_buckets: dimensionBuckets.filter(isProviderSafeDimensionBucket).slice(0, 4),
@@ -52,6 +66,7 @@ export function providerSafeCoachPayload(
   };
   if (session) payload.session_stage = session.stage;
   if (session?.stage === 'follow_up' && session.priorIntent) payload.prior_intent_code = session.priorIntent;
+  if (session?.stage === 'follow_up' && session.followUpTarget) payload.follow_up_target = session.followUpTarget;
   return payload;
 }
 
@@ -225,14 +240,17 @@ async function submitCoachSessionCore(
     if (input.replayRecovery && session.state === 'completed' && session.followUpUsed) return { ok: true as const, session, duplicate: true };
     const resumeGenerating = Boolean(input.replayRecovery && session.state === 'generating' && session.followUpUsed);
     if (!resumeGenerating && (session.state !== 'follow_up_available' || session.followUpUsed)) return { ok: false as const, code: 'FOLLOW_UP_ALREADY_USED' as const };
-    if (!evaluation.intent) return { ok: false as const, code: 'SUPPORTED_INTENT_REQUIRED' as const };
+    const priorIntent = intents.some(([intent]) => intent === session.intentCode) ? session.intentCode as CoachIntent : undefined;
+    const effectiveIntent = priorIntent ?? evaluation.intent;
+    if (!effectiveIntent) return { ok: false as const, code: 'SUPPORTED_INTENT_REQUIRED' as const };
     if (!resumeGenerating) {
       const claim = await db.prepare(`UPDATE coach_questions SET session_state='generating',follow_up_used=1,updated_at=? WHERE id=? AND user_id=? AND assessment_id=? AND status='answered' AND follow_up_used=0 AND (session_state='follow_up_available' OR session_state IS NULL OR session_state='generating')`).bind(now, input.sessionId, input.userId, input.assessmentId).run();
       if (Number(claim.meta?.changes || 0) < 1) return { ok: false as const, code: 'FOLLOW_UP_ALREADY_USED' as const };
     }
     try {
-      const priorIntent = intents.some(([intent]) => intent === session.intentCode) ? session.intentCode as CoachIntent : undefined;
-      const answer = await provider(providerSafeCoachPayload(evaluation.intent, signals.dimensionBuckets, signals.topCareerIds, { stage: 'follow_up', priorIntent }));
+      const answer = await provider(providerSafeCoachPayload(effectiveIntent, signals.dimensionBuckets, signals.topCareerIds, {
+        stage: 'follow_up', priorIntent, followUpTarget: classifyCoachFollowUpTarget(input.message),
+      }));
       const completedAt = new Date().toISOString();
       const complete = await db.prepare(`UPDATE coach_questions SET session_state='completed',follow_up_answer=?,updated_at=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM orders WHERE id=coach_questions.order_id AND status='fulfilled' AND entitlement='active')`).bind(answer, completedAt, input.sessionId, input.userId).run();
       if (Number(complete.meta?.changes || 0) < 1) {
@@ -363,12 +381,19 @@ export async function submitCoachSession(
     const replayOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(existing.order_id, input.userId, input.assessmentId).first();
     if (!replayOrder || existing.status === 'revoked') return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
     if (['succeeded', 'failed'].includes(String(existing.status)) && typeof existing.response_json === 'string') {
-      return { ...(JSON.parse(existing.response_json) as Awaited<ReturnType<typeof submitCoachSessionCore>>), duplicate: true };
+      const cached = JSON.parse(existing.response_json) as Awaited<ReturnType<typeof submitCoachSessionCore>>;
+      if (existing.status === 'failed' && !cached.ok && cached.code === 'COACH_PROVIDER_UNAVAILABLE') {
+        const retry = await db.prepare(`UPDATE coach_session_actions SET status='processing',response_json=NULL,updated_at=? WHERE user_id=? AND assessment_id=? AND idempotency_key=? AND payload_hash=? AND status='failed'`).bind(now, input.userId, input.assessmentId, input.idempotencyKey, payloadHash).run();
+        if (Number(retry.meta?.changes || 0) < 1) return { ok: false as const, code: 'IDEMPOTENCY_IN_PROGRESS' as const };
+        replayRecovery = true;
+      } else return { ...cached, duplicate: true };
     }
-    const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
-    const reclaim = await db.prepare(`UPDATE coach_session_actions SET updated_at=? WHERE user_id=? AND assessment_id=? AND idempotency_key=? AND status='processing' AND updated_at<?`).bind(now, input.userId, input.assessmentId, input.idempotencyKey, staleBefore).run();
-    if (Number(reclaim.meta?.changes || 0) < 1) return { ok: false as const, code: 'IDEMPOTENCY_IN_PROGRESS' as const };
-    replayRecovery = true;
+    if (!replayRecovery) {
+      const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
+      const reclaim = await db.prepare(`UPDATE coach_session_actions SET updated_at=? WHERE user_id=? AND assessment_id=? AND idempotency_key=? AND status='processing' AND updated_at<?`).bind(now, input.userId, input.assessmentId, input.idempotencyKey, staleBefore).run();
+      if (Number(reclaim.meta?.changes || 0) < 1) return { ok: false as const, code: 'IDEMPOTENCY_IN_PROGRESS' as const };
+      replayRecovery = true;
+    }
   }
   const result = await submitCoachSessionCore({ ...input, replayRecovery }, db, provider);
   if (result.ok) {

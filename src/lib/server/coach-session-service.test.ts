@@ -139,6 +139,53 @@ describe('structured Coach session service', () => {
       .resolves.toMatchObject({ ok: false, code: 'FOLLOW_UP_ALREADY_USED' });
   });
 
+  it('inherits the original session intent for a natural contextual follow-up', async () => {
+    const first = await submit({ message: 'How should I prepare for an interview?' });
+    const sessionId = first.ok ? first.session.id : '';
+    const provider = vi.fn().mockResolvedValue('Here is a concrete example.');
+
+    const followUp = await submit({ action: 'follow_up', sessionId, message: 'Can you give me an example?', idempotencyKey: 'key-2' }, provider);
+
+    expect(followUp).toMatchObject({ ok: true, session: { state: 'completed', followUpUsed: true } });
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({
+      intent_code: 'interview_preparation',
+      session_stage: 'follow_up',
+      prior_intent_code: 'interview_preparation',
+      follow_up_target: 'example',
+    }));
+    expect(db.query('SELECT used_count,reserved_count FROM coach_ledgers')).toEqual([{ used_count: 1, reserved_count: 0 }]);
+  });
+
+  it('keeps the persisted session intent when a follow-up mentions a narrower topic', async () => {
+    const first = await submit({ message: 'How should I prepare for an interview?' });
+    const sessionId = first.ok ? first.session.id : '';
+    const provider = vi.fn().mockResolvedValue('Practice one structured answer.');
+
+    const result = await submit({ action: 'follow_up', sessionId, message: 'Which skills should I practice first?', idempotencyKey: 'key-2' }, provider);
+
+    expect(result.ok).toBe(true);
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({
+      intent_code: 'interview_preparation',
+      prior_intent_code: 'interview_preparation',
+      follow_up_target: 'skills',
+    }));
+  });
+
+  it('retries a transient provider failure with the same idempotency key without consuming the follow-up', async () => {
+    const first = await submit();
+    const sessionId = first.ok ? first.session.id : '';
+    const provider = vi.fn()
+      .mockRejectedValueOnce(new Error('coach_provider_unavailable'))
+      .mockResolvedValueOnce('Recovered follow-up guidance.');
+    const request = { action: 'follow_up' as const, sessionId, message: 'Can you give me an example?', idempotencyKey: 'key-2' };
+
+    await expect(submit(request, provider)).resolves.toMatchObject({ ok: false, code: 'COACH_PROVIDER_UNAVAILABLE' });
+    expect(db.query(`SELECT session_state,follow_up_used FROM coach_questions WHERE id='${sessionId}'`)).toEqual([{ session_state: 'follow_up_available', follow_up_used: 0 }]);
+    await expect(submit(request, provider)).resolves.toMatchObject({ ok: true, session: { state: 'completed', followUpUsed: true } });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(db.query('SELECT used_count,reserved_count FROM coach_ledgers')).toEqual([{ used_count: 1, reserved_count: 0 }]);
+  });
+
   it('releases a stale follow-up claim for a durable retry without another debit', async () => {
     const first = await submit();
     const sessionId = first.ok ? first.session.id : '';

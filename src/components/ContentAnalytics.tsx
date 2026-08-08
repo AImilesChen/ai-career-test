@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { trackCareerEvent } from '@/lib/analytics';
 
-export function ContentAnalytics({ contentType }: { contentType: 'career' | 'interview' | 'resume_template' }) {
+export function ContentAnalytics({ contentType }: { contentType: 'career' | 'interview' | 'resume_template' | 'ats_guide' | 'career_test_guide' }) {
   const reached = useRef(new Set<number>());
 
   useEffect(() => {

@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { FAQ, FAQSchema } from '@/components/FAQ';
+import { ContentAnalytics } from '@/components/ContentAnalytics';
+import { TrackedLink } from '@/components/TrackedLink';
 import { atsResources, getAtsResource } from '@/lib/ats-resources';
 import { siteUrl } from '@/lib/content';
 
@@ -53,6 +55,7 @@ export default async function AtsResourcePage({ params }: { params: Promise<{ sl
   };
 
   return <main id="main">
+    <ContentAnalytics contentType="ats_guide" />
     <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
     <section className="section"><div className="shell prose">
       <nav aria-label="Breadcrumb"><Link href="/ats-resume-checker">ATS Resume Checker</Link> <span aria-hidden="true">/</span> <span>{resource.h1}</span></nav>
@@ -63,7 +66,7 @@ export default async function AtsResourcePage({ params }: { params: Promise<{ sl
         <h2 id="short-answer-heading">Short answer</h2>
         <p>{resource.shortAnswer}</p>
       </div>
-      <p><Link className="btn btn-primary" href="/ats-resume-checker">Check your resume privately</Link></p>
+      <p><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'ats_guide', destination: '/ats-resume-checker', placement: 'guide_primary' }} className="btn btn-primary" href="/ats-resume-checker">Check your resume privately</TrackedLink></p>
     </div></section>
 
     {resource.sections.map((section, index) => <section className="section" key={section.heading}><div className="shell prose">
@@ -82,7 +85,7 @@ export default async function AtsResourcePage({ params }: { params: Promise<{ sl
           <p className="muted">{item.description}</p>
         </article>)}
       </div>
-      <p><Link href="/resume-templates">Compare ATS-friendly resume templates</Link> or <Link href="/ats-resume-checker">run a private ATS resume scan</Link>.</p>
+      <p><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'ats_guide', destination: '/resume-templates', placement: 'guide_related' }} href="/resume-templates">Compare ATS-friendly resume templates</TrackedLink> or <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'ats_guide', destination: '/ats-resume-checker', placement: 'guide_related' }} href="/ats-resume-checker">run a private ATS resume scan</TrackedLink>.</p>
     </div></section>
 
     <FAQ items={resource.faq} title={`Questions about ${resource.h1.toLowerCase()}`} />

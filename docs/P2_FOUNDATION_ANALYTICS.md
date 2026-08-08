@@ -26,11 +26,13 @@ String values are capped at 80 characters; normalized public paths are capped at
 ### 1. Public content discovery
 
 1. `navigation_click` or `free_resource_click`
-2. `content_view` (`career`, `interview`, `resume_template`)
+2. `content_view` (`career`, `interview`, `resume_template`, `ats_guide`, `career_test_guide`)
 3. `content_engaged` (`depth=50|90`)
 4. `content_cta_click`
 
-Break down by provider device/referrer/page and event `placement`. Always filter `traffic_type=external`.
+Break down by provider device/referrer/page, `content_type`, destination, and event `placement`. Always filter `traffic_type=external`.
+
+Content-to-tool click rate = unique external content sessions with `content_cta_click` to the named tool / unique external content sessions with `content_view` for the same `content_type`. ATS upload start rate = unique external sessions with `ats_scan_start` / unique external sessions with `page_view` for `/ats-resume-checker`. Career Test start rate = unique external sessions with `test_start` / unique external sessions with a landing or CTA entry to `/test`. Do not combine anonymous events into user-level identity joins.
 
 ### 2. Free career test
 

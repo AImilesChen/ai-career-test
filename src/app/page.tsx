@@ -5,6 +5,7 @@ import { AccessBadges } from '@/components/AccessBadges';
 import { HomepageSections } from '@/components/HomepageSections';
 import { SignalNavigator } from '@/components/SignalNavigator';
 import { TrackedLink } from '@/components/TrackedLink';
+import { careerTestGuides } from '@/lib/career-test-guides';
 
 export const metadata: Metadata = {
   title: { absolute: 'Free Career Test — Explore Your Career Direction' },
@@ -57,6 +58,20 @@ export default function Home() {
           <h2 id="home-career-test-definition">What is an AI career test?</h2>
           <p>An AI career test helps you organize signals from your interests, work style, values, and strengths into career directions you can investigate. This free assessment combines established career frameworks with explainable AI-era skill preferences; it does not label you or promise one correct job.</p>
           <p>Use your starter matches to <Link href="/careers">compare reviewed career paths</Link>, open the <Link href="/report/sample">sample report</Link> to see the level of detail, or use the <Link href="/ats-resume-checker">ATS resume checker</Link> when you are ready to review application materials.</p>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="career-test-guides-title">
+        <div className="shell">
+          <p className="eyebrow">Before, during, and after</p>
+          <h2 id="career-test-guides-title">Career Test Guides</h2>
+          <div className="grid3">
+            {careerTestGuides.map((guide) => <article className="panel result-card" key={guide.slug}>
+              <p className="eyebrow">{guide.stage}</p>
+              <h3><Link href={`/resources/career-test/${guide.slug}`}>{guide.h1}</Link></h3>
+              <p className="muted">{guide.description}</p>
+            </article>)}
+          </div>
         </div>
       </section>
 

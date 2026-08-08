@@ -5,8 +5,6 @@ import { FAQ, FAQSchema } from '@/components/FAQ';
 import { atsResources, getAtsResource } from '@/lib/ats-resources';
 import { siteUrl } from '@/lib/content';
 
-export const dynamicParams = false;
-
 export function generateStaticParams() {
   return atsResources.map(({ slug }) => ({ slug }));
 }

@@ -90,10 +90,70 @@ function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string })
 export function ResumeProjectList() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteErrorId, setDeleteErrorId] = useState<string | null>(null);
+  const [deletedTitle, setDeletedTitle] = useState<string | null>(null);
+  const deleteKeysRef = useRef(new Map<string, string>());
+  const deleteTriggersRef = useRef(new Map<string, HTMLButtonElement>());
+  const confirmActionRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => { void api<{ projects: Project[] }>('/v1/resume-projects').then((value) => setProjects(value.projects)).catch(setError); }, []);
+  useEffect(() => { if (confirmingId) confirmActionRef.current?.focus(); }, [confirmingId]);
+
+  function openConfirmation(projectId: string) {
+    setDeletedTitle(null);
+    setDeleteErrorId(null);
+    setConfirmingId(projectId);
+  }
+
+  function cancelConfirmation() {
+    const projectId = confirmingId;
+    setConfirmingId(null);
+    setDeleteErrorId(null);
+    if (projectId) setTimeout(() => deleteTriggersRef.current.get(projectId)?.focus(), 0);
+  }
+
+  async function deleteProject(project: Project) {
+    if (deletingId) return;
+    setDeletingId(project.id);
+    setDeleteErrorId(null);
+    const idempotencyKey = deleteKeysRef.current.get(project.id) || requestKey();
+    deleteKeysRef.current.set(project.id, idempotencyKey);
+    try {
+      await api(`/v1/resume-projects/${encodeURIComponent(project.id)}`, {
+        method: 'DELETE',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: '{}',
+      });
+      deleteKeysRef.current.delete(project.id);
+      setProjects((current) => current?.filter((item) => item.id !== project.id) || []);
+      setConfirmingId(null);
+      setDeletedTitle(project.title);
+    } catch {
+      setDeleteErrorId(project.id);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   if (error && !projects) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo="/workspace/resumes" /></main>;
   if (!projects) return <main id="main" className="resume-shell"><p role="status">Loading private resume projects…</p></main>;
-  return <main id="main" className="resume-shell"><header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href="/workspace/resumes/new">New resume</Link></header><div className="resume-trust"><strong>Evidence-first</strong><span>No upload or parsing is added here.</span><span>Private drafts expire after 30 days.</span></div>{projects.length ? <section className="resume-grid" aria-label="Resume projects">{projects.map((project) => <article className="resume-card" key={project.id}><span>{project.status} · Version {project.version}</span><h2>{project.title}</h2><p>Updated {project.updatedAt.slice(0, 10)}</p><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}?template=${project.template}`}>Continue editing</Link></article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href="/workspace/resumes/new">Create a resume</Link></section>}</main>;
+  return <main id="main" className="resume-shell">
+    <header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href="/workspace/resumes/new">New resume</Link></header>
+    <div className="resume-trust"><strong>Evidence-first</strong><span>No upload or parsing is added here.</span><span>Private drafts expire after 30 days.</span></div>
+    {deletedTitle && <p className="resume-delete-success" role="status">“{deletedTitle}” was permanently deleted.</p>}
+    {projects.length ? <section className="resume-grid" aria-label="Resume projects">{projects.map((project) => <article className="resume-card" key={project.id}>
+      <span>{project.status} · Version {project.version}</span><h2>{project.title}</h2><p>Updated {project.updatedAt.slice(0, 10)}</p>
+      <div className="resume-card-actions"><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}?template=${project.template}`}>Continue editing</Link><button ref={(element) => { if (element) deleteTriggersRef.current.set(project.id, element); else deleteTriggersRef.current.delete(project.id); }} className="resume-delete-trigger" type="button" aria-label={`Delete ${project.title}`} disabled={Boolean(deletingId)} onClick={() => openConfirmation(project.id)}>Delete</button></div>
+      {confirmingId === project.id && <div className="resume-delete-confirm" role="alertdialog" aria-labelledby={`resume-delete-title-${project.id}`}>
+        <strong id={`resume-delete-title-${project.id}`}>Delete “{project.title}”?</strong>
+        <p>This permanently removes this private draft, its saved versions, and access to exported PDFs. This action cannot be undone.</p>
+        {deleteErrorId === project.id && <p className="resume-delete-error" role="alert">This resume could not be deleted. Your draft is still available.</p>}
+        <div><button className="btn btn-secondary" type="button" disabled={deletingId === project.id} onClick={cancelConfirmation}>Cancel</button><button ref={confirmActionRef} className="btn resume-delete-danger" type="button" disabled={deletingId === project.id} onClick={() => void deleteProject(project)}>{deletingId === project.id ? 'Deleting…' : deleteErrorId === project.id ? 'Try deleting again' : 'Delete permanently'}</button></div>
+      </div>}
+    </article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href="/workspace/resumes/new">Create a resume</Link></section>}
+  </main>;
 }
 
 export function NewResumeProject() {

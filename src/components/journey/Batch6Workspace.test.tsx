@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MockInterviewList, MockInterviewSession, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
+import { MockInterviewList, MockInterviewSession, NewMockInterview, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
 
 const json = (body: unknown, status = 200, etag?: string) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } }));
 afterEach(() => vi.restoreAllMocks());
@@ -116,11 +116,52 @@ describe('Batch6 private workspace UI', () => {
     expect(retryKey).toBe(firstKey);
   });
 
+  it('preflights mock interview access before showing any creation fields', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in required.' } }, 401));
+    render(<NewMockInterview />);
+    expect(await screen.findByRole('heading', { name: 'Sign in to start a private mock interview.' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fworkspace%2Fmock-interviews%2Fnew');
+    expect(screen.queryByLabelText('Career or role')).not.toBeInTheDocument();
+  });
+
+  it('explains the exact included-plan action when mock interview access is not active', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ error: { code: 'ACTIVE_PLAN_REQUIRED', message: 'Start the included plan.' } }, 403));
+    render(<NewMockInterview />);
+    expect(await screen.findByRole('heading', { name: 'Start your included Career Growth plan.' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
+    expect(screen.queryByLabelText('Career or role')).not.toBeInTheDocument();
+  });
+
+  it('preflights negotiation access before showing the long form', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ error: { code: 'FEATURE_NOT_INCLUDED', message: 'Pack required.' } }, 403));
+    render(<NewNegotiationCase />);
+    expect(await screen.findByRole('heading', { name: 'Resume Direction Pack required.' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View Resume Direction Pack' })).toHaveAttribute('href', '/pricing');
+    expect(screen.queryByLabelText('Case name')).not.toBeInTheDocument();
+  });
+
+  it('groups negotiation inputs by user task and previews the exact output', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ cases: [] }));
+    render(<NewNegotiationCase />);
+    expect(await screen.findByRole('group', { name: 'Your offer' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Your negotiation range' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'What matters besides pay' })).toBeVisible();
+    expect(screen.getByText('Offer facts summary')).toBeVisible();
+    expect(screen.getByText('Three negotiation scenarios')).toBeVisible();
+    expect(screen.getByText('Editable email script')).toBeVisible();
+    expect(screen.getByText('Editable phone talking points')).toBeVisible();
+    expect(screen.getByText('Nothing is sent automatically.')).toBeVisible();
+    expect(screen.queryByText(/integer minor units|ISO 4217/i)).not.toBeInTheDocument();
+  });
+
   it('converts major-unit form values to integer minor units before creating a case', async () => {
     Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ case: { id: 'neg_1' } }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json({ cases: [] }))
+      .mockImplementationOnce(() => json({ case: { id: 'neg_1' } }));
     const assign = vi.fn(); Object.defineProperty(window, 'location', { configurable: true, value: { assign } });
     render(<NewNegotiationCase />);
+    await screen.findByLabelText('Case name');
     fireEvent.change(screen.getByLabelText('Case name'), { target: { value: 'Acme negotiation' } });
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'Product Manager' } });
     fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'USD' } });
@@ -129,8 +170,8 @@ describe('Batch6 private workspace UI', () => {
     fireEvent.change(screen.getByLabelText('Ideal target'), { target: { value: '165000.00' } });
     fireEvent.change(screen.getByLabelText('Minimum acceptable'), { target: { value: '150000.00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create case' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const request = fetchMock.mock.calls[0][1] as RequestInit;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const request = fetchMock.mock.calls[1][1] as RequestInit;
     expect(JSON.parse(String(request.body))).toMatchObject({ currency: 'USD', baseMinor: 15000025, idealMinor: 16500000, minimumMinor: 15000000 });
     expect(request.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-token' });
   });

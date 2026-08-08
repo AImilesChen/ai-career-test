@@ -28,6 +28,20 @@ describe('Batch5 private Cover Letter UI', () => {
     expect(screen.getByText(/Resume and JD text are not sent to external AI/i)).toBeVisible();
   });
 
+  it('shows separate preparation progress and sends each missing prerequisite to a precise return path', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ resumeVersions: [], targets: [] }));
+    render(<NewCoverLetterProject />);
+
+    expect(await screen.findByRole('heading', { name: 'Prepare two things before drafting.' })).toBeInTheDocument();
+    expect(screen.getByText('Resume facts 0/2')).toBeVisible();
+    expect(screen.getByText('Target job 0/1')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Create confirmed resume version' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(screen.getByRole('link', { name: 'Find and save a job with its description' })).toHaveAttribute('href', '/workspace?tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(screen.getByText('Role-specific opening')).toBeVisible();
+    expect(screen.getByText('Evidence-backed body paragraphs')).toBeVisible();
+    expect(screen.getByText('Editable private PDF draft')).toBeVisible();
+  });
+
   it('renders paragraph-level lineage and fences draft saves with CSRF, ETag, and idempotency', async () => {
     Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
     const project = {

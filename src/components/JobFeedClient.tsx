@@ -63,7 +63,7 @@ function formatProviderSummary(value: string) {
   return /[.!?…]$/.test(summary) ? summary : `${summary}…`;
 }
 
-export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
+export function JobFeedClient({ assessmentId, returnTo }: { assessmentId: string; returnTo?: '/workspace/cover-letters/new' }) {
   const [state, setState] = useState<Feed | null>(null);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
@@ -261,7 +261,7 @@ export function JobFeedClient({ assessmentId }: { assessmentId: string }) {
               <p className="job-feed-provider-note">Job data provided by Adzuna. Review the latest original listing before applying.</p>
               <div className="job-feed-job-actions" role="group" aria-label="Job actions"><button className="btn btn-secondary" onClick={() => void jobAction(selectedJob, 'save')}>Save job</button><button className="btn btn-secondary" onClick={() => void jobAction(selectedJob, 'dismiss')}>Not interested</button></div>
               {actionState[selectedJob.id] && <p role="status">{actionState[selectedJob.id].message}</p>}
-              {(actionState[selectedJob.id]?.targetId || selectedJob.targetId) && <nav className="job-feed-tool-links" aria-label="Tools for this job"><Link href={`/workspace/resumes/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Tailor resume for this job</Link><Link href={`/workspace/interview-practice/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Practice interview for this job</Link><Link href={`/ats-resume-checker?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Run ATS check for this job</Link></nav>}
+              {(actionState[selectedJob.id]?.targetId || selectedJob.targetId) && <nav className="job-feed-tool-links" aria-label="Tools for this job">{returnTo && actionState[selectedJob.id]?.targetId && <Link className="btn btn-primary" href={returnTo}>Continue to Cover Letter</Link>}<Link href={`/workspace/resumes/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Tailor resume for this job</Link><Link href={`/workspace/interview-practice/new?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Practice interview for this job</Link><Link href={`/ats-resume-checker?target=${encodeURIComponent(String(actionState[selectedJob.id]?.targetId || selectedJob.targetId))}`}>Run ATS check for this job</Link></nav>}
               {selectedJob.url && <a className="btn btn-primary job-feed-apply" href={selectedJob.url} target="_blank" rel="noopener noreferrer">Apply on Adzuna <span aria-hidden="true">↗</span></a>}
             </aside> : <aside className="job-feed-detail job-feed-detail-empty" aria-hidden="true">
               <span aria-hidden="true">↗</span>

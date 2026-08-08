@@ -104,7 +104,7 @@ describe('product discoverability and offer contract', () => {
     expect(page + selector).not.toContain('Export limits shown on the Pricing page still apply');
     const builder = source('src/components/journey/PrivateResumeBuilder.tsx');
     expect(builder).toContain('template: selectedTemplate');
-    expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}`}');
+    expect(builder).toContain('returnTo={`/workspace/resumes/new?template=${selectedTemplate}${returnTo ?');
     const journeyServer = source('src/lib/server/journey-resume.ts');
     const legacyServer = source('src/lib/server/resume.ts');
     expect(journeyServer).toContain('isResumeTemplate(template)');

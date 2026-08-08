@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from '@/lib/api';
 import { ResumeWorkspace } from './ResumeWorkspace';
 
+const { navigation } = vi.hoisted(() => ({ navigation: { search: '' } }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(navigation.search) }));
+
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
   return { ...actual, api: { ...actual.api, getSession: vi.fn(), getWorkspaceAccess: vi.fn(), getAddonEligibility: vi.fn(), createCheckout: vi.fn() } };
@@ -13,6 +16,7 @@ const mockedApi = vi.mocked(api);
 describe('resume workspace access states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigation.search = '';
     mockedApi.getAddonEligibility.mockResolvedValue({ eligible: false });
     mockedApi.getWorkspaceAccess.mockResolvedValue({
       access: 'locked', product: null, sourceOrderId: null, upgradeOrderId: null, assessmentId: null, activatedAt: null, expiresAt: null, reasonCode: 'ENTITLEMENT_REQUIRED',
@@ -53,6 +57,14 @@ describe('resume workspace access states', () => {
     const links = await screen.findAllByRole('link', { name: 'Sign in with Google' });
     expect(links[0]).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fworkspace');
     expect(screen.getByText(/anonymous scans remain accessible only through their scan-owner key/i)).toBeInTheDocument();
+  });
+
+  it('preserves the Cover Letter job prerequisite route across Google OAuth', async () => {
+    navigation.search = 'tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew';
+    mockedApi.getSession.mockResolvedValue({ user: null });
+    render(<ResumeWorkspace />);
+    const links = await screen.findAllByRole('link', { name: 'Sign in with Google' });
+    expect(links[0]).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fworkspace%3Ftab%3Djobs%26returnTo%3D%252Fworkspace%252Fcover-letters%252Fnew');
   });
 
   it('does not show a signed-in workspace when session verification expires', async () => {

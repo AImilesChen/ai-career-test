@@ -48,6 +48,16 @@ describe('new private resume task flow', () => {
     expect(screen.queryByText('Resume project could not be created.')).not.toBeInTheDocument();
   });
 
+  it('preserves the Cover Letter return path when Google sign-in is required', async () => {
+    navigation.search = 'template=modern&returnTo=%2Fworkspace%2Fcover-letters%2Fnew';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({ error: { code: 'AUTH_REQUIRED', message: 'AUTH_REQUIRED' } }, 401));
+
+    render(<NewResumeProject />);
+
+    const link = await screen.findByRole('link', { name: 'Sign in with Google' });
+    expect(link).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fworkspace%2Fresumes%2Fnew%3Ftemplate%3Dmodern%26returnTo%3D%252Fworkspace%252Fcover-letters%252Fnew');
+  });
+
   it('refreshes a stale CSRF token automatically and reuses the create key for the same payload', async () => {
     document.cookie = '__aict_csrf=csrf-stale; Path=/';
     let call = 0;

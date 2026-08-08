@@ -17,6 +17,11 @@ type Section = { id: string; sectionType: string; evidenceIds: string[]; positio
 type WritableEvidence = Pick<Evidence, 'id' | 'evidenceType' | 'factText' | 'sourceType' | 'userAsserted' | 'confirmed'>;
 type ResumeDraftPayload = { evidence: WritableEvidence[]; sections: Section[]; template: ResumeTemplate };
 
+const COVER_LETTER_RETURN = '/workspace/cover-letters/new';
+function coverLetterReturn(searchParams: Pick<URLSearchParams, 'get'> | null): string {
+  return searchParams?.get('returnTo') === COVER_LETTER_RETURN ? COVER_LETTER_RETURN : '';
+}
+
 export function normalizeTemplate(value: string | null): ResumeTemplate {
   return normalizeResumeTemplate(value);
 }
@@ -89,6 +94,9 @@ function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string })
 }
 
 export function ResumeProjectList() {
+  const searchParams = useSearchParams();
+  const returnTo = coverLetterReturn(searchParams);
+  const returnQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -144,27 +152,28 @@ export function ResumeProjectList() {
     }
   }
 
-  if (error && !projects) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo="/workspace/resumes" /></main>;
+  if (error && !projects) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes${returnQuery}`} /></main>;
   if (!projects) return <main id="main" className="resume-shell"><p role="status">Loading private resume projects…</p></main>;
   return <main id="main" className="resume-shell">
-    <header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href="/workspace/resumes/new">New resume</Link></header>
+    <header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>New resume</Link></header>
     <div className="resume-trust"><strong>Evidence-first</strong><span>No upload or parsing is added here.</span><span>Private drafts expire after 30 days.</span></div>
     {deletedTitle && <p className="resume-delete-success" role="status">“{deletedTitle}” was permanently deleted.</p>}
     {projects.length ? <section className="resume-grid" aria-label="Resume projects">{projects.map((project) => <article className="resume-card" key={project.id}>
       <span>{project.status} · Version {project.version}</span><h2>{project.title}</h2><p>Updated {project.updatedAt.slice(0, 10)}</p>
-      <div className="resume-card-actions"><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}?template=${project.template}`}>Continue editing</Link><button ref={(element) => { if (element) deleteTriggersRef.current.set(project.id, element); else deleteTriggersRef.current.delete(project.id); }} className="resume-delete-trigger" type="button" aria-label={`Delete ${project.title}`} disabled={Boolean(deletingId)} onClick={() => openConfirmation(project.id)}>Delete</button></div>
+      <div className="resume-card-actions"><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}?template=${project.template}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`}>Continue editing</Link><button ref={(element) => { if (element) deleteTriggersRef.current.set(project.id, element); else deleteTriggersRef.current.delete(project.id); }} className="resume-delete-trigger" type="button" aria-label={`Delete ${project.title}`} disabled={Boolean(deletingId)} onClick={() => openConfirmation(project.id)}>Delete</button></div>
       {confirmingId === project.id && <div className="resume-delete-confirm" role="alertdialog" aria-labelledby={`resume-delete-title-${project.id}`}>
         <strong id={`resume-delete-title-${project.id}`}>Delete “{project.title}”?</strong>
         <p>This permanently removes this private draft, its saved versions, and access to exported PDFs. This action cannot be undone.</p>
         {deleteErrorId === project.id && <p className="resume-delete-error" role="alert">This resume could not be deleted. Your draft is still available.</p>}
         <div><button className="btn btn-secondary" type="button" disabled={deletingId === project.id} onClick={cancelConfirmation}>Cancel</button><button ref={confirmActionRef} className="btn resume-delete-danger" type="button" disabled={deletingId === project.id} onClick={() => void deleteProject(project)}>{deletingId === project.id ? 'Deleting…' : deleteErrorId === project.id ? 'Try deleting again' : 'Delete permanently'}</button></div>
       </div>}
-    </article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href="/workspace/resumes/new">Create a resume</Link></section>}
+    </article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>Create a resume</Link></section>}
   </main>;
 }
 
 export function NewResumeProject() {
   const searchParams = useSearchParams();
+  const returnTo = coverLetterReturn(searchParams);
   const selectedTemplate = normalizeTemplate(searchParams.get('template'));
   const requestedTarget = searchParams.get('target') || '';
   const [title, setTitle] = useState('My resume');
@@ -235,7 +244,7 @@ export function NewResumeProject() {
         value = await post();
       }
       createRequest.current = null;
-      location.assign(`/workspace/resumes/${value.project.id}?template=${selectedTemplate}`);
+      location.assign(`/workspace/resumes/${value.project.id}?template=${selectedTemplate}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`);
     } catch (caught) {
       setSubmitError(caught as ApiError);
       setSaving(false);
@@ -248,7 +257,7 @@ export function NewResumeProject() {
   }
 
   const authError = submitError?.code === 'AUTH_REQUIRED' ? submitError : loadError?.code === 'AUTH_REQUIRED' ? loadError : null;
-  if (authError) return <main id="main" className="resume-shell"><ResumeError error={authError} returnTo={`/workspace/resumes/new?template=${selectedTemplate}`} /></main>;
+  if (authError) return <main id="main" className="resume-shell"><ResumeError error={authError} returnTo={`/workspace/resumes/new?template=${selectedTemplate}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`} /></main>;
 
   const careerTargets = targets.filter((item) => item.targetType === 'career');
   const jobTargets = targets.filter((item) => item.targetType === 'job');
@@ -284,6 +293,8 @@ export function NewResumeProject() {
 }
 
 export function ResumeEditor({ projectId }: { projectId: string }) {
+  const searchParams = useSearchParams();
+  const returnTo = coverLetterReturn(searchParams);
   type Details = Record<string, string>;
   type Entry = { id: string; details: Details; evidenceType?: string };
   type SavedSuggestion = { id: string; evidenceIds: string[]; suggestionText: string; decision: 'pending' | 'accepted' | 'rejected'; version: number };
@@ -597,7 +608,7 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
           {suggestions.map((suggestion) => { const original = draft.evidence.find((item) => item.id === suggestion.evidenceIds[0])?.factText || ''; return <article className="resume-wording-review" key={suggestion.id}><div><strong>Original</strong><p>{original}</p></div><div><strong>AI option</strong><SafeStructuredText value={suggestion.suggestionText} /></div><div className="button-row"><button className="button button-secondary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'rejected')}>Use original</button><button className="button button-primary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'accepted')}>Use AI wording</button></div></article>; })}
         </section>
         <fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend>{templateOptions.map((option) => <label className={`resume-template-card${template === option.value ? ' is-selected' : ''}`} key={option.value}><input type="radio" name="template" value={option.value} checked={template === option.value} onChange={() => { markOutputChanged(); setTemplate(option.value); }} /><span><strong>{option.name}</strong><small>{option.use}</small><em>Preview: {option.name}</em></span></label>)}<details><summary>More templates</summary><div className="resume-more-templates">{RESUME_TEMPLATE_OPTIONS.filter((item) => !templateOptions.some((option) => option.value === item.key)).map((item) => <label key={item.key}><input type="radio" name="template" checked={template === item.key} onChange={() => { markOutputChanged(); setTemplate(item.key); }} /> {item.name}</label>)}</div></details></fieldset>
-        <section className="journey-card resume-generate-card"><label className="resume-truth"><input type="checkbox" checked={accuracyConfirmed} disabled={action !== null} onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> <span>I confirm the information in this resume is accurate and mine to use.</span></label>{missing.length > 0 && <div className="resume-missing" role="status"><p>Add your full name, contact details, target role, and at least one resume section. Then confirm the information once.</p><strong>To generate, add:</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}<button className="button button-primary resume-primary-action" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{action === 'generate' ? 'Generating…' : 'Generate my resume'}</button><div className="button-row"><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => setMessage('Your generated resume is ready to preview in the downloaded PDF.')}>Preview resume</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>{action === 'download' ? 'Preparing PDF…' : 'Download PDF'}</button></div><p className={`resume-save-state resume-save-${status}`} aria-live="polite">{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</p>{message && <p className={status === 'error' ? 'journey-error' : 'journey-note'} role="status">{message}</p>}</section>
+        <section className="journey-card resume-generate-card"><label className="resume-truth"><input type="checkbox" checked={accuracyConfirmed} disabled={action !== null} onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> <span>I confirm the information in this resume is accurate and mine to use.</span></label>{missing.length > 0 && <div className="resume-missing" role="status"><p>Add your full name, contact details, target role, and at least one resume section. Then confirm the information once.</p><strong>To generate, add:</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}<button className="button button-primary resume-primary-action" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{action === 'generate' ? 'Generating…' : 'Generate my resume'}</button><div className="button-row"><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => setMessage('Your generated resume is ready to preview in the downloaded PDF.')}>Preview resume</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>{action === 'download' ? 'Preparing PDF…' : 'Download PDF'}</button></div>{returnTo && generatedVersionId && <Link className="button button-primary" href={returnTo}>Continue to Cover Letter</Link>}<p className={`resume-save-state resume-save-${status}`} aria-live="polite">{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</p>{message && <p className={status === 'error' ? 'journey-error' : 'journey-note'} role="status">{message}</p>}</section>
       </aside>
     </div>
   </div>;

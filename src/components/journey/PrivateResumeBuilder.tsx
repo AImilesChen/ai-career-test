@@ -99,7 +99,12 @@ export function ResumeProjectList() {
   const confirmActionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { void api<{ projects: Project[] }>('/v1/resume-projects').then((value) => setProjects(value.projects)).catch(setError); }, []);
-  useEffect(() => { if (confirmingId) confirmActionRef.current?.focus(); }, [confirmingId]);
+  useEffect(() => {
+    if (!confirmingId) return;
+    const action = confirmActionRef.current;
+    action?.focus();
+    action?.scrollIntoView?.({ block: 'nearest' });
+  }, [confirmingId]);
 
   function openConfirmation(projectId: string) {
     setDeletedTitle(null);

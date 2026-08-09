@@ -21,6 +21,9 @@ describe('CheckoutPreview return state', () => {
     expect(screen.getByText(/One-time purchase\. No automatic renewal\./i)).toBeInTheDocument();
     expect(screen.getByText(/once the report is generated and available online, the digital service is considered delivered/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    expect(screen.getByText('Stripe secure checkout')).toBeInTheDocument();
+    expect(screen.queryByText(/Stripe Test secure checkout/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/test checkout session/i)).not.toBeInTheDocument();
   });
 
   it('never trusts a success query without a backend checkout-session lookup', async () => {

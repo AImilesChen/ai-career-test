@@ -322,7 +322,7 @@ export function CheckoutPreview({
             </label>
           ))}
         </div>
-        <div className="notice"><strong>Stripe Test secure checkout</strong><p>Payment starts only after the service creates a provider-hosted test checkout session. Card details are never collected on this page. URL parameters never grant paid access.</p><p>One-time purchase with no automatic renewal. Once the report is generated and available online, the digital service is considered delivered; not downloading the PDF does not by itself make it undelivered. Final generation failures are refunded automatically. Other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>.</p></div>
+        <div className="notice"><strong>Stripe secure checkout</strong><p>Payment starts only after the service creates a provider-hosted checkout session. Card details are never collected on this page. URL parameters never grant paid access.</p><p>One-time purchase with no automatic renewal. Once the report is generated and available online, the digital service is considered delivered; not downloading the PDF does not by itself make it undelivered. Final generation failures are refunded automatically. Other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>.</p></div>
         {message && <p role="alert" className="error">{message}</p>}
         {checkoutSessionId ? (
           <button className="btn btn-secondary" disabled={state === 'loading'} onClick={() => void refreshOrder()}>{state === 'loading' ? 'Verifying…' : 'Refresh verified order status'}</button>

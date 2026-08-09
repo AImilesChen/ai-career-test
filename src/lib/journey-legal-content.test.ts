@@ -13,6 +13,19 @@ describe('Career Journey legal addendum publication contract', () => {
     expect(source).not.toContain('Payment functionality remains unavailable until separately approved and activated.');
   });
 
+  it('publishes finalized operator, age, retention, and governing-law terms without exposing personal details', () => {
+    expect(source).toContain("const LEGAL_EFFECTIVE_DATE = 'Effective August 9, 2026'");
+    expect(source).toContain('The service is intended only for people who are at least 18 years old.');
+    expect(source).toContain('governed by the laws applicable at the operator’s location');
+    expect(source).toContain('mandatory consumer-protection rights that apply where you live');
+    expect(source).toContain('Operator contact details required for a valid legal request can be obtained through support@aicareertest.work.');
+    expect(source).toContain('Assessment answers and generated reports are retained for 30 days');
+    expect(source).toContain('security and error logs are generally retained for 30 to 90 days');
+    expect(source).not.toContain('Draft for independent legal review');
+    expect(source).not.toContain('pending approval');
+    expect(source).not.toContain('require owner and legal confirmation');
+  });
+
   it.each([
     ['Career Journey tools', 'These tools are private by default.'],
     ['Retention and deletion', 'a download link is valid for no more than 15 minutes.'],

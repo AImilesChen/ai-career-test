@@ -41,6 +41,7 @@ export function CheckoutPreview({
   const [order, setOrder] = useState<Order | null>(null);
   const [assessmentPreview, setAssessmentPreview] = useState<AssessmentResult | null>(null);
   const [addonEligible, setAddonEligible] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
   const [message, setMessage] = useState(returnStatus === 'cancel' ? 'Checkout was cancelled. No entitlement was created by this page.' : '');
   const requestGeneration = useRef(0);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,6 +121,7 @@ export function CheckoutPreview({
       return;
     }
     setState('loading');
+    setAuthRequired(false);
     setMessage('');
     trackCareerEvent('checkout_start', { plan });
     try {
@@ -128,6 +130,7 @@ export function CheckoutPreview({
     } catch (error) {
       setState('failed');
       if (error instanceof ApiError && error.status === 401) {
+        setAuthRequired(true);
         setMessage('Sign in with Google before starting secure checkout.');
       } else if (error instanceof ApiError && error.status === 403) {
         setMessage('This assessment does not belong to your session. Start a new test before checkout.');
@@ -152,6 +155,8 @@ export function CheckoutPreview({
   }
 
   const resumeOrder = order?.plan === 'resume' || order?.plan === 'report_to_resume_addon';
+  const checkoutReturnParams = new URLSearchParams({ plan, assessment_id: assessmentId });
+  const googleSignInHref = `/v1/auth/google/start?return_to=${encodeURIComponent(`/checkout?${checkoutReturnParams.toString()}`)}`;
   const orderCopy = order
     ? order.status === 'fulfilled'
       ? resumeOrder
@@ -321,6 +326,8 @@ export function CheckoutPreview({
         {message && <p role="alert" className="error">{message}</p>}
         {checkoutSessionId ? (
           <button className="btn btn-secondary" disabled={state === 'loading'} onClick={() => void refreshOrder()}>{state === 'loading' ? 'Verifying…' : 'Refresh verified order status'}</button>
+        ) : authRequired ? (
+          <Link className="btn btn-primary" href={googleSignInHref}>Sign in with Google to continue</Link>
         ) : (
           <button className="btn btn-primary" disabled={state === 'loading'} onClick={continueToPayment}>{state === 'loading' ? 'Opening secure checkout…' : state === 'failed' ? 'Try secure checkout again' : 'Continue to secure checkout'}</button>
         )}

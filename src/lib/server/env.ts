@@ -19,11 +19,17 @@ export interface CloudflareEnv {
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_REDIRECT_URI?: string;
   SESSION_SECRET: string;
+  STRIPE_MODE?: 'test' | 'live';
   STRIPE_TEST_SECRET_KEY?: string;
   STRIPE_TEST_WEBHOOK_SECRET?: string;
   STRIPE_TEST_PRICE_REPORT?: string;
   STRIPE_TEST_PRICE_RESUME?: string;
   STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON?: string;
+  STRIPE_LIVE_SECRET_KEY?: string;
+  STRIPE_LIVE_WEBHOOK_SECRET?: string;
+  STRIPE_LIVE_PRICE_REPORT?: string;
+  STRIPE_LIVE_PRICE_RESUME?: string;
+  STRIPE_LIVE_PRICE_REPORT_TO_RESUME_ADDON?: string;
   ADZUNA_APP_ID?: string;
   ADZUNA_APP_KEY?: string;
   DEEPSEEK_API_KEY?: string;
@@ -31,6 +37,8 @@ export interface CloudflareEnv {
   DEEPSEEK_MODEL?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
+  // Comma-separated immutable user IDs. Admin access fails closed when empty.
+  ADMIN_USER_IDS?: string;
 
   // Worker meta
   APP_ENV?: 'development' | 'production';

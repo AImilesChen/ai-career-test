@@ -1,6 +1,8 @@
 import { env } from './env';
 import { generateId } from './crypto';
 import { revokeCoachForOrder } from './coach-revocation';
+import { getStripeRuntimeConfig } from './stripe-config';
+import { classifyStripeRefund } from './refund-state';
 
 export const ADDON_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export type AddonError = 'ORIGINAL_ORDER_NOT_FOUND' | 'ASSESSMENT_MISMATCH' | 'ORIGINAL_ORDER_INACTIVE' | 'UPGRADE_WINDOW_EXPIRED' | 'ALREADY_OWNED';
@@ -44,7 +46,7 @@ export async function enqueueDependentRefunds(baseOrderId: string, db: Db = env(
   const dependents = await db.prepare(`SELECT id FROM orders WHERE original_order_id = ? AND plan = 'report_to_resume_addon' AND status IN ('checkout_pending','processing','paid','fulfilled')`).bind(baseOrderId).all();
   const rows = (dependents.results || []) as Array<{ id: string }>;
   for (const row of rows) {
-    await db.prepare(`UPDATE orders SET entitlement = 'revoked', updated_at = ? WHERE id = ?`).bind(now, row.id).run();
+    await db.prepare(`UPDATE orders SET entitlement = 'revoked', refund_status = 'pending', updated_at = ? WHERE id = ? AND refund_status <> 'refunded'`).bind(now, row.id).run();
     await db.prepare(`INSERT OR IGNORE INTO refund_outbox (id, order_id, reason, status, attempts, created_at, updated_at) VALUES (?, ?, 'base_order_revoked', 'pending', 0, ?, ?)`).bind(generateId('rfnd'), row.id, now, now).run();
   }
   return rows.length;
@@ -64,26 +66,44 @@ export async function recordTerminalReportFailure(orderId: string, reportJobId: 
 export async function processRefundOutbox(orderId: string, fetcher: typeof fetch = fetch, db: Db = env().DB) {
   const row = await db.prepare(`SELECT r.id refund_id,r.status,o.payment_intent_id,o.amount,o.currency FROM refund_outbox r JOIN orders o ON o.id=r.order_id WHERE r.order_id=? AND r.status IN ('pending','failed') ORDER BY r.created_at LIMIT 1`).bind(orderId).first();
   if (!row) return { status: 'none' as const };
-  if (!row.payment_intent_id || !env().STRIPE_TEST_SECRET_KEY) {
-    await db.prepare(`UPDATE refund_outbox SET status='manual_action',attempts=attempts+1,last_error_code='refund_configuration_unavailable',updated_at=? WHERE id=?`).bind(new Date().toISOString(),row.refund_id).run();
+  let secretKey = '';
+  try { secretKey = getStripeRuntimeConfig().secretKey; } catch { /* handled below */ }
+  if (!row.payment_intent_id || !secretKey) {
+    const unavailableAt = new Date().toISOString();
+    await db.batch([
+      db.prepare(`UPDATE refund_outbox SET status='manual_action',attempts=attempts+1,last_error_code='refund_configuration_unavailable',updated_at=? WHERE id=?`).bind(unavailableAt,row.refund_id),
+      db.prepare(`UPDATE orders SET entitlement='revoked',refund_status='failed',updated_at=? WHERE id=? AND refund_status<>'refunded'`).bind(unavailableAt,orderId),
+    ]);
     return { status: 'manual_action' as const };
   }
   const now = new Date().toISOString();
   const claim = await db.prepare(`UPDATE refund_outbox SET status='processing',attempts=attempts+1,updated_at=? WHERE id=? AND status IN ('pending','failed')`).bind(now,row.refund_id).run();
   if (!Number(claim.meta?.changes || 0)) return { status: 'processing' as const };
+  await db.prepare(`UPDATE orders SET entitlement='revoked',refund_status='processing',updated_at=? WHERE id=? AND refund_status<>'refunded'`).bind(now,orderId).run();
   try {
-    const response = await fetcher('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { Authorization: `Bearer ${env().STRIPE_TEST_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': `refund-outbox-${row.refund_id}` }, body: new URLSearchParams({ payment_intent: String(row.payment_intent_id), amount: String(row.amount) }) });
+    const response = await fetcher('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': `refund-outbox-${row.refund_id}` }, body: new URLSearchParams({ payment_intent: String(row.payment_intent_id), amount: String(row.amount) }) });
     if (!response.ok) throw new Error(`stripe_refund_${response.status}`);
-    const value = await response.json() as { id?: string; status?: string };
-    if (!value.id) throw new Error('stripe_refund_invalid_response');
-    await db.prepare(`UPDATE refund_outbox SET status='refunded',stripe_refund_id=?,last_error_code=NULL,updated_at=? WHERE id=?`).bind(value.id,now,row.refund_id).run();
-    await db.prepare(`UPDATE orders SET status='refunded',entitlement='revoked',refund_status='refunded',updated_at=? WHERE id=?`).bind(now,orderId).run();
+    const refund = classifyStripeRefund(await response.json() as { id?: string; status?: string });
+    if (refund.state === 'processing') {
+      await db.batch([
+        db.prepare(`UPDATE refund_outbox SET status='processing',stripe_refund_id=?,last_error_code=NULL,updated_at=? WHERE id=?`).bind(refund.id,now,row.refund_id),
+        db.prepare(`UPDATE orders SET entitlement='revoked',refund_status='processing',updated_at=? WHERE id=? AND refund_status<>'refunded'`).bind(now,orderId),
+      ]);
+      await revokeCoachForOrder(orderId, db, now);
+      return { status: 'processing' as const };
+    }
+    await db.batch([
+      db.prepare(`UPDATE refund_outbox SET status='refunded',stripe_refund_id=?,last_error_code=NULL,updated_at=? WHERE id=?`).bind(refund.id,now,row.refund_id),
+      db.prepare(`UPDATE orders SET status='refunded',entitlement='revoked',refund_status='refunded',updated_at=? WHERE id=?`).bind(now,orderId),
+    ]);
     await revokeCoachForOrder(orderId, db, now);
     return { status: 'refunded' as const };
   } catch (error) {
     const code = error instanceof Error ? error.message.slice(0,100) : 'stripe_refund_failed';
-    await db.prepare(`UPDATE refund_outbox SET status='failed',last_error_code=?,next_attempt_at=?,updated_at=? WHERE id=?`).bind(code,new Date(Date.now()+3600e3).toISOString(),now,row.refund_id).run();
-    await db.prepare(`UPDATE orders SET refund_status='failed',updated_at=? WHERE id=?`).bind(now,orderId).run();
+    await db.batch([
+      db.prepare(`UPDATE refund_outbox SET status='failed',last_error_code=?,next_attempt_at=?,updated_at=? WHERE id=?`).bind(code,new Date(Date.now()+3600e3).toISOString(),now,row.refund_id),
+      db.prepare(`UPDATE orders SET entitlement='revoked',refund_status='failed',updated_at=? WHERE id=? AND refund_status<>'refunded'`).bind(now,orderId),
+    ]);
     return { status: 'failed' as const };
   }
 }

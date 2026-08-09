@@ -1,9 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkoutRequestKey, checkoutStripeOperationKey, DELETE_STALE_CHECKOUT_CLAIM_SQL, RELEASE_CHECKOUT_CLAIM_SQL, shouldReplaceAddonClaim, STORE_CHECKOUT_RESPONSE_SQL, TAKE_OVER_STALE_CHECKOUT_CLAIM_SQL } from './route';
+import { checkoutRequestKey, checkoutStripeOperationKey, checkoutUserId, DELETE_STALE_CHECKOUT_CLAIM_SQL, RELEASE_CHECKOUT_CLAIM_SQL, shouldReplaceAddonClaim, STORE_CHECKOUT_RESPONSE_SQL, TAKE_OVER_STALE_CHECKOUT_CLAIM_SQL } from './route';
 
 describe('add-on checkout idempotency', () => {
+  it('requires a signed-in Google account before any checkout can be created', () => {
+    expect(checkoutUserId(null)).toBeNull();
+    expect(checkoutUserId({ userId: null })).toBeNull();
+    expect(checkoutUserId({ userId: 'user-1' })).toBe('user-1');
+  });
   it('uses one server-owned operation key across clients and entry points', () => {
     const first = checkoutRequestKey('user-1', 'assessment-1', 'report_to_resume_addon', 'order-1', 'client-a');
     const retry = checkoutRequestKey('user-1', 'assessment-1', 'report_to_resume_addon', 'order-2', 'client-b');

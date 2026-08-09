@@ -34,6 +34,19 @@ describe('CheckoutPreview return state', () => {
     expect(screen.getByText(/No entitlement was created by this page/i)).toBeInTheDocument();
   });
 
+  it('offers Google sign-in with the exact assessment and plan preserved when checkout requires authentication', async () => {
+    vi.spyOn(api, 'createCheckout').mockRejectedValue(new ApiError('Sign in required.', 401, 'sign_in_required'));
+    render(<CheckoutPreview initial="resume" assessmentId="ast/test 123" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to secure checkout' }));
+
+    expect(await screen.findByRole('link', { name: 'Sign in with Google to continue' })).toHaveAttribute(
+      'href',
+      '/v1/auth/google/start?return_to=%2Fcheckout%3Fplan%3Dresume%26assessment_id%3Dast%252Ftest%2B123',
+    );
+    expect(screen.queryByRole('button', { name: /secure checkout/i })).not.toBeInTheDocument();
+  });
+
   it('explains exactly what the eligible $10 upgrade adds', async () => {
     vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
       id: 'order-report-1',

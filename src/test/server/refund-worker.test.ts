@@ -18,7 +18,7 @@ describe('scheduled refund outbox consumer', () => {
       async batch(batch: unknown[]) { return batch; },
     };
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 're_1', status: 'succeeded' }), { status: 200 }));
-    const result = await processRefundOutboxBatch({ DB, STRIPE_TEST_SECRET_KEY: 'test-key' }, { fetcher, now: new Date('2026-07-24T00:00:00Z') });
+    const result = await processRefundOutboxBatch({ DB, STRIPE_MODE: 'test', STRIPE_TEST_SECRET_KEY: ['sk', 'test', 'worker'].join('_') }, { fetcher, now: new Date('2026-07-24T00:00:00Z') });
     expect(result).toEqual({ selected: 1, processing: 0, refunded: 1, failed: 0, manualAction: 0 });
     expect(fetcher).toHaveBeenCalledOnce();
     expect(statements.some((entry) => entry.sql.includes("status='processing'"))).toBe(true);

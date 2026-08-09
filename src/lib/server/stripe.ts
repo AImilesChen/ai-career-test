@@ -19,27 +19,32 @@ import {
 import { beginWebhookEvent, finishWebhookEvent } from './webhook-events';
 import { enqueueDependentRefunds, getAddonEligibility, processRefundOutbox, recordIneligibleAddonPayment } from './commerce-remediation';
 import { revokeCoachForOrder } from './coach-revocation';
+import { getStripeRuntimeConfig, requireStripePrice } from './stripe-config';
+import { validateCheckoutSettlement, validateFullChargeRefund } from './stripe-guards';
 
 let stripeClient: Stripe | null = null;
+let stripeClientKey: string | null = null;
 
 export function getStripeClient(): Stripe {
-  if (!env().STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
-  if (!stripeClient) {
-    stripeClient = new Stripe(env().STRIPE_TEST_SECRET_KEY!, {
+  const config = getStripeRuntimeConfig();
+  if (!stripeClient || stripeClientKey !== config.secretKey) {
+    stripeClient = new Stripe(config.secretKey, {
       apiVersion: '2025-08-27.basil' as Stripe.LatestApiVersion,
       httpClient: Stripe.createFetchHttpClient(),
     });
+    stripeClientKey = config.secretKey;
   }
   return stripeClient;
 }
 
 export async function handleStripeWebhook(payload: string, signature: string): Promise<{ status: string; orderId: string | null }> {
   const e = env();
-  if (!e.STRIPE_TEST_WEBHOOK_SECRET) throw new Error('stripe_webhook_secret_not_configured');
+  const config = getStripeRuntimeConfig();
+  if (!config.webhookSecret) throw new Error('stripe_webhook_secret_not_configured');
   const stripe = getStripeClient();
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(payload, signature, e.STRIPE_TEST_WEBHOOK_SECRET);
+    event = stripe.webhooks.constructEvent(payload, signature, config.webhookSecret);
   } catch (error) {
     throw new Error(`Webhook signature verification failed: ${(error as Error).message}`);
   }
@@ -62,10 +67,20 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object as Stripe.Checkout.Session;
     if (session.payment_status !== 'paid') return { status: 'ignored_unpaid', orderId: null };
+    const pendingOrder = await getOrderByCheckoutSessionId(session.id);
+    if (!pendingOrder) throw new Error('stripe_checkout_order_not_found');
+    const config = getStripeRuntimeConfig();
+    const lineItems = await stripe.checkout.sessions.listLineItems(session.id, { limit: 2 });
+    validateCheckoutSettlement(
+      pendingOrder,
+      session,
+      lineItems.data,
+      requireStripePrice(config, pendingOrder.plan),
+      config.mode,
+    );
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     if (!paymentIntentId) throw new Error('paid_session_missing_payment_relation');
     await bindOrderPayment(session.id, paymentIntentId);
-    const pendingOrder = await getOrderByCheckoutSessionId(session.id);
     if (pendingOrder?.plan === 'report_to_resume_addon') {
       const eligibility = pendingOrder.userId && pendingOrder.assessmentId && pendingOrder.originalOrderId
         ? await getAddonEligibility(pendingOrder.userId, pendingOrder.assessmentId, pendingOrder.originalOrderId)
@@ -105,6 +120,7 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     if (!paymentIntent) return { status: 'ignored', orderId: null };
     const order = await getOrderByPaymentIntentId(paymentIntent);
     if (order) {
+      if (event.type === 'charge.refunded') validateFullChargeRefund(order, charge, getStripeRuntimeConfig().mode);
       await revokeOrderEntitlement(order.id);
       if (event.type === 'charge.refunded') {
         const refundedAt = new Date().toISOString();

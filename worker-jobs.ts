@@ -1,4 +1,6 @@
 import { coachRevocationStatements } from './src/lib/server/coach-revocation';
+import { classifyStripeRefund } from './src/lib/server/refund-state';
+import { assertStripeSecretMode } from './src/lib/server/stripe-guards';
 
 type D1Result = { meta?: { changes?: number } };
 type D1Statement = {
@@ -10,8 +12,17 @@ type D1Database = {
   prepare(sql: string): D1Statement;
   batch(statements: D1Statement[]): Promise<unknown>;
 };
-type RefundEnvironment = { DB: D1Database; STRIPE_TEST_SECRET_KEY?: string };
+type RefundEnvironment = { DB: D1Database; STRIPE_MODE?: 'test' | 'live'; STRIPE_TEST_SECRET_KEY?: string; STRIPE_LIVE_SECRET_KEY?: string };
 type RefundRow = { refund_id: string; order_id: string; payment_intent_id?: string; amount: number };
+
+function refundSecret(environment: RefundEnvironment): string | null {
+  if (environment.STRIPE_MODE !== 'test' && environment.STRIPE_MODE !== 'live') return null;
+  const mode = environment.STRIPE_MODE;
+  const secret = mode === 'live' ? environment.STRIPE_LIVE_SECRET_KEY : environment.STRIPE_TEST_SECRET_KEY;
+  if (!secret) return null;
+  assertStripeSecretMode(secret, mode);
+  return secret;
+}
 
 export async function auditEntitlementConsistency(environment: { DB: D1Database }) {
   const result = await environment.DB.prepare(`SELECT
@@ -120,6 +131,8 @@ export async function processRefundOutboxBatch(
   const nowIso = now.toISOString();
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
   const staleProcessingBefore = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+  let secretKey: string | null = null;
+  try { secretKey = refundSecret(environment); } catch { /* handled as manual action */ }
   const result = { selected: 0, processing: 0, refunded: 0, failed: 0, manualAction: 0 };
   const selected = await environment.DB.prepare(
     `SELECT r.id AS refund_id, r.order_id, o.payment_intent_id, o.amount
@@ -133,11 +146,14 @@ export async function processRefundOutboxBatch(
   result.selected = rows.length;
 
   for (const row of rows) {
-    if (!environment.STRIPE_TEST_SECRET_KEY || !row.payment_intent_id) {
-      await environment.DB.prepare(
-        `UPDATE refund_outbox SET status='manual_action', attempts=attempts+1,
-         last_error_code='refund_configuration_unavailable', updated_at=? WHERE id=? AND status IN ('pending','failed','processing')`,
-      ).bind(nowIso, row.refund_id).run();
+    if (!secretKey || !row.payment_intent_id) {
+      await environment.DB.batch([
+        environment.DB.prepare(
+          `UPDATE refund_outbox SET status='manual_action', attempts=attempts+1,
+           last_error_code='refund_configuration_unavailable', updated_at=? WHERE id=? AND status IN ('pending','failed','processing')`,
+        ).bind(nowIso, row.refund_id),
+        environment.DB.prepare("UPDATE orders SET entitlement='revoked',refund_status='failed',updated_at=? WHERE id=? AND refund_status<>'refunded'").bind(nowIso,row.order_id),
+      ]);
       result.manualAction += 1;
       continue;
     }
@@ -153,17 +169,16 @@ export async function processRefundOutboxBatch(
       const response = await fetcher('https://api.stripe.com/v1/refunds', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${environment.STRIPE_TEST_SECRET_KEY}`,
+          Authorization: `Bearer ${secretKey}`,
           'Content-Type': 'application/x-www-form-urlencoded',
           'Idempotency-Key': `refund-outbox-${row.refund_id}`,
         },
         body: new URLSearchParams({ payment_intent: row.payment_intent_id, amount: String(row.amount) }),
       });
       if (!response.ok) throw new Error(`stripe_refund_${response.status}`);
-      const refund = await response.json() as { id?: string; status?: string };
-      if (!refund.id || !['succeeded', 'pending'].includes(refund.status ?? '')) throw new Error('stripe_refund_invalid_response');
+      const refund = classifyStripeRefund(await response.json() as { id?: string; status?: string });
 
-      if (refund.status === 'pending') {
+      if (refund.state === 'processing') {
         await environment.DB.batch([
           environment.DB.prepare("UPDATE refund_outbox SET status='processing', stripe_refund_id=?, last_error_code=NULL, updated_at=? WHERE id=?").bind(refund.id, nowIso, row.refund_id),
           environment.DB.prepare("UPDATE orders SET entitlement='revoked', refund_status='processing', updated_at=? WHERE id=?").bind(nowIso, row.order_id),

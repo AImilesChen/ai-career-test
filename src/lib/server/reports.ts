@@ -4,6 +4,7 @@ import { buildDeepSeekChatRequest, resolveReportProviderConfig } from './report-
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { recordTerminalReportFailure } from './commerce-remediation';
 import { canonicalCareerId } from './provider-safety';
+import { sendResendEmail } from './resend-email';
 
 export type ReportJobStatus = 'queued' | 'generating' | 'retry_wait' | 'ready' | 'failed' | 'failed_final';
 
@@ -464,17 +465,13 @@ export async function resendReportLink(assessmentId: string, r2Key: string, toEm
   if (!e.RESEND_API_KEY) throw new Error('resend_not_configured');
   if (!e.RESEND_FROM) throw new Error('resend_from_not_configured');
   const { url, expiresAt } = await generateSignedReportDownload(assessmentId, r2Key);
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${e.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: e.RESEND_FROM,
-      to: toEmail,
-      subject: 'Your AI Career Test report link',
-      text: `Here is your secure report link. It expires at ${expiresAt}.\n\n${url}\n\nIf you did not request this report, you can safely ignore this email.`,
-    }),
+  await sendResendEmail({
+    apiKey: e.RESEND_API_KEY,
+    from: e.RESEND_FROM,
+    to: toEmail,
+    subject: 'Your AI Career Test report link',
+    text: `Here is your secure report link. It expires at ${expiresAt}.\n\n${url}\n\nIf you did not request this report, you can safely ignore this email.`,
   });
-  if (!response.ok) throw new Error(`resend_failed_${response.status}`);
 }
 
 export { generateToken } from './crypto';

@@ -19,6 +19,10 @@ export const RELEASE_CHECKOUT_CLAIM_SQL = "UPDATE idempotency_keys SET created_a
 
 type CheckoutReplay = { url: string | null; checkoutSessionId?: string; originalOrderId?: string };
 
+export function checkoutUserId(session: { userId: string | null } | null): string | null {
+  return session?.userId || null;
+}
+
 export function checkoutStripeOperationKey(key: string, stripeToken: string): string {
   return `${key}:stripe-generation:${stripeToken}`;
 }
@@ -38,6 +42,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();
   const session = await getSession(request as unknown as Request);
   if (!session) return errorResponse('Session expired.', 401, 'session_expired');
+  if (!checkoutUserId(session)) return errorResponse('Sign in with Google before checkout.', 401, 'sign_in_required');
   const limit = await checkRateLimit(rateLimitKey('checkout_create', request as unknown as Request), 10);
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 

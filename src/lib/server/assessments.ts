@@ -2,6 +2,16 @@ import { env } from './env';
 import { Dimension, score, type ScoringResult } from '@/lib/questions';
 import { generateId } from './crypto';
 
+export const CLAIM_ANONYMOUS_ASSESSMENTS_SQL =
+  'UPDATE assessments SET user_id = ?, updated_at = ? WHERE session_id = ? AND user_id IS NULL';
+
+export async function claimAnonymousAssessments(sessionId: string, userId: string): Promise<number> {
+  const result = await env().DB.prepare(CLAIM_ANONYMOUS_ASSESSMENTS_SQL)
+    .bind(userId, new Date().toISOString(), sessionId)
+    .run();
+  return Number(result.meta?.changes || 0);
+}
+
 export interface AssessmentDraft {
   id: string;
   sessionId: string;

@@ -1,5 +1,23 @@
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it, expect } from 'vitest';
 import { score, choices } from '@/lib/questions';
+import { CLAIM_ANONYMOUS_ASSESSMENTS_SQL } from '@/lib/server/assessments';
+
+describe('assessment ownership', () => {
+  it('claims only unowned assessments from the verified anonymous session', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE assessments(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, user_id TEXT, updated_at TEXT NOT NULL)');
+    db.prepare('INSERT INTO assessments VALUES (?,?,?,?)').run('claim-me', 'anon-1', null, 'old');
+    db.prepare('INSERT INTO assessments VALUES (?,?,?,?)').run('other-session', 'anon-2', null, 'old');
+    db.prepare('INSERT INTO assessments VALUES (?,?,?,?)').run('already-owned', 'anon-1', 'user-other', 'old');
+
+    expect(db.prepare(CLAIM_ANONYMOUS_ASSESSMENTS_SQL).run('user-1', 'now', 'anon-1').changes).toBe(1);
+    expect(db.prepare('SELECT user_id FROM assessments WHERE id=?').get('claim-me')).toEqual({ user_id: 'user-1' });
+    expect(db.prepare('SELECT user_id FROM assessments WHERE id=?').get('other-session')).toEqual({ user_id: null });
+    expect(db.prepare('SELECT user_id FROM assessments WHERE id=?').get('already-owned')).toEqual({ user_id: 'user-other' });
+    db.close();
+  });
+});
 
 describe('assessment scoring', () => {
   it('scores all 40 questions', () => {

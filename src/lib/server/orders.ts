@@ -1,10 +1,14 @@
 import { env } from './env';
 import { generateId } from './crypto';
 import { downgradeGrowthUpgrade, reconcileGrowthUpgrade } from './growth-upgrade';
+import { getStripeRuntimeConfig, requireStripePrice } from './stripe-config';
+import { PLAN_AMOUNTS, validateStripePrice, type Plan } from './stripe-guards';
+
+export { PLAN_AMOUNTS };
 
 export type OrderStatus = 'checkout_pending' | 'processing' | 'paid' | 'fulfilled' | 'failed' | 'refunded';
 export type Entitlement = 'pending' | 'active' | 'revoked';
-export type Plan = 'report' | 'resume' | 'report_to_resume_addon';
+export type { Plan };
 export type SettlementEvent = 'checkout_complete' | 'checkout_expired' | 'checkout_open' | 'refunded' | 'dispute_opened';
 
 /** Stripe delivery is unordered. Refund/dispute revocation is terminal for one order. */
@@ -17,12 +21,6 @@ export function settleOrderState(status: OrderStatus, entitlement: Entitlement, 
   if (event === 'checkout_open') return { status: 'checkout_pending', entitlement };
   return { status, entitlement };
 }
-
-export const PLAN_AMOUNTS: Readonly<Record<Plan, number>> = {
-  report: 999,
-  resume: 1999,
-  report_to_resume_addon: 1000,
-};
 
 export interface Order {
   id: string;
@@ -163,10 +161,10 @@ export async function revokeOrderEntitlement(orderId: string): Promise<void> {
 }
 
 export async function getStripeCheckoutSessionState(checkoutSessionId: string): Promise<{ status: string; url: string | null } | null> {
-  const e = env();
-  if (!e.STRIPE_TEST_SECRET_KEY) return null;
+  let config;
+  try { config = getStripeRuntimeConfig(); } catch { return null; }
   const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(checkoutSessionId)}`, {
-    headers: { Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}` },
+    headers: { Authorization: `Bearer ${config.secretKey}` },
   });
   if (!response.ok) return null;
   const data = (await response.json()) as { status?: string; url?: string | null };
@@ -174,12 +172,12 @@ export async function getStripeCheckoutSessionState(checkoutSessionId: string): 
 }
 
 export async function expireStripeCheckoutSession(checkoutSessionId: string): Promise<boolean> {
-  const e = env();
-  if (!e.STRIPE_TEST_SECRET_KEY) return false;
+  let config;
+  try { config = getStripeRuntimeConfig(); } catch { return false; }
   const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(checkoutSessionId)}/expire`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}`,
+      Authorization: `Bearer ${config.secretKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: '',
@@ -197,9 +195,14 @@ export async function createCheckoutSession(
   stableExpiresAt?: number,
 ): Promise<{ url: string; sessionId: string }> {
   const e = env();
-  if (!e.STRIPE_TEST_SECRET_KEY) throw new Error('stripe_not_configured');
-  const priceId = plan === 'report' ? e.STRIPE_TEST_PRICE_REPORT : plan === 'resume' ? e.STRIPE_TEST_PRICE_RESUME : e.STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON;
-  if (!priceId) throw new Error('stripe_price_not_configured');
+  const config = getStripeRuntimeConfig();
+  const priceId = requireStripePrice(config, plan);
+  const priceResponse = await fetch(`https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`, {
+    headers: { Authorization: `Bearer ${config.secretKey}` },
+  });
+  if (!priceResponse.ok) throw new Error(`stripe_price_lookup_failed_${priceResponse.status}`);
+  const price = await priceResponse.json() as Parameters<typeof validateStripePrice>[1];
+  validateStripePrice(plan, price, priceId, config.mode);
   const baseUrl = e.BASE_URL || 'https://ai-career-test.chenminjian08.workers.dev';
   const encodedAssessmentId = encodeURIComponent(assessmentId);
   const successUrl = `${baseUrl}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}&assessment_id=${encodedAssessmentId}`;
@@ -210,7 +213,7 @@ export async function createCheckoutSession(
   const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${e.STRIPE_TEST_SECRET_KEY}`,
+      Authorization: `Bearer ${config.secretKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       ...(idempotencyDigest ? { 'Idempotency-Key': `checkout-${idempotencyDigest}` } : {}),
     },
@@ -231,7 +234,8 @@ export async function createCheckoutSession(
   if (!response.ok) {
     throw new Error(`stripe_checkout_failed_${response.status}`);
   }
-  const data = (await response.json()) as { id: string; url: string };
+  const data = (await response.json()) as { id?: string; url?: string };
+  if (!data.id || !data.url) throw new Error('stripe_checkout_invalid_response');
   return { url: data.url, sessionId: data.id };
 }
 

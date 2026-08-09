@@ -72,6 +72,7 @@ export async function middleware(request: NextRequest) {
       : null;
   if (catalogListKind && !isPublicCatalogEnabled(catalogListKind)) return notFoundResponse();
 
+  const adminRoute = request.nextUrl.pathname === '/admin' || request.nextUrl.pathname.startsWith('/api/v1/admin/');
   const privatePracticeWorkspace = request.nextUrl.pathname.startsWith('/workspace/interview-practice');
   const actionLinksWorkspace = request.nextUrl.pathname.startsWith('/workspace/action-links');
   const resumeBuilderWorkspace = request.nextUrl.pathname.startsWith('/workspace/resumes');
@@ -79,7 +80,7 @@ export async function middleware(request: NextRequest) {
   const mockInterviewWorkspace = request.nextUrl.pathname.startsWith('/workspace/mock-interviews');
   const negotiationWorkspace = request.nextUrl.pathname.startsWith('/workspace/negotiations');
 
-  if (privatePracticeWorkspace || actionLinksWorkspace || resumeBuilderWorkspace || coverLetterWorkspace || mockInterviewWorkspace || negotiationWorkspace) {
+  if (adminRoute || privatePracticeWorkspace || actionLinksWorkspace || resumeBuilderWorkspace || coverLetterWorkspace || mockInterviewWorkspace || negotiationWorkspace) {
     const response = NextResponse.next();
     response.headers.set('cache-control', 'private, no-store');
     response.headers.set('x-robots-tag', 'noindex, nofollow');

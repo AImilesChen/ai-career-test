@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import Home, { metadata as homeMetadata } from '@/app/page';
 import AtsResumeCheckerPage, { metadata as atsMetadata } from '@/app/ats-resume-checker/page';
 import SlugPage, { generateMetadata } from '@/app/[slug]/page';
+import { seoPages } from '@/lib/content';
+import nextConfig from '../../next.config';
+import { publicCatalogTitle } from '@/lib/public-catalog-metadata';
 
 vi.mock('@/components/resume/ResumeUpload', () => ({
   ResumeUpload: () => <div data-testid="resume-upload">Resume upload</div>,
@@ -44,16 +47,40 @@ describe('P0 SEO core pages', () => {
     const page = await SlugPage({ params: Promise.resolve({ slug: 'career-test' }) });
     const { container } = render(page);
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Career Test with AI Insights' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'What the assessment considers' })).toBeInTheDocument();
-    expect(screen.getByText('How should I use my results?')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Explore reviewed career paths/i })).toHaveAttribute('href', '/careers');
+    expect(screen.getByRole('heading', { level: 1, name: 'Career Test with Explainable AI Insights' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Several signals, one clearer view' })).toBeInTheDocument();
+    expect(screen.getByText('What does the career test consider?')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Compare reviewed career paths/i })).toHaveAttribute('href', '/careers');
     expect(container.textContent).toContain('FAQPage');
 
     const metadata = await generateMetadata({ params: Promise.resolve({ slug: 'career-test' }) });
     expect(metadata).toMatchObject({
-      title: { absolute: 'Career Test with AI Insights' },
+      title: { absolute: 'Career Test with AI Insights — Explore Directions' },
       alternates: { canonical: '/career-test' },
     });
+  });
+
+  it('keeps every retained SEO landing page substantial, distinct, canonical, and within the title limit', async () => {
+    const titles = new Set<string>();
+    for (const [path, content] of Object.entries(seoPages)) {
+      expect(content.sections).toHaveLength(3);
+      expect(content.example.length).toBeGreaterThan(80);
+      expect(content.nextSteps).toHaveLength(3);
+      expect(content.faq).toHaveLength(2);
+      expect(content.title.length).toBeLessThanOrEqual(65);
+      expect(titles.has(content.title)).toBe(false);
+      titles.add(content.title);
+      const metadata = await generateMetadata({ params: Promise.resolve({ slug: path.slice(1) }) });
+      expect(metadata.alternates).toEqual({ canonical: path });
+      expect(metadata.title).toEqual({ absolute: content.title });
+    }
+    expect(seoPages).not.toHaveProperty('/personality-career-test');
+  });
+
+  it('redirects the merged personality route and bounds dynamic catalog titles', async () => {
+    const redirects = await nextConfig.redirects!();
+    expect(redirects).toContainEqual({ source: '/personality-career-test', destination: '/career-personality-test', permanent: true });
+    expect(publicCatalogTitle('Senior International Customer Experience Transformation Specialist', 'career').length).toBeLessThanOrEqual(65);
+    expect(publicCatalogTitle('Tell me about a time you influenced a difficult stakeholder', 'interview').length).toBeLessThanOrEqual(65);
   });
 });

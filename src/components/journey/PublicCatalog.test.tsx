@@ -126,6 +126,7 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     const html = renderToStaticMarkup(<PublicCatalogLoading />);
     expect(html).toContain('role="status"');
     expect(html).toContain('Loading reviewed guides');
+    expect(html).not.toContain('<h1');
   });
 
   it('provides accessible pagination so the full launch corpus is discoverable', () => {

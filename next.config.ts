@@ -47,6 +47,7 @@ const nextConfig: NextConfig = {
       { source: '/cookies', destination: '/cookie-policy', permanent: true },
       { source: '/refund', destination: '/refund-policy', permanent: true },
       { source: '/ai', destination: '/ai-policy', permanent: true },
+      { source: '/personality-career-test', destination: '/career-personality-test', permanent: true },
     ];
   },
   async rewrites() {

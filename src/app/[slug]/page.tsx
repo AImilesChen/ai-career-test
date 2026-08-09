@@ -76,10 +76,9 @@ const careerTestFaq = [
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  if (slug === 'ai-career-test') return { title: 'AI Career Test — Discover Your Next Career Path', description: 'Explore career directions through interests, personality, values, and skills.', alternates: { canonical: '/ai-career-test' } };
+  if (slug === 'ai-career-test') return { title: { absolute: 'AI Career Test — Explainable Career Directions' }, description: 'Explore career directions through interests, personality signals, values, strengths, and practical work preferences.', alternates: { canonical: '/ai-career-test' } };
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
-  if (slug === 'career-test' && seo) return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
-  if (seo) return { title: seo.title, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
+  if (seo) return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
   const page = legal[slug];
   if (page) return { title: page.title, description: page.desc, alternates: { canonical: `/${slug}` } };
   return { title: 'Page Not Found', robots: { index: false, follow: false } };
@@ -87,20 +86,18 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function SlugPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  if (slug === 'ai-career-test') return <main id="main" className="section"><div className="shell prose"><h1>AI Career Test</h1><p className="muted">Explore career directions using your interests, personality, values, and skills.</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div><FAQ /><FAQSchema /></main>;
-  const seo = seoPages[`/${slug}` as keyof typeof seoPages];
-  if (slug === 'career-test' && seo) return <main id="main">
-    <section className="section"><div className="shell prose"><p className="eyebrow">Structured self-exploration</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
-    <section className="section" aria-labelledby="career-assessment-signals"><div className="shell prose"><p className="eyebrow">Several signals, one clearer view</p><h2 id="career-assessment-signals">What the assessment considers</h2><p>Career direction is rarely explained by personality alone. This reflection considers the kinds of activities that hold your attention, the environments where you prefer to work, the values that guide your decisions, and the strengths you use to move work forward.</p><p>It also considers how you respond to changing tools and learning demands. These signals are interpreted together so you can see why a direction appears, where the fit may be uncertain, and what to investigate next.</p></div></section>
-    <section className="section"><div className="shell grid3">
-      <article className="panel result-card"><h2>Understand the match</h2><p className="muted">Review the interests, values, work-style signals, and strengths behind each suggested direction instead of relying on a label.</p></article>
-      <article className="panel result-card"><h2>Check the trade-offs</h2><p className="muted">Compare daily work, learning requirements, entry paths, and possible watch-outs against your circumstances.</p></article>
-      <article className="panel result-card"><h2>Test the direction</h2><p className="muted">Use conversations, small projects, courses, or targeted applications to collect real evidence before making a major decision.</p></article>
-    </div></section>
-    <section className="section"><div className="shell prose"><p className="eyebrow">From reflection to action</p><h2>Use the result as a starting point</h2><p>The output is informational and cannot identify one guaranteed path. Start by comparing two or three plausible options, then validate them against role requirements and your real constraints.</p><p><Link href="/careers">Explore reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or open the <Link href="/ats-resume-checker">ATS resume checker</Link> when you want to compare your existing resume with a target role.</p></div></section>
-    <FAQ items={careerTestFaq} title="Questions about the assessment" /><FAQSchema items={careerTestFaq} />
+  if (slug === 'ai-career-test') return <main id="main">
+    <section className="section"><div className="shell prose"><p className="eyebrow">Structured self-exploration</p><h1>AI Career Test for Explainable Directions</h1><p className="muted page-intro">Organize interests, work values, personality signals, strengths, and work-style preferences into directions you can investigate—not a diagnosis or prediction.</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
+    <section className="section"><div className="shell prose"><h2>What the result can explain</h2><p>Your free result connects answer patterns to starter career matches and names the signals behind them. It can help you form better research questions; it cannot know your complete history, local labor market, qualifications, health, finances, or personal constraints.</p><h2>How to compare a direction</h2><p>Review the daily work, skill expectations, entry paths, and trade-offs against your real experience. Keep directions that deserve investigation and reject those whose work does not fit your needs.</p><h2>A practical example</h2><p>If analytical problem-solving and structured work both appear strongly, data-oriented directions may surface. Treat that as a prompt to compare real tasks and requirements—not proof that one role is right for you.</p><p><Link href="/careers">Compare reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or use the <Link href="/ats-resume-checker">basic ATS resume scan</Link> when application materials become relevant.</p></div></section>
+    <FAQ items={careerTestFaq} title="Questions about the AI career test" /><FAQSchema items={careerTestFaq} />
   </main>;
-  if (seo) return <main id="main"><section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section><section className="section"><div className="shell grid3">{['Interests and work environments', 'Personality and work style', 'Values, skills, and practical next steps'].map((item) => <article className="panel result-card" key={item}><h2>{item}</h2><p className="muted">Build a structured view of your signals, then use it as a starting point for real-world exploration.</p></article>)}</div></section><FAQ /><FAQSchema /></main>;
+  const seo = seoPages[`/${slug}` as keyof typeof seoPages];
+  if (seo) return <main id="main">
+    <section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
+    <section className="section"><div className="shell prose">{seo.sections.map((section) => <section key={section.heading}><h2>{section.heading}</h2><p>{section.body}</p></section>)}</div></section>
+    <section className="section"><div className="shell prose"><h2>A practical example</h2><p>{seo.example}</p><h2>Useful next steps</h2><ol>{seo.nextSteps.map((step) => <li key={step}>{step}</li>)}</ol><p><Link href="/careers">Compare reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or use the <Link href="/ats-resume-checker">basic ATS resume scan</Link> when application materials become relevant.</p></div></section>
+    <FAQ items={seo.faq} title={`Questions about ${seo.h1}`} /><FAQSchema items={seo.faq} />
+  </main>;
   const page = legal[slug];
   if (page) return (
     <main id="main" className="legal-v5-page">

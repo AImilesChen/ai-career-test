@@ -95,7 +95,7 @@ export function PublicCatalogLoading() {
     <section className="journey-public-hero">
       <div className="shell journey-empty" role="status" aria-live="polite">
         <p className="eyebrow">Career Journey</p>
-        <h1 className="journey-title">Loading reviewed guides</h1>
+        <p className="journey-title" aria-hidden="true">Loading reviewed guides</p>
         <p>Please wait while the public catalog is prepared.</p>
       </div>
     </section>

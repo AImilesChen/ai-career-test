@@ -32,6 +32,8 @@ describe('PricingCards', () => {
     expect(screen.getByText('Cover Letter Builder')).toBeInTheDocument();
     expect(screen.getByText('Text Mock Interviews')).toBeInTheDocument();
     expect(screen.getByText('Negotiation Planner')).toBeInTheDocument();
+    expect(screen.getByText('12 selectable ATS-friendly layouts built from 7 core templates')).toBeInTheDocument();
+    expect(screen.getByText(/private builders and exports require Google sign-in, verified Resume Direction Pack access/i)).toBeInTheDocument();
   });
 
   it('exposes the free route only through its independent card CTA', () => {

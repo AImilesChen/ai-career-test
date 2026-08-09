@@ -6,7 +6,7 @@ import { JourneyError } from '@/lib/journey-contract';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
-  title: 'Explore Career Paths',
+  title: { absolute: 'Explore Career Paths — Tasks, Skills & Entry Routes' },
   description: 'Browse reviewed career paths by career family, skills, work context, and entry considerations.',
   alternates: { canonical: '/careers' },
 };

@@ -126,9 +126,7 @@ export function ConsentBanner() {
             <button className="consent-close" aria-label="Close cookie choices" onClick={reject}>×</button>
             <p className="eyebrow">Your privacy choices</p>
             <h2 id="consent-title" ref={headingRef} tabIndex={-1}>We value your privacy</h2>
-            <p className="muted">
-              Essential storage keeps the experience working. Optional analytics runs only after you agree.
-            </p>
+            <p className="muted">Essential storage keeps the site working. Analytics stays off unless you accept it.</p>
             <div className="consent-actions">
               <button className="btn btn-primary" onClick={() => save({ analytics: true, decided: true })}>
                 Accept all

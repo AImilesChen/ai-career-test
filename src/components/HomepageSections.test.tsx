@@ -72,7 +72,8 @@ describe('HomepageSections', () => {
     expect(within(pricing).getByText('$9.99')).toBeInTheDocument();
     expect(within(pricing).getByText('$19.99')).toBeInTheDocument();
     expect(within(pricing).getAllByText(/tax included/i)).toHaveLength(2);
-    expect(within(pricing).getByText('One-time digital purchases. No subscription or automatic renewal.')).toBeInTheDocument();
+    expect(within(pricing).getByText(/One-time digital purchases\. No subscription or automatic renewal\. Private builders and exports require Google sign-in/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/12 .*layouts built from 7 core templates/i).length).toBeGreaterThanOrEqual(2);
     expect(container.textContent).not.toMatch(/monthly/i);
   });
 

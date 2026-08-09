@@ -6,7 +6,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
 vi.mock('./AuthControls', () => ({ AuthControls: () => <button type="button">Sign in</button> }));
 
 const toolLinks = [
-  ['Resume Templates', '/resume-templates', 'Preview three supported resume layouts for free.'],
+  ['Resume Templates', '/resume-templates', 'Compare 12 layouts built from 7 core templates for free.'],
   ['ATS Resume Checker', '/ats-resume-checker', 'Check how well your resume works with ATS screening.'],
   ['Resume Builder', '/workspace/resumes/new', 'Create and export a private, evidence-based resume.'],
   ['Cover Letter Builder', '/workspace/cover-letters/new', 'Draft a private cover letter for a specific role.'],

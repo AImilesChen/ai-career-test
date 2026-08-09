@@ -38,7 +38,7 @@ const toolkitTasks = [
     description: 'Check your current resume, choose a layout, then build evidence-based application documents.',
     links: [
       { title: 'ATS Resume Checker', detail: 'Run one anonymous basic scan before deciding.', href: '/ats-resume-checker', free: true },
-      { title: 'Resume Templates', detail: 'Preview seven ATS-friendly layouts for different career stages.', href: '/resume-templates', free: true },
+      { title: 'Resume Templates', detail: 'Compare 12 ATS-friendly layouts built from 7 core templates.', href: '/resume-templates', free: true },
       { title: 'Resume Builder', detail: 'Create, save, and export a private resume.', href: '/workspace/resumes/new', signIn: true, plan: 'Resume Direction Pack' as const },
       { title: 'Cover Letter Builder', detail: 'Draft a role-specific letter from your evidence.', href: '/workspace/cover-letters/new', signIn: true, plan: 'Resume Direction Pack' as const },
     ],
@@ -72,7 +72,7 @@ const plans = [
   },
   {
     name: 'Resume Direction Pack', price: '$19.99', note: 'Tax included · one-time purchase',
-    detail: 'Resume and Cover Letter Builders, three templates, private interview tools, Negotiation Planner, 90-day growth, and finite ATS actions.',
+    detail: 'Resume and Cover Letter Builders with 12 layouts built from 7 core templates, private interview tools, Negotiation Planner, 90-day growth, and finite ATS actions.',
     href: '/pricing', cta: 'See Pack Details', featured: false,
   },
 ] as const;
@@ -158,7 +158,7 @@ export function HomepageSections({ children }: { children?: ReactNode }) {
         <div className="shell">
           <div className="public-v5-section-heading">
             <div><p className="eyebrow">Start free · decide later</p><h2 id="home-pricing-title">Transparent pricing</h2></div>
-            <p>One-time digital purchases. No subscription or automatic renewal.</p>
+            <p>One-time digital purchases. No subscription or automatic renewal. Private builders and exports require Google sign-in and verified pack access.</p>
           </div>
           <div className="public-v5-plan-grid">
             {plans.map((plan) => (

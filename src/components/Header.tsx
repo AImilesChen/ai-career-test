@@ -21,7 +21,7 @@ const primaryNavigation: NavigationItem[] = [
 ];
 
 const careerTools: NavigationItem[] = [
-  { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Preview three supported resume layouts for free.', free: true },
+  { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Compare 12 layouts built from 7 core templates for free.', free: true },
   { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', free: true },
   { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.' },
   { label: 'Cover Letter Builder', href: '/workspace/cover-letters/new', match: '/workspace/cover-letters', description: 'Draft a private cover letter for a specific role.' },

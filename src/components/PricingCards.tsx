@@ -16,7 +16,7 @@ const plans = [
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
     desc: 'Build application materials and prepare for interviews with private tools for one role direction after activating the included 90-day Career Growth plan.',
-    features: ['Resume Builder from scratch', '7 ATS-friendly Resume Templates for different career stages', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
+    features: ['Resume Builder from scratch', '12 selectable ATS-friendly layouts built from 7 core templates', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
     cta: 'Get the Resume Direction Pack', featured: false,
   },
 ] as const;
@@ -49,7 +49,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
         </div>
         <TrackedLink analyticsEvent="pricing_cta_click" analyticsProperties={{ plan: 'report_to_resume_addon', destination: '/workspace?tab=reports', placement: 'pricing_upgrade_note' }} className="btn btn-secondary" href="/workspace?tab=reports">Check upgrade eligibility</TrackedLink>
       </div>
-      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Payments are not currently live.</p>
+      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Template comparison is free; private builders and exports require Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day plan. Payments are not currently live.</p>
     </div>
   );
 }

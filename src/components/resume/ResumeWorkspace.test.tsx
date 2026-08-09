@@ -51,6 +51,7 @@ describe('resume workspace access states', () => {
     expect(coverCard).toHaveTextContent('Create and save a resume version first');
     expect(within(coverCard as HTMLElement).getByRole('link', { name: 'Create resume first' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
     expect(screen.getByText('5/5 sessions used')).toBeInTheDocument();
+    expect(within(toolkit).getByText(/12 ATS-friendly layouts built from seven core templates/i)).toBeInTheDocument();
   });
 
   it('uses direct Google OAuth recovery when the verified session is anonymous', async () => {

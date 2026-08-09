@@ -6,7 +6,7 @@ import { JourneyError } from '@/lib/journey-contract';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
-  title: 'Interview Preparation Library',
+  title: { absolute: 'Interview Preparation — Questions, Intent & Evidence' },
   description: 'Browse reviewed interview-preparation topics by role, competency, question type, and evidence prompts.',
   alternates: { canonical: '/interview-prep' },
 };

@@ -67,6 +67,16 @@ describe('Batch5 private Cover Letter UI', () => {
     expect((request.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
+  it('turns an empty list into a clear private drafting next step', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ projects: [] }));
+    render(<CoverLetterProjectList />);
+
+    const empty = await screen.findByRole('status', { name: 'No cover letters yet' });
+    expect(within(empty).getByText(/role-specific draft from confirmed resume facts and a saved job description/i)).toBeInTheDocument();
+    expect(within(empty).getByText(/two confirmed facts/i)).toBeInTheDocument();
+    expect(within(empty).getByRole('link', { name: 'Prepare a cover letter' })).toHaveAttribute('href', '/workspace/cover-letters/new');
+  });
+
   it('lets the user retry a temporary load failure without leaving the workspace', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Temporary service issue.' } }), headers: new Headers() })

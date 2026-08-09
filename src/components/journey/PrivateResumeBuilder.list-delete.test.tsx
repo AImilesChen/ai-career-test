@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResumeProjectList } from './PrivateResumeBuilder';
 
@@ -17,6 +17,16 @@ describe('private resume project deletion', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     document.cookie = '__aict_csrf=csrf-test; Path=/';
+  });
+
+  it('turns an empty resume list into one clear evidence-first next step', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response({ projects: [] }));
+    render(<ResumeProjectList />);
+
+    const empty = await screen.findByRole('status', { name: /No private resumes yet/ });
+    expect(within(empty).getByText(/start from scratch and add only facts you choose/i)).toBeInTheDocument();
+    expect(within(empty).getByText(/edit every section, keep versions, and export a private PDF/i)).toBeInTheDocument();
+    expect(within(empty).getByRole('link', { name: 'Create my first resume' })).toHaveAttribute('href', '/workspace/resumes/new');
   });
 
   it('requires explicit confirmation, restores focus on cancel, then removes only the confirmed resume', async () => {
@@ -43,7 +53,7 @@ describe('private resume project deletion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'My private resume' })).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'No private resumes yet.' })).toBeVisible();
-    expect(screen.getByRole('status')).toHaveTextContent('“My private resume” was permanently deleted.');
+    expect(screen.getByText('“My private resume” was permanently deleted.')).toHaveClass('resume-delete-success');
 
     expect(fetchMock.mock.calls[1][0]).toBe('/v1/resume-projects/resume_delete');
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE', body: '{}' });

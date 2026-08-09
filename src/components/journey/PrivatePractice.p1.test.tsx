@@ -14,6 +14,16 @@ describe('Batch3 P1 private-practice UI repairs', () => {
     expect(screen.getByRole('link', { name: 'Run a mock interview' })).toHaveAttribute('href', '/workspace/mock-interviews/new');
   });
 
+  it('turns an empty focused-practice list into one clear next step', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => response({ practices: [] }));
+    render(<PracticeList />);
+
+    const empty = await screen.findByRole('status', { name: 'No saved question practices yet' });
+    expect(within(empty).getByText(/choose one reviewed question, draft your answer, and use the STAR self-check/i)).toBeInTheDocument();
+    expect(within(empty).getByText(/save a private reflection and continue later/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Practice one question' })).toHaveAttribute('href', '/workspace/interview-practice/new');
+  });
+
   it('starts from a real reviewed question and allows a manual role when no saved target exists', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response({ targets: [], questions: [

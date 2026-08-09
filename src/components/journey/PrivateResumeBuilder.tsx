@@ -167,7 +167,7 @@ export function ResumeProjectList() {
         {deleteErrorId === project.id && <p className="resume-delete-error" role="alert">This resume could not be deleted. Your draft is still available.</p>}
         <div><button className="btn btn-secondary" type="button" disabled={deletingId === project.id} onClick={cancelConfirmation}>Cancel</button><button ref={confirmActionRef} className="btn resume-delete-danger" type="button" disabled={deletingId === project.id} onClick={() => void deleteProject(project)}>{deletingId === project.id ? 'Deleting…' : deleteErrorId === project.id ? 'Try deleting again' : 'Delete permanently'}</button></div>
       </div>}
-    </article>)}</section> : <section className="resume-state"><h2>No private resumes yet.</h2><p>Start from zero or explicitly copy facts you already confirmed in ATS Resume Checker.</p><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>Create a resume</Link></section>}
+    </article>)}</section> : <section className="resume-state" role="status" aria-labelledby="resumes-empty-title"><h2 id="resumes-empty-title">No private resumes yet.</h2><p>Start from scratch and add only facts you choose, or explicitly copy facts you already confirmed in ATS Resume Checker.</p><p>Edit every section, keep versions, and export a private PDF when you are ready.</p><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>Create my first resume</Link></section>}
   </main>;
 }
 

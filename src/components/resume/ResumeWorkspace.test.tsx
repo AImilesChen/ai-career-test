@@ -42,8 +42,10 @@ describe('resume workspace access states', () => {
     expect(screen.getByRole('heading', { name: 'Your verified access' })).toBeInTheDocument();
     expect(screen.getByText(/valid until oct 30, 2026/i)).toBeInTheDocument();
     const toolkit = screen.getByRole('tabpanel', { name: 'Career Toolkit' });
-    expect(within(toolkit).queryAllByText('Available')).toHaveLength(0);
-    expect(within(toolkit).queryAllByText('Ready — no saved items yet')).toHaveLength(0);
+    expect(within(toolkit).getAllByText('Ready to use')).toHaveLength(2);
+    expect(within(toolkit).getAllByText('Ready — no saved items yet')).toHaveLength(2);
+    expect(within(toolkit).getByText('Free resource')).toBeInTheDocument();
+    expect(within(toolkit).getByText('Setup needed')).toBeInTheDocument();
     const coverCard = screen.getByRole('heading', { name: 'Cover Letter Builder' }).closest('article');
     expect(coverCard).not.toHaveTextContent('Resume required');
     expect(coverCard).toHaveTextContent('Create and save a resume version first');
@@ -57,6 +59,10 @@ describe('resume workspace access states', () => {
     const links = await screen.findAllByRole('link', { name: 'Sign in with Google' });
     expect(links[0]).toHaveAttribute('href', '/v1/auth/google/start?return_to=%2Fworkspace');
     expect(screen.getByText(/anonymous scans remain accessible only through their scan-owner key/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Career Toolkit' }));
+    const templatesCard = screen.getByRole('heading', { name: 'Resume Templates' }).closest('article');
+    expect(templatesCard).toHaveTextContent('Free resource');
+    expect(within(templatesCard as HTMLElement).getByRole('link', { name: 'Open Resume Templates' })).toHaveAttribute('href', '/resume-templates');
   });
 
   it('preserves the Cover Letter job prerequisite route across Google OAuth', async () => {

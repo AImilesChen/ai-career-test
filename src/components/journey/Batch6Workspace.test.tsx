@@ -1,11 +1,31 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MockInterviewList, MockInterviewSession, NewMockInterview, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
+import { MockInterviewList, MockInterviewSession, NegotiationList, NewMockInterview, NewNegotiationCase, NegotiationCaseEditor } from './Batch6Workspace';
 
 const json = (body: unknown, status = 200, etag?: string) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } }));
 afterEach(() => vi.restoreAllMocks());
 
 describe('Batch6 private workspace UI', () => {
+  it('turns an empty mock interview list into one clear practice next step', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ sessions: [] }));
+    render(<MockInterviewList />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading mock interviews…');
+    expect(screen.queryByRole('heading', { name: 'No mock interviews yet' })).not.toBeInTheDocument();
+
+    const empty = await screen.findByRole('status', { name: 'No mock interviews yet' });
+    expect(within(empty).getByText(/5–8 role-specific text questions/i)).toBeInTheDocument();
+    expect(within(empty).getByText(/structure, relevance, specificity, and evidence/i)).toBeInTheDocument();
+    expect(within(empty).getByRole('link', { name: 'Start a mock interview' })).toHaveAttribute('href', '/workspace/mock-interviews/new');
+  });
+
+  it('does not announce an empty mock interview list when loading fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ error: { code: 'REQUEST_FAILED', message: 'Try again.' } }, 500));
+    render(<MockInterviewList />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again.');
+    expect(screen.queryByRole('heading', { name: 'No mock interviews yet' })).not.toBeInTheDocument();
+  });
+
   it('requires explicit confirmation before deleting a mock interview and removes it from the list', async () => {
     Object.defineProperty(document, 'cookie', { configurable: true, get: () => '__aict_csrf=csrf-token' });
     const fetchMock = vi.spyOn(globalThis, 'fetch')
@@ -130,6 +150,18 @@ describe('Batch6 private workspace UI', () => {
     expect(await screen.findByRole('heading', { name: 'Start your included Career Growth plan.' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
     expect(screen.queryByLabelText('Career or role')).not.toBeInTheDocument();
+  });
+
+  it('turns an empty negotiation list into one clear offer-planning next step', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ cases: [] }));
+    render(<NegotiationList />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading negotiation cases…');
+    expect(screen.queryByRole('heading', { name: 'No negotiation cases yet' })).not.toBeInTheDocument();
+
+    const empty = await screen.findByRole('status', { name: 'No negotiation cases yet' });
+    expect(within(empty).getByText(/organize the exact offer facts and your acceptable range/i)).toBeInTheDocument();
+    expect(within(empty).getByText(/accept, counter, and non-cash scenarios/i)).toBeInTheDocument();
+    expect(within(empty).getByRole('link', { name: 'Plan my response' })).toHaveAttribute('href', '/workspace/negotiations/new');
   });
 
   it('preflights negotiation access before showing the long form', async () => {

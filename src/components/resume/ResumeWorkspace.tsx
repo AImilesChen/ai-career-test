@@ -84,9 +84,10 @@ const careerTools = [
 ] as const;
 
 const capabilityLabels: Partial<Record<WorkspaceCapabilityState, string>> = {
-  needs_prerequisite: 'Resume required', in_progress: 'In progress',
+  available: 'Ready to use', empty: 'Ready — no saved items yet', needs_prerequisite: 'Setup needed', in_progress: 'In progress',
   quota_exhausted: 'Quota used', temporarily_unavailable: 'Temporarily unavailable', expired: 'Expired', refunded: 'Refunded', locked: 'Locked',
 };
+const openCapabilityStates = new Set<WorkspaceCapabilityState>(['available', 'empty', 'in_progress']);
 function capabilityAction(title: string, href: string, state: WorkspaceCapabilityState, access: WorkspaceAccess) {
   if (title === 'Resume Templates') return { href, label: `Open ${title}` };
   if (state === 'available' || state === 'empty' || state === 'in_progress') return { href, label: `Open ${title}` };
@@ -200,11 +201,14 @@ export function ResumeWorkspace() {
               {careerTools.map(([title, description, href, capabilityKey]) => {
                 const verified = capabilityKey ? accessSummary?.capabilities[capabilityKey] : { state: 'available' as WorkspaceCapabilityState };
                 const state = verified?.state ?? 'locked';
-                const action = accessSummary ? capabilityAction(title, href, state, accessSummary) : { href: '/pricing', label: 'Review access' };
-                const statusLabel = title === 'Cover Letter Builder' && state === 'needs_prerequisite' && accessSummary?.access === 'active'
-                  ? undefined
-                  : capabilityLabels[state];
-                return <article className={`journey-card${state === 'available' || !capabilityKey ? '' : ' workspace-locked'}`} key={href}>{statusLabel && <span className="status-chip">{statusLabel}</span>}<h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
+                const action = !capabilityKey
+                  ? { href, label: `Open ${title}` }
+                  : accessSummary
+                    ? capabilityAction(title, href, state, accessSummary)
+                    : { href: '/pricing', label: 'Review access' };
+                const statusLabel = capabilityKey ? capabilityLabels[state] : 'Free resource';
+                const isOpen = !capabilityKey || openCapabilityStates.has(state);
+                return <article className={`journey-card${isOpen ? '' : ' workspace-locked'}`} key={href}>{statusLabel && <span className="status-chip">{statusLabel}</span>}<h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
               })}
             </div>
           </section>}

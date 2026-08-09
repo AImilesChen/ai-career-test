@@ -10,6 +10,7 @@
     "test": "vitest run",
     "preflight": "node scripts/preflight.mjs",
     "verify:routes": "node scripts/verify-route-manifest.mjs",
+    "generate:sample-pdf": "vite-node scripts/generate-sample-report-pdf.ts",
     "validate:catalog": "vite-node scripts/validate-journey-catalog-import.mts",
     "build:catalog-sql": "vite-node scripts/build-journey-catalog-sql.mts",
     "cf:build": "NEXT_PUBLIC_GROWTH_ENABLED=true opennextjs-cloudflare build"

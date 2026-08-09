@@ -52,6 +52,7 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Headed a team delivering reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Built award-winning, globally distributed TypeScript microservices for enterprise clients and reduced latency by 35%.', rationale: 'Invented claims.', requirementTerms: [] }])).toEqual([]);
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Improved AI TypeScript services, reducing latency by 35%.', rationale: 'Invented technology.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Responsible for reliable TypeScript services that reduced latency by 35%.', rationale: 'No actual rewrite.', requirementTerms: [] }])).toEqual([]);
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Built API-driven TypeScript services and reduced latency by 35%.', rationale: 'Adds a target keyword.', requirementTerms: ['api'] }])).toEqual([]);
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: '<script>alert(1)</script>', rationale: 'Unsafe.', requirementTerms: [] }])).toEqual([]);
   });

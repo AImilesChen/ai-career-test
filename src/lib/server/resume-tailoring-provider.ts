@@ -100,6 +100,7 @@ export function validateResumeTailoringSuggestions(input: ResumeTailoringInput, 
     if (numbers(proposedText).some((number) => !sourceNumbers.has(number))) continue;
     const sourceLower = source.text.toLowerCase();
     const proposedLower = proposedText.toLowerCase();
+    if (proposedLower === sourceLower) continue;
     if (ESCALATION_CLAIMS.some((claim) => proposedLower.includes(claim) && !sourceLower.includes(claim))) continue;
     const sourceTokens = new Set(tokens(sourceLower));
     const proposedTokens = new Set(tokens(proposedLower));

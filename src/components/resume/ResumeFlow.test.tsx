@@ -20,6 +20,7 @@ describe('resume frontend contract states', () => {
   it('validates and submits a private PDF without a client-side model call', async () => {
     mocked.createScan.mockResolvedValue({ id: 'scan-1', status: 'uploading' });
     render(<ResumeUpload />);
+    expect(screen.getByText(/selected resume passages and extracted requirement terms are sent to the official DeepSeek API/i)).toBeInTheDocument();
     const file = new File(['resume'], 'resume.pdf', { type: 'application/pdf' });
     fireEvent.change(screen.getByLabelText(/choose a pdf or docx/i), { target: { files: [file] } });
     fireEvent.change(screen.getByLabelText(/target job description/i), { target: { value: 'Product manager role' } });

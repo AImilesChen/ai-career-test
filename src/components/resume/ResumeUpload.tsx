@@ -70,7 +70,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
       <textarea id="job-description" maxLength={20_000} rows={5} value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the job description here to map your resume evidence against specific requirements..." />
       {error && <div className="resume-v5-alert is-error" role="alert"><strong>Scan not started</strong><span>{error}</span><button type="button" onClick={() => setError('')}>Dismiss</button></div>}
       <button className="btn btn-primary resume-v5-submit" disabled={busy || !file} type="submit">{busy ? 'Starting private scan…' : 'Start private scan'}</button>
-      <div id="upload-disclosure" className="resume-v5-privacy"><span aria-hidden="true">◆</span><p><strong>Privacy assured:</strong> Your resume and job description are processed in this private workflow and scheduled for deletion within 30 days. Their content is not sent to the AI model provider.</p></div>
+      <div id="upload-disclosure" className="resume-v5-privacy"><span aria-hidden="true">◆</span><p><strong>Private workflow:</strong> Your files stay in private storage and are scheduled for deletion within 30 days. If you start AI tailoring, only selected resume passages and extracted requirement terms are sent to the official DeepSeek API; contact-like lines and raw files are excluded.</p></div>
       <p className="resume-v5-help">Need career context first? <Link href="/test">Take the free career test</Link>. It is optional for a basic scan.</p>
     </form>
   );

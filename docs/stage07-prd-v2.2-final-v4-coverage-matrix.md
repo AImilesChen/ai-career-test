@@ -60,7 +60,7 @@ The canonical PRD v2.2 `/v1` contract is implemented as nested resources; `/api/
 - `GET /v1/resume/parse-jobs/{id}`; `POST /v1/resume/scans`; `GET /v1/resume/scans/{id}`; `DELETE /v1/resume/scans/{id}?confirm=true`.
 - `POST /v1/resume/scans/{id}/tailor`; `PATCH /v1/resume/suggestions/{id}`; `POST /v1/resume/versions/{id}/rescan`; `POST /v1/resume/versions/{id}/exports`; `GET /v1/resume/exports/{id}/download`.
 
-The code does not fabricate a parser, scan, suggestion, version or export: without a separately reviewed safe parser/export renderer and private Cloudflare bindings, upload completion/export creation return explicit failure states. Resume/JD data has no provider route and is prohibited from OpenRouter egress. Deleted resources return 410; cross-owner access returns 403; legal hold/export-in-progress returns 409; revoked/quota terminal states are not accepted as renderable success content.
+The code does not fabricate a parser, scan, suggestion, version or export. ATS tailoring uses only the official backend DeepSeek provider and sends a minimized set of non-contact source passages plus extracted JD requirement terms; each rewrite must cite an exact source span and pass factual-claim validation before display or quota consumption. Resume/JD data remains prohibited from OpenRouter or client-side provider egress. Deleted resources return 410; cross-owner access returns 403; legal hold/export-in-progress returns 409; revoked/quota terminal states are not accepted as renderable success content.
 
 ## 4. Milestone gates
 
@@ -82,7 +82,7 @@ No Stripe order or real charge may be created during Stage 07 verification.
 - M4: verified version compare/re-scan/three-template export states; authorised downloads now require a live HTTPS handle with a valid future expiry. Failed/expired export responses remain fail closed with no download link. 403 entitlement revocation and 410 deletion render distinct resource states.
 - M4 deletion boundary: a 409 legal hold now stays action-scoped, preserves the already-authorised scan view and shows a local alert instead of replacing the resource with a generic load failure.
 - M5: anonymous workspace uses direct Google OAuth recovery, expired session verification cannot present a signed-in workspace, and signed-in copy names only backend-verified finite entitlements (no unlimited claim). The server, client DTO, machine-readable contract and scan sidebar enforce one Pack role/JD slot; tailoring=3, re-scan=3 and export=5 remain unchanged. This is policy-only: no schema migration is required or performed.
-- Security/privacy: Resume/JD UI paths have no client model-provider route; PDF/DOCX and 10 MB prevalidation remains in place; ownership, entitlement and quota values are never fabricated client-side.
+- Security/privacy: Resume/JD UI paths have no client model-provider route; ATS generation is backend-only, minimized, source-validated and fail-closed; PDF/DOCX and 10 MB prevalidation remains in place; ownership, entitlement and quota values are never fabricated client-side.
 - Local gates must be re-run from the combined shared worktree before release review; this document does not claim a deploy, migration, payment, or personal-data-processing event.
 
 ### External gates still required

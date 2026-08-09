@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildResumeTailoringInput, generateResumeTailoringSuggestions, validateResumeTailoringSuggestions } from './resume-tailoring-provider';
+
+const resume = `Ada Lovelace\nada@example.com\n+1 555 123 4567\nExperience\nSoftware Engineer — Analytical Engines\nResponsible for reliable TypeScript services that reduced latency by 35%.\nEducation\nBSc Computer Science`;
+const jd = `We need a software engineer with TypeScript, API, and leadership experience.`;
+const environment = { DEEPSEEK_API_KEY: 'test-key', DEEPSEEK_BASE_URL: 'https://api.deepseek.com', DEEPSEEK_MODEL: 'deepseek-v4-pro' };
+
+describe('DeepSeek resume tailoring provider', () => {
+  it('builds a minimal provider payload without contact data or the raw JD', () => {
+    const input = buildResumeTailoringInput(`\n${resume}`, jd);
+    const serialized = JSON.stringify(input);
+    expect(serialized).not.toContain('Ada Lovelace');
+    expect(serialized).not.toContain('ada@example.com');
+    expect(serialized).not.toContain('555 123 4567');
+    expect(serialized).not.toContain(jd);
+    expect(input.sourceSpans.some((span) => span.text.includes('reduced latency by 35%'))).toBe(true);
+    expect(input.requirements).toContain('typescript');
+    const headed = JSON.stringify(buildResumeTailoringInput('RESUME\nAda Lovelace\n123 Main Street\nExperience\nBuilt reliable TypeScript services.', jd));
+    expect(headed).not.toContain('Ada Lovelace');
+    expect(headed).not.toContain('123 Main Street');
+    const professional = JSON.stringify(buildResumeTailoringInput('RESUME\nAda Lovelace\nSan Francisco, CA\nProfessional Experience\nBuilt reliable TypeScript services.', jd));
+    expect(professional).not.toContain('Ada Lovelace');
+    expect(professional).not.toContain('San Francisco');
+  });
+
+  it('calls only the approved official DeepSeek endpoint with thinking disabled and structured JSON', async () => {
+    const fetcher = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => {
+      void _input; void _init;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] });
+    });
+    const suggestions = await generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch);
+    expect(suggestions).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith('https://api.deepseek.com/chat/completions', expect.any(Object));
+    const request = fetcher.mock.calls[0][1] as RequestInit;
+    const body = JSON.parse(String(request.body));
+    expect(body.model).toBe('deepseek-v4-pro');
+    expect(body.thinking).toEqual({ type: 'disabled' });
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(String(request.body)).not.toContain('ada@example.com');
+    expect(String(request.body)).not.toContain('555 123 4567');
+  });
+
+  it('rejects fabricated metrics, unsupported leadership and unsafe markup', () => {
+    const input = buildResumeTailoringInput(resume, jd);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Increased revenue by 80%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Led a team delivering reliable TypeScript services and reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Mentored engineers while delivering reliable TypeScript services and reducing latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Served as team lead for reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Coached engineers while delivering reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Headed a team delivering reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Built award-winning, globally distributed TypeScript microservices for enterprise clients and reduced latency by 35%.', rationale: 'Invented claims.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Improved AI TypeScript services, reducing latency by 35%.', rationale: 'Invented technology.', requirementTerms: [] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: 'Built API-driven TypeScript services and reduced latency by 35%.', rationale: 'Adds a target keyword.', requirementTerms: ['api'] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: '<script>alert(1)</script>', rationale: 'Unsafe.', requirementTerms: [] }])).toEqual([]);
+  });
+
+  it('returns no accepted provider suggestions when every output violates evidence rules', async () => {
+    const fetcher = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => {
+      void _input; void _init;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Led 20 engineers and increased revenue by 80%.', rationale: 'Invented.', requirementTerms: ['leadership'] }] }) } }] });
+    });
+    await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toEqual([]);
+  });
+});

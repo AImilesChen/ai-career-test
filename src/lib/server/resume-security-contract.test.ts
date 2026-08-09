@@ -15,8 +15,16 @@ describe('resume backend safety contract', () => {
       expect(migration).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
     }
   });
-  it('contains no resume/JD outbound provider implementation', () => {
+  it('keeps resume parsing and exports local while delegating only tailoring to the guarded DeepSeek module', () => {
     expect(service).not.toMatch(/openrouter|openai|fetch\s*\(/i);
+    expect(service).toContain('generateResumeTailoringSuggestions');
+    expect(service).toContain("policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1'");
+    expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
+    expect(service).toContain('resume_ai_no_safe_suggestions');
+    expect(service).toContain('single-generation:${id}');
+    expect(service).toContain('resume:tailor-generation:${id}');
+    expect(service.indexOf('const preflightUsage = await usageRow(session)')).toBeLessThan(service.indexOf('generated = await generateResumeTailoringSuggestions'));
+    expect(service.indexOf('generated = await generateResumeTailoringSuggestions')).toBeLessThan(service.indexOf("consume(session, 'tailoring_used'"));
     expect(service).toContain('extractPdfText');
     expect(service).toContain('extractDocxText');
     expect(service).toContain('buildPdf');

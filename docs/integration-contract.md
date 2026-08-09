@@ -24,7 +24,7 @@ OAuth credentials and refresh tokens belong only in the backend secret store. Th
 ## AI report and PDF
 
 - Report generation uses the backend-only `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, and `DEEPSEEK_MODEL` contract. Requests go directly to the official DeepSeek API at `https://api.deepseek.com` using only `deepseek-v4-pro`, with thinking explicitly disabled. Legacy `OPENROUTER_*`, `OPENAI_*`, arbitrary base URLs/models, and provider fallback fail closed.
-- Only anonymous, versioned scoring output and a legacy aggregate summary are sent to the model. Identity, email, user/session IDs, resume content, and raw assessment answers are excluded.
+- Report generation sends only anonymous, versioned scoring output and a legacy aggregate summary. ATS tailoring is a separate explicit user action: the backend sends only selected non-contact resume passages and extracted JD requirement terms to the same official DeepSeek endpoint, validates every returned rewrite against its cited source passage, and consumes quota only after a validated result is persisted. Identity, email/contact-like lines, account/session/order IDs, raw files, exports, and raw assessment answers are excluded from model requests.
 - `POST /v1/assessments/:id/report-jobs` starts an entitled backend generation job.
 - `GET /v1/report-jobs/:id` exposes queued, generating, ready, or failed state.
 - `POST /v1/report-jobs/:id/retry` retries a failed job.

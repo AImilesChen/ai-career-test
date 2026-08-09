@@ -3,7 +3,8 @@ import { generateId } from './crypto';
 import { env } from './env';
 import { getSession, type Session } from './session';
 import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
-import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, proposeTailoring, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
+import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
+import { generateResumeTailoringSuggestions } from './resume-tailoring-provider';
 
 const RETENTION_DAYS = 30;
 const EXPORT_TTL_MINUTES = 10;
@@ -436,16 +437,28 @@ export async function deleteScan(request: Request, id: string): Promise<Row> {
   });
 }
 
-function suggestionDto(row: Row): Row {
-  return { id: row.id, sourceSpanIds: JSON.parse(String(row.source_span_ids || '[]')), requirementIds: JSON.parse(String(row.jd_requirement_ids || '[]')), sourceText: row.source_text, proposedText: row.proposed_text, rationale: row.rationale, decision: row.decision };
+function suggestionDto(row: Row, requirementLabels = new Map<string, string>()): Row {
+  const requirementIds = JSON.parse(String(row.jd_requirement_ids || '[]')) as string[];
+  return { id: row.id, sourceSpanIds: JSON.parse(String(row.source_span_ids || '[]')), requirementIds, requirementLabels: requirementIds.map((requirementId) => requirementLabels.get(requirementId) || requirementId), sourceText: row.source_text, proposedText: row.proposed_text, rationale: row.rationale, decision: row.decision };
+}
+async function requirementLabelsFor(scanId: string): Promise<Map<string, string>> {
+  const row = await db().prepare('SELECT requirements_json FROM job_descriptions WHERE scan_id = ?').bind(scanId).first<Row>();
+  try {
+    const requirements = JSON.parse(String(row?.requirements_json || '[]')) as Array<{ id?: unknown; term?: unknown }>;
+    return new Map(requirements.flatMap((requirement) => typeof requirement.id === 'string' && typeof requirement.term === 'string' ? [[requirement.id, requirement.term] as const] : []));
+  } catch { return new Map(); }
 }
 export async function getTailoring(request: Request, id: string): Promise<Row> {
   const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
-  const suggestions = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
+  const suggestions = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
   const version = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at DESC LIMIT 1').bind(id).first<Row>();
-  return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: suggestions.results.map(suggestionDto), versionId: version?.id || null, usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: version?.id || null } };
+  const aiGenerated = suggestions.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
+  const requirementLabels = await requirementLabelsFor(id);
+  const currentUsage = await usageRow(session);
+  const status = suggestions.results.length || version ? 'ready' : Number(currentUsage.tailoring_used || 0) >= 3 ? 'quota_exhausted' : 'not_started';
+  return { id: `tailor:${id}`, scanId: id, status, suggestions: suggestions.results.map((row) => suggestionDto(row, requirementLabels)), versionId: version?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), usage: quotaDto(currentUsage), lineage: { scanId: id, versionId: version?.id || null } };
 }
 
 export async function tailor(request: Request, id: string): Promise<Row> {
@@ -454,28 +467,58 @@ export async function tailor(request: Request, id: string): Promise<Row> {
   const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
-  return withIdempotency(`${subject(session)}:tailor:${id}`, request.headers.get('Idempotency-Key'), '{}', async (assertLeaseOwner) => {
+  const callerKey = request.headers.get('Idempotency-Key');
+  if (!callerKey || callerKey.length < 8 || callerKey.length > 255) throw safeError('Idempotency-Key header required.', 400, 'idempotency_key_required');
+  return withIdempotency(`resume:tailor-generation:${id}`, `single-generation:${id}`, '{}', async (assertLeaseOwner) => {
     await assertLeaseOwner();
-    const existing = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
+    const existing = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
     const existingVersion = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at LIMIT 1').bind(id).first<Row>();
-    if (existing.results.length || existingVersion) return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: existing.results.map(suggestionDto), versionId: existingVersion?.id || null, usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: existingVersion?.id || null } };
+    if (existing.results.length || existingVersion) {
+      const aiGenerated = existing.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
+      const requirementLabels = await requirementLabelsFor(id);
+      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: existing.results.map((row) => suggestionDto(row, requirementLabels)), versionId: existingVersion?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: existingVersion?.id || null } };
+    }
+    const preflightUsage = await usageRow(session);
+    if (Number(preflightUsage.tailoring_used || 0) >= 3) {
+      return { id: `tailor:${id}`, scanId: id, status: 'quota_exhausted', suggestions: [], versionId: null, usage: quotaDto(preflightUsage), lineage: { scanId: id, versionId: null } };
+    }
     const source = await db().prepare('SELECT d.parsed_text FROM resume_documents d WHERE d.id = ?').bind(scan.document_id).first<Row>();
     const jd = await db().prepare('SELECT encrypted_text FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
     if (!source?.parsed_text || !jd?.encrypted_text) throw safeError('A parsed resume and job description are required.', 409, 'tailoring_source_missing');
-    const proposals = proposeTailoring(String(source.parsed_text), String(jd.encrypted_text));
+    let generated;
+    try {
+      generated = await generateResumeTailoringSuggestions(String(source.parsed_text), String(jd.encrypted_text), env());
+    } catch (error) {
+      const code = error instanceof Error ? error.message : 'resume_ai_provider_unavailable';
+      throw safeError('AI tailoring is temporarily unavailable. Your allowance was not used.', 503, code === 'resume_ai_invalid_response' ? code : 'resume_ai_provider_unavailable');
+    }
+    await assertLeaseOwner();
+    if (!generated.length) {
+      throw safeError('DeepSeek returned no source-backed improvement. Your allowance was not used.', 422, 'resume_ai_no_safe_suggestions');
+    }
+    const mapped = mapEvidence(String(source.parsed_text), String(jd.encrypted_text));
+    const requirementIdsByTerm = new Map(mapped.requirements.map((requirement) => [requirement.term, requirement.id]));
+    const rows = generated.map((proposal) => ({
+      id: generateId('sug'),
+      sourceSpanIds: [proposal.sourceSpanId],
+      requirementIds: proposal.requirementTerms.flatMap((term) => requirementIdsByTerm.get(term) || []),
+      requirementLabels: proposal.requirementTerms,
+      sourceText: proposal.sourceText,
+      proposedText: proposal.proposedText,
+      rationale: `${proposal.rationale} Evidence and factual-claim checks passed.`,
+    }));
     const quota = await consume(session, 'tailoring_used', 3);
     try {
       const now = nowIso();
       const versionId = generateId('ver');
       const contentHash = await sha256(new TextEncoder().encode(String(source.parsed_text)));
-      const rows = proposals.map((proposal) => ({ ...proposal, id: generateId('sug') }));
       await db().batch([
-        ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'grounded-v2.2', ?)")
+        ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1', ?)")
           .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, now)),
         env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'version_ready', ?, ?)")
           .bind(versionId, id, contentHash, source.parsed_text, now, now),
       ]);
-      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, usage: quota, lineage: { scanId: id, versionId } };
+      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
     } catch (error) {
       await db().prepare('UPDATE resume_usage_ledger SET tailoring_used = MAX(0, tailoring_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
       throw error;

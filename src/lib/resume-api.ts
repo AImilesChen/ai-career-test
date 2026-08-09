@@ -10,8 +10,9 @@ export type EvidenceItem = { id: string; label: string; state: EvidenceState; ra
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; roleSlots: number; roleSlotLimit: 1; tailoring: number; tailoringLimit: 3; rescans: number; rescanLimit: 3; exports: number; exportLimit: 5 };
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
-export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
-export type TailoringSet = { id: string; scanId: string; status: 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; versionId?: string; usage?: Partial<ResumeUsage> };
+export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
+export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
+export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; versionId?: string; generation?: TailoringGeneration; usage?: Partial<ResumeUsage> };
 export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'; versionId: string; acceptedCount: number };
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
@@ -101,15 +102,19 @@ function mapScan(value: unknown): ResumeScan {
 }
 function mapTailoring(value: unknown): TailoringSet {
   assertId(value);
-  if (typeof value.scanId !== 'string' || !Array.isArray(value.suggestions) || !['ready', 'quota_exhausted', 'entitlement_revoked'].includes(String(value.status))) throw new ApiError('The service response is missing traceable suggestions.', 502, 'invalid_response');
+  if (typeof value.scanId !== 'string' || !Array.isArray(value.suggestions) || !['not_started', 'ready', 'quota_exhausted', 'entitlement_revoked'].includes(String(value.status))) throw new ApiError('The service response is missing traceable suggestions.', 502, 'invalid_response');
   const suggestions = value.suggestions.map((item, index): TailoringSuggestion => {
     if (!item || typeof item !== 'object') throw new ApiError('The service returned an invalid suggestion.', 502, 'invalid_response');
     const row = item as JsonRecord;
     if (typeof row.id !== 'string' || typeof row.sourceText !== 'string' || typeof row.proposedText !== 'string' || typeof row.rationale !== 'string' || !['proposed', 'accepted', 'rejected'].includes(String(row.decision))) throw new ApiError('The service returned an invalid suggestion.', 502, 'invalid_response');
     const source = row.sourceText.trim();
-    return { id: row.id, title: `Source: ${source.slice(0, 72) || `resume passage ${index + 1}`}`, sourceText: row.sourceText, proposedText: row.proposedText, rationale: row.rationale, resumeSpanIds: strings(row.sourceSpanIds), jdRequirementIds: strings(row.requirementIds), decision: row.decision as TailoringSuggestion['decision'] };
+    return { id: row.id, title: `Source: ${source.slice(0, 72) || `resume passage ${index + 1}`}`, sourceText: row.sourceText, proposedText: row.proposedText, rationale: row.rationale, resumeSpanIds: strings(row.sourceSpanIds), jdRequirementIds: strings(row.requirementIds), jdRequirementLabels: strings(row.requirementLabels), decision: row.decision as TailoringSuggestion['decision'] };
   });
-  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, versionId: optionalString(value.versionId), usage: mapUsage(value.usage) };
+  const generationRow = value.generation && typeof value.generation === 'object' ? value.generation as JsonRecord : undefined;
+  const generation = generationRow?.provider === 'DeepSeek' && typeof generationRow.model === 'string' && typeof generationRow.validated === 'boolean'
+    ? { provider: 'DeepSeek' as const, model: generationRow.model, validated: generationRow.validated }
+    : undefined;
+  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, versionId: optionalString(value.versionId), generation, usage: mapUsage(value.usage) };
 }
 function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   assertId(value);

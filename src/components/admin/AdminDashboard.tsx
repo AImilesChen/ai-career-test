@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 
 type Overview = {
@@ -61,6 +61,49 @@ export default function AdminDashboard() {
   </main>;
 }
 
-function DataTable({ title, columns, rows }: { title: string; columns: string[]; rows: Array<Record<string, unknown>> }) {
-  return <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-4 text-xl font-bold">{title}</h2><div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr>{columns.map((column) => <th className="border-b p-3 text-xs uppercase text-slate-500" key={column}>{label(column)}</th>)}</tr></thead><tbody>{rows.length === 0 ? <tr><td className="p-4 text-slate-500" colSpan={columns.length}>No records.</td></tr> : rows.map((row, index) => <tr className="border-b last:border-0" key={`${row.id || 'row'}-${index}`}>{columns.map((column) => <td className="whitespace-nowrap p-3" key={column}>{column === 'amount' ? money(row.amount, row.currency) : column.endsWith('At') ? date(row[column]) : ['status', 'entitlement', 'refundStatus', 'deliveryStatus'].includes(column) ? <Status value={row[column]} /> : String(row[column] ?? '—')}</td>)}</tr>)}</tbody></table></div></section>;
+const INITIAL_VISIBLE_ROWS = 7;
+const ROW_INCREMENT = 10;
+
+export function DataTable({ title, columns, rows }: { title: string; columns: string[]; rows: Array<Record<string, unknown>> }) {
+  const [expanded, setExpanded] = useState(false);
+  const [visibleRows, setVisibleRows] = useState(INITIAL_VISIBLE_ROWS);
+  const contentId = useId();
+  const shownRows = rows.slice(0, visibleRows);
+  const remainingRows = Math.max(rows.length - visibleRows, 0);
+
+  function toggleExpanded() {
+    if (expanded) setVisibleRows(INITIAL_VISIBLE_ROWS);
+    setExpanded((current) => !current);
+  }
+
+  return <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <h2>
+      <button
+        aria-controls={contentId}
+        aria-expanded={expanded}
+        className="flex min-h-11 w-full items-center justify-between gap-4 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950"
+        onClick={toggleExpanded}
+        type="button"
+      >
+        <span>
+          <span className="block text-xl font-bold">{title}</span>
+          <span className="mt-1 block text-sm font-normal text-slate-500">{rows.length} {rows.length === 1 ? 'record' : 'records'}</span>
+        </span>
+        <span aria-hidden="true" className="text-2xl text-slate-500">{expanded ? '−' : '+'}</span>
+      </button>
+    </h2>
+
+    <div className="mt-4" hidden={!expanded} id={contentId}>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-left text-sm">
+          <thead><tr>{columns.map((column) => <th className="border-b p-3 text-xs uppercase text-slate-500" key={column}>{label(column)}</th>)}</tr></thead>
+          <tbody>{rows.length === 0 ? <tr><td className="p-4 text-slate-500" colSpan={columns.length}>No records.</td></tr> : shownRows.map((row, index) => <tr className="border-b last:border-0" key={`${row.id || 'row'}-${index}`}>{columns.map((column) => <td className="whitespace-nowrap p-3" key={column}>{column === 'amount' ? money(row.amount, row.currency) : column.endsWith('At') ? date(row[column]) : ['status', 'entitlement', 'refundStatus', 'deliveryStatus'].includes(column) ? <Status value={row[column]} /> : String(row[column] ?? '—')}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {rows.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+        <p className="text-sm text-slate-500">{remainingRows > 0 ? `Showing ${shownRows.length} of ${rows.length} records` : `Showing all ${rows.length} records`}</p>
+        {remainingRows > 0 && <button className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950" onClick={() => setVisibleRows((count) => count + ROW_INCREMENT)} type="button">Load {Math.min(remainingRows, ROW_INCREMENT)} more records</button>}
+      </div>}
+    </div>
+  </section>;
 }

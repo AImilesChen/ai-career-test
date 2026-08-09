@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGrowthPlanTemplate,
   calculateGrowthMetrics,
+  validateReopenTransition,
   normalizeGrowthPlanInput,
   safeShareSnapshot,
   storedSafeShareSnapshot,
@@ -74,6 +75,12 @@ describe('growth metrics and safe sharing', () => {
       { status: 'done', dueLocalDate: '2026-08-03' },
     ], '2026-08-01', 2, 3);
     expect(metrics).toEqual({ actionProgress: 33, eligibleItems: 3, completedItems: 1, momentum: 67, activeDays: 2, eligibleMomentumDays: 3 });
+  });
+
+  it('reopens only terminal actions without recording a daily check-in', () => {
+    expect(validateReopenTransition('done')).toEqual({ status: 'in_progress' });
+    expect(validateReopenTransition('skipped')).toEqual({ status: 'in_progress' });
+    expect(() => validateReopenTransition('in_progress')).toThrow('ACTION_NOT_CLOSED');
   });
 
   it('keeps share snapshots to the frozen allow-list', () => {

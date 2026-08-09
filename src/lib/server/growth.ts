@@ -8,6 +8,7 @@ import {
   storedSafeShareSnapshot,
   validateItemTransition,
   validatePlanTransition,
+  validateReopenTransition,
   type GrowthItemStatus,
   type GrowthPlanStatus,
   type SafeShareSnapshot,
@@ -353,6 +354,13 @@ function reviewWriteGuard(reviewId: string, planId: string, version: number, at:
     )`).bind(`guard:${crypto.randomUUID()}`, 'guard', at, at, reviewId, planId, version, at);
 }
 
+function actionReopenGuard(planId: string, itemId: string, planVersion: number, at: string) {
+  return database().prepare(`INSERT INTO growth_idempotency_keys (scope,key,request_hash,lease_token,status,created_at,updated_at)
+    SELECT ?,?,'guard','guard','invalid',?,? WHERE NOT EXISTS (
+      SELECT 1 FROM growth_action_items WHERE id=? AND plan_id=? AND plan_version=? AND status='in_progress' AND updated_at=?
+    )`).bind(`guard:${crypto.randomUUID()}`, 'guard', at, at, itemId, planId, planVersion, at);
+}
+
 function checkinWriteGuard(userId: string, planId: string, itemId: string, key: string, status: string, planVersion: number, at: string) {
   return database().prepare(`INSERT INTO growth_idempotency_keys (scope,key,request_hash,lease_token,status,created_at,updated_at)
     SELECT ?,?,'guard','guard','invalid',?,? WHERE NOT EXISTS (
@@ -608,6 +616,44 @@ export async function updateGrowthPlan(request: Request, planId: string) {
       }
       throw caught;
     }
+    return response;
+  });
+}
+
+export async function reopenGrowthAction(request: Request, planId: string, itemId: string) {
+  const session = await requireGrowthSession(request);
+  assertMutableGrowthRequest(request);
+  await rateLimit(session.userId, 'action_reopen', 60, 3600);
+  const body = await growthJson(request);
+  if (body.confirmed !== true) error('REOPEN_CONFIRMATION_REQUIRED', 422);
+  return withIdempotency(request, session.userId, `reopen:${planId}:${itemId}`, body, async (lease) => {
+    const plan = await ownedPlan(session.userId, planId);
+    assertPlanWritable(plan);
+    await ensureOrderStillActive(session.userId, String(plan.source_order_id || ''));
+    if (plan.status !== 'active') error('PLAN_NOT_ACTIVE', 423);
+    const item = await database().prepare('SELECT * FROM growth_action_items WHERE id=? AND plan_id=? AND plan_version=?').bind(itemId, planId, plan.plan_version).first<Row>();
+    if (!item) error('ACTION_NOT_FOUND', 404);
+    const transition = validateReopenTransition(String(item.status) as GrowthItemStatus);
+    const localDate = currentLocalDate(String(plan.timezone));
+    const at = nowIso();
+    const existingDates = (await database().prepare('SELECT DISTINCT local_date FROM growth_checkins WHERE plan_id=?').bind(planId).all<Row>()).results.map((row) => String(row.local_date));
+    const items = (await database().prepare('SELECT id,status,due_local_date FROM growth_action_items WHERE plan_id=? AND plan_version=?').bind(planId, plan.plan_version).all<Row>()).results.map((row) => row.id === itemId ? { ...row, status: transition.status } : row);
+    const localStart = new Date(`${String(plan.start_local_date)}T00:00:00Z`).getTime();
+    const localNow = new Date(`${localDate}T00:00:00Z`).getTime();
+    const eligibleDays = Math.max(1, Math.min(Number(plan.duration_days), Math.floor((localNow - localStart) / 86_400_000) + 1));
+    const values = calculateGrowthMetrics(items.map((row) => ({ status: String(row.status) as GrowthItemStatus, dueLocalDate: String(row.due_local_date) })), localDate, new Set(existingDates).size, eligibleDays);
+    const snapshotId = id('growth_metric');
+    const response = { item: { id: itemId, planId, status: transition.status, updatedAt: at }, metrics: values };
+    const results = await database().batch([
+      leaseGuard(lease, at),
+      database().prepare("UPDATE growth_action_items SET status='in_progress',updated_at=? WHERE id=? AND plan_id=? AND plan_version=? AND status IN ('done','skipped')").bind(at, itemId, planId, plan.plan_version),
+      actionReopenGuard(planId, itemId, Number(plan.plan_version), at),
+      database().prepare(`INSERT INTO growth_metric_snapshots (id,user_id,plan_id,metrics_version,as_of_local_date,action_progress,action_progress_status,momentum,momentum_status,eligible_items,completed_items,active_days,eligible_momentum_days,excluded_paused_days,created_at)
+        VALUES (?,?,?,'growth-metrics-v1',?,?,'informational_only',?,'informational_only',?,?,?,?,0,?)`).bind(snapshotId, session.userId, planId, localDate, values.actionProgress, values.momentum, values.eligibleItems, values.completedItems, values.activeDays, values.eligibleMomentumDays, at),
+      audit(session.userId, 'growth_action', itemId, 'action_reopened', at),
+      finalize(lease, response, at),
+    ]);
+    if (Number(results[1]?.meta?.changes || 0) !== 1) error('ACTION_REOPEN_CONFLICT', 409);
     return response;
   });
 }

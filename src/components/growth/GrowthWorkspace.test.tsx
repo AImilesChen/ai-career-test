@@ -17,7 +17,7 @@ const planPayload = {
     { id: 'checkin-today', itemId: 'growth_item_1', localDate: '2026-07-03', status: 'in_progress', obstacleCode: null, privateNote: '', occurredAt: '2026-07-03T09:00:00Z' },
     { id: 'checkin-yesterday', itemId: 'growth_item_1', localDate: '2026-07-02', status: 'not_started', obstacleCode: 'time', privateNote: 'Made space for tomorrow.', occurredAt: '2026-07-02T09:00:00Z' },
   ],
-  metrics: { actionProgress: 20, momentum: 50 },
+  metrics: { actionProgress: 20, momentum: 50, completedItems: 0, eligibleItems: 1, activeDays: 2, eligibleMomentumDays: 3 },
 };
 
 describe('Career Growth real API interactions', () => {
@@ -74,6 +74,43 @@ describe('Career Growth real API interactions', () => {
     expect(screen.getByText('If blocked:', { exact: false })).toBeInTheDocument();
   });
 
+  it('separates today’s check-in from completed actions and reopens without creating today’s record', async () => {
+    const doneItem = { id: 'growth_item_done', title: 'Define what good progress looks like', phase: 'orient', status: 'done', dueLocalDate: '2026-07-02' };
+    const openItem = { id: 'growth_item_open', title: 'Map transferable evidence', phase: 'orient', status: 'in_progress', dueLocalDate: '2026-07-04' };
+    const initial = {
+      ...planPayload,
+      items: [doneItem, openItem],
+      checkins: [{ id: 'done-yesterday', itemId: doneItem.id, localDate: '2026-07-02', status: 'done', obstacleCode: null, privateNote: '', occurredAt: '2026-07-02T09:00:00Z' }],
+      metrics: { actionProgress: 100, momentum: 33, completedItems: 1, eligibleItems: 1, activeDays: 1, eligibleMomentumDays: 3 },
+    };
+    const reopened = { ...initial, items: [{ ...doneItem, status: 'in_progress' }, openItem] };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response(initial))
+      .mockImplementationOnce(() => response({ links: [] }))
+      .mockImplementationOnce(() => response({ item: { ...doneItem, status: 'in_progress' } }))
+      .mockImplementationOnce(() => response(reopened));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<GrowthPlan planId="growth_plan_1" />);
+
+    expect(await screen.findByRole('status', { name: 'Today’s check-in status' })).toHaveTextContent('Not checked in today');
+    const progress = screen.getByRole('region', { name: 'Private progress summary' });
+    expect(within(progress).getAllByRole('article')[0]).toHaveTextContent(/1 of 2.*actions completed/);
+    expect(within(progress).getAllByRole('article')[1]).toHaveTextContent(/1 of 3.*days checked in/);
+    const today = screen.getByRole('region', { name: 'Actions available today' });
+    expect(within(today).getByText(openItem.title)).toBeInTheDocument();
+    expect(within(today).queryByText(doneItem.title)).not.toBeInTheDocument();
+    const completed = screen.getByRole('region', { name: 'Completed actions' });
+    expect(within(completed).getByText(doneItem.title)).toBeInTheDocument();
+    expect(within(completed).getByText('Completed on 2026-07-02')).toBeInTheDocument();
+    fireEvent.click(within(completed).getByRole('button', { name: `Reopen action: ${doneItem.title}` }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(fetchMock.mock.calls[2][0]).toBe(`/v1/growth/plans/growth_plan_1/items/${doneItem.id}/reopen`);
+    expect(JSON.parse(String((fetchMock.mock.calls[2][1] as RequestInit).body))).toEqual({ confirmed: true });
+    expect(screen.getByRole('region', { name: 'Actions available today' })).toHaveTextContent(doneItem.title);
+    expect(screen.getByRole('status', { name: 'Today’s check-in status' })).toHaveTextContent('Not checked in today');
+  });
+
   it('records only frozen check-in statuses plus optional obstacle and private note', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response(planPayload))
@@ -84,8 +121,10 @@ describe('Career Growth real API interactions', () => {
     const trigger = await screen.findByRole('button', { name: 'Check in: Map your strongest evidence' });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
-    expect(within(dialog).getByRole('option', { name: 'In progress' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('option', { name: 'Done' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: 'Made progress' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: 'Blocked' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('option', { name: 'Done' })).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('This action is fully complete')).toBeInTheDocument();
     expect(within(dialog).queryByRole('option', { name: 'Not applicable' })).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('Action status'), { target: { value: 'in_progress' } });
     fireEvent.change(within(dialog).getByLabelText('What got in the way? (optional)'), { target: { value: 'time' } });
@@ -112,24 +151,24 @@ describe('Career Growth real API interactions', () => {
       .mockImplementationOnce(() => response({ checkin: saved.checkins[0] }))
       .mockImplementationOnce(() => response(saved));
 
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<GrowthPlan planId="growth_plan_1" />);
     expect(await screen.findByRole('heading', { name: 'Choose what to work on today' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Today’s check-in status' })).toHaveTextContent('Checked in today · 1 action updated');
     fireEvent.click(screen.getByRole('button', { name: 'Check in: Review two job descriptions' }));
     const dialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
-    fireEvent.change(within(dialog).getByLabelText('Action status'), { target: { value: 'done' } });
+    fireEvent.click(within(dialog).getByLabelText('This action is fully complete'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save check-in' }));
 
     expect(await screen.findByRole('status', { name: 'Check-in saved' })).toHaveTextContent('Saved for today');
     expect(screen.getByRole('region', { name: 'Today’s records' })).toHaveTextContent('Review two job descriptions');
     expect(screen.getByRole('region', { name: 'Check-in history' })).not.toHaveTextContent('Made space for tomorrow.');
-    fireEvent.click(screen.getByRole('button', { name: 'View history' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Check-in history' })).getByRole('button', { name: 'View history' }));
     expect(screen.getByRole('region', { name: 'Check-in history' })).toHaveTextContent('Made space for tomorrow.');
     expect(screen.queryByRole('region', { name: 'Your next step' })).not.toBeInTheDocument();
     expect(screen.getByText('You completed an action today. That is real progress.')).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('region', { name: 'Today’s records' })).getByRole('button', { name: 'Edit: Review two job descriptions' }));
-    const editDialog = screen.getByRole('dialog', { name: 'Record today’s check-in' });
-    expect(within(editDialog).getByLabelText('Action status')).toHaveValue('done');
-    expect(within(editDialog).getByLabelText('Action status')).toBeDisabled();
+    expect(within(screen.getByRole('region', { name: 'Today’s records' })).queryByRole('button', { name: 'Edit: Review two job descriptions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Completed actions' })).toHaveTextContent('Review two job descriptions');
   });
 
   it('keeps one recommended check-in action and hides history until requested', async () => {
@@ -164,7 +203,7 @@ describe('Career Growth real API interactions', () => {
 
     render(<GrowthPlan planId="growth_plan_1" />);
     await screen.findByRole('heading', { name: 'Choose what to work on today' });
-    fireEvent.click(screen.getByRole('button', { name: 'View history' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Check-in history' })).getByRole('button', { name: 'View history' }));
 
     expect(screen.getByLabelText('History time range')).toHaveValue('7');
     expect(screen.getAllByText(/History note/)).toHaveLength(4);

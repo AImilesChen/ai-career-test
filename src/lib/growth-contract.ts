@@ -91,6 +91,10 @@ export function buildGrowthPlanTemplate(input: GrowthPlanInput): GrowthTemplateI
 }
 
 const terminalItems: GrowthItemStatus[] = ['done', 'skipped'];
+export function validateReopenTransition(current: GrowthItemStatus): { status: 'in_progress' } {
+  if (!terminalItems.includes(current)) throw contractError('ACTION_NOT_CLOSED');
+  return { status: 'in_progress' };
+}
 export function validateItemTransition(current: GrowthItemStatus, change: { status?: unknown }, currentLocalDate: string): { status: GrowthItemStatus } {
   void currentLocalDate;
   const status = String(change.status || '') as GrowthItemStatus;

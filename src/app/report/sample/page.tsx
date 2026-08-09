@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { SampleReportNavigation } from './SampleReportNavigation';
 import {
   sampleCareerMatches,
   sampleDimensionGroups,
@@ -35,7 +36,7 @@ function ReportSection({ index, id, title, children, className = '' }: {
   children: ReactNode;
   className?: string;
 }) {
-  return <section id={id} className={`sample-report-section ${className}`} data-sample-report-section>
+  return <section id={id} tabIndex={-1} className={`sample-report-section ${className}`} data-sample-report-section>
     <div className="sample-report-section-heading">
       <span>{String(index).padStart(2, '0')}</span>
       <h2>{title}</h2>
@@ -76,12 +77,7 @@ export default function SampleReportPage() {
 
     <section className="section sample-report-reader-section">
       <div className="shell sample-report-reader">
-        <aside className="sample-report-toc panel">
-          <strong>Report contents</strong>
-          <nav aria-label="Sample report sections">
-            {sampleReportSections.map((section, index) => <a href={`#${section.id}`} key={section.id}><span>{String(index + 1).padStart(2, '0')}</span>{section.title}</a>)}
-          </nav>
-        </aside>
+        <SampleReportNavigation sections={sampleReportSections} />
 
         <article className="sample-report-document" aria-label="Illustrative complete career report">
           <ReportSection index={1} {...sampleReportSections[0]}>

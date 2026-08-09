@@ -136,6 +136,7 @@ export async function generateResumeTailoringSuggestions(
     'Return strict JSON with this shape: {"suggestions":[{"sourceSpanId":"span-1","proposedText":"...","rationale":"...","requirementTerms":["..."]}]}.',
     'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
     'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
+    `To pass validation, proposedText may use only tokens that already appear verbatim in its cited source span or these neutral rewrite tokens: ${[...SAFE_REWRITE_TOKENS].join(', ')}. Do not add synonyms, morphological variants, or requirement terms absent from the cited source span.`,
     'Do not output markdown or HTML. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');

@@ -39,6 +39,7 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(String(request.body)).not.toContain('ada@example.com');
     expect(String(request.body)).not.toContain('555 123 4567');
+    expect(String(request.body)).toContain('may use only tokens that already appear verbatim');
   });
 
   it('rejects fabricated metrics, unsupported leadership and unsafe markup', () => {

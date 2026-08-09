@@ -32,7 +32,7 @@ export default async function Pricing({
         </div>
       </section>
       <section className="section public-v5-pricing-final"><div className="shell"><h2>Ready to explore a clearer direction?</h2><p>Start free. Paid reports, builders, and private practice tools remain optional.</p><Link className="btn btn-primary" href="/test">Start the free test</Link></div></section>
-      <section className="public-v5-pricing-disclosure"><div className="shell"><h2>Before you continue</h2><p>Report content is for self-exploration only. It is not a professional assessment, psychological diagnosis, or career advice. Payments are not currently live. No order is created unless a secure provider-hosted checkout session is available.</p></div></section>
+      <section className="public-v5-pricing-disclosure"><div className="shell"><h2>Before you continue</h2><p>Report content is for self-exploration only. It is not a professional assessment, psychological diagnosis, or career advice. A paid order is created only after a secure provider-hosted checkout is completed and verified. Review the delivery and refund terms before purchasing.</p><p><Link href="/refund-policy">Read the Refund Policy</Link></p></div></section>
     </main>
   );
 }

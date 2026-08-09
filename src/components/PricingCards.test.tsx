@@ -1,11 +1,21 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PricingCards } from './PricingCards';
 
+const pricingPageSource = readFileSync(join(process.cwd(), 'src', 'app', 'pricing', 'page.tsx'), 'utf8');
+
 describe('PricingCards', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('does not publish the obsolete payment-unavailable disclosure', () => {
+    expect(pricingPageSource).not.toContain('Payments are not currently live');
+    expect(pricingPageSource).toContain('A paid order is created only after a secure provider-hosted checkout is completed and verified.');
+    expect(pricingPageSource).toContain('Read the Refund Policy');
   });
 
   it('shows the frozen free and one-time paid options with a concise upgrade recovery path', () => {

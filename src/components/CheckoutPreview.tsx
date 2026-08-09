@@ -13,6 +13,17 @@ const plans = {
 
 const MAX_WEBHOOK_RACE_RETRIES = 24;
 
+function purchaseSupportHref(order: Order) {
+  const product = order.plan === 'report_to_resume_addon' ? 'Resume Direction Pack upgrade' : plans[order.plan].name;
+  const subject = `Purchase support — ${order.id}`;
+  const body = `Order reference: ${order.id}\nProduct: ${product}\nIssue or refund-review reason:\n\nDo not include passwords or payment card details.`;
+  return `mailto:support@aicareertest.work?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function PurchaseHelp({ order }: { order: Order }) {
+  return <div className="checkout-purchase-help"><strong>Need help with this purchase?</strong><span><Link href="/refund-policy">Review the Refund Policy</Link><a href={purchaseSupportHref(order)}>Contact Support</a></span></div>;
+}
+
 export function CheckoutPreview({
   initial,
   assessmentId,
@@ -188,6 +199,7 @@ export function CheckoutPreview({
             <Link className="btn btn-secondary" href="/workspace/resumes/new">Build my resume</Link>
             <Link className="text-link" href={reportHref}>View my report</Link>
           </div>
+          <PurchaseHelp order={order} />
           {!activeGrowth ? <p className="muted">Included with your Resume Direction Pack. No additional payment required.</p> : null}
         </section>
 
@@ -234,6 +246,7 @@ export function CheckoutPreview({
             <Link className="btn btn-secondary" href="/workspace?tab=reports">Find it later in My Reports</Link>
             {directPack ? <Link className="text-link" href="/growth">Activate included 90-day plan</Link> : null}
           </div>
+          <PurchaseHelp order={order} />
         </section>
 
         {assessmentPreview && (
@@ -304,7 +317,7 @@ export function CheckoutPreview({
             </label>
           ))}
         </div>
-        <div className="notice"><strong>Stripe Test secure checkout</strong><p>Payment starts only after the service creates a provider-hosted test checkout session. Card details are never collected on this page. URL parameters never grant paid access.</p></div>
+        <div className="notice"><strong>Stripe Test secure checkout</strong><p>Payment starts only after the service creates a provider-hosted test checkout session. Card details are never collected on this page. URL parameters never grant paid access.</p><p>One-time purchase with no automatic renewal. Once the report is generated and available online, the digital service is considered delivered; not downloading the PDF does not by itself make it undelivered. Final generation failures are refunded automatically. Other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>.</p></div>
         {message && <p role="alert" className="error">{message}</p>}
         {checkoutSessionId ? (
           <button className="btn btn-secondary" disabled={state === 'loading'} onClick={() => void refreshOrder()}>{state === 'loading' ? 'Verifying…' : 'Refresh verified order status'}</button>

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { TrackedLink } from '@/components/TrackedLink';
 
 const plans = [
@@ -49,7 +50,7 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
         </div>
         <TrackedLink analyticsEvent="pricing_cta_click" analyticsProperties={{ plan: 'report_to_resume_addon', destination: '/workspace?tab=reports', placement: 'pricing_upgrade_note' }} className="btn btn-secondary" href="/workspace?tab=reports">Check upgrade eligibility</TrackedLink>
       </div>
-      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Growth-plan timing begins on activation. Report PDF links expire after 7 days and can be regenerated while report access remains active. Template comparison is free; private builders and exports require Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day plan. Payments are not currently live.</p>
+      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Once your report is generated and made available online, the digital service is considered delivered; not downloading the PDF does not by itself make the purchase undelivered. Final report-generation failures are refunded automatically, while other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>. Growth-plan timing begins on activation. Report PDF links expire after 7 days and can be regenerated while report access remains active. Template comparison is free; private builders and exports require Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day plan.</p>
     </div>
   );
 }

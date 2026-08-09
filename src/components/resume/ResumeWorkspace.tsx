@@ -26,7 +26,25 @@ function formatPurchaseAmount(resource: WorkspaceResource): string | null {
   }
 }
 
-function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?: WorkspaceResource }) {
+function formatPurchaseDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unavailable';
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+function displayOrderReference(value: string): string {
+  return value.length <= 18 ? value : `${value.slice(0, 8)}…${value.slice(-6)}`;
+}
+
+function refundReviewHref(report: WorkspaceResource, addon: WorkspaceResource | undefined, accountEmail?: string) {
+  const product = report.plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report';
+  const subject = `Refund review request — ${report.orderId}`;
+  const orderReferences = addon ? `${report.orderId}\nUpgrade reference: ${addon.orderId}` : report.orderId;
+  const body = `Account email: ${accountEmail || '[account email]'}\nOrder reference: ${orderReferences}\nProduct: ${product}\nRefund-review reason:\n\nDo not include passwords or payment card details.`;
+  return `mailto:support@aicareertest.work?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function PurchaseDetails({ report, addon, accountEmail }: { report: WorkspaceResource; addon?: WorkspaceResource; accountEmail?: string }) {
   const directPack = report.plan === 'resume';
   const productLabel = directPack ? 'Resume Direction Pack' : 'Full Career Report';
   const reportAmount = formatPurchaseAmount(report);
@@ -53,10 +71,14 @@ function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?:
       <dl>
         <div><dt>{productLabel}</dt><dd>{reportAmount} · {purchaseState(report)}</dd></div>
         {addon && addonAmount ? <div><dt>Resume Direction Pack upgrade</dt><dd>{addonAmount} · {purchaseState(addon)}</dd></div> : null}
+        <div><dt>Purchased</dt><dd>{formatPurchaseDate(report.createdAt)}</dd></div>
+        <div><dt>Order reference</dt><dd>{displayOrderReference(report.orderId)}</dd></div>
+        {addon ? <div><dt>Upgrade reference</dt><dd>{displayOrderReference(addon.orderId)}</dd></div> : null}
         <div><dt>Current access</dt><dd>{currentAccess}</dd></div>
         <div><dt>Package total</dt><dd>{total ?? 'Unavailable'}</dd></div>
       </dl>
       {reportPaid && addonPaid && sameCurrency ? <p>Paid in two transactions: {reportAmount} for the original report and {addonAmount} for the upgrade.</p> : null}
+      <div className="workspace-purchase-actions"><Link href="/refund-policy">Refund Policy</Link><a href={refundReviewHref(report, addon, accountEmail)}>Request refund review</a></div>
     </div>
   </details>;
 }
@@ -246,7 +268,7 @@ export function ResumeWorkspace() {
                   <article className="workspace-tool-card" key={resource.orderId}>
                     <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p>
                       {addonEligibility[resource.orderId]?.eligible && <div className="workspace-addon-offer"><strong>Resume Direction Pack upgrade</strong><p>Pay $10 more within 30 days to add resume, cover letter, interview, negotiation, and ATS tools. Your total stays $19.99.</p>{upgradeError[resource.orderId] && <p className="error" role="alert">{upgradeError[resource.orderId]}</p>}</div>}
-                      <PurchaseDetails report={resource} addon={addon} />
+                      <PurchaseDetails report={resource} addon={addon} accountEmail={session.user?.email} />
                     </div>
                     <div className="workspace-report-actions">
                       {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}

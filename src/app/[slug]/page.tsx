@@ -42,9 +42,11 @@ const legal: Record<string, LegalPage> = {
   },
   'refund-policy': {
     title: 'Refund Policy', desc: 'Refund terms for one-time digital products.', sections: [
-      ['One-time products', 'This policy applies to one-time digital purchases and does not create a subscription or recurring billing arrangement. Payment functionality remains unavailable until separately approved and activated.'],
-      ['Generation failure and delivery', 'If report generation fails, the service may make up to three total attempts. If the final attempt fails, we will issue a full refund for that failed purchase. After a purchased report is generated and made available, refunds may be limited because the digital service has been delivered, except where required by applicable law.'],
-      ['Revocation and requests', 'If a refund or chargeback is approved or required, related entitlement and download access may be revoked. If an original Full purchase is revoked, associated active or pending eligible add-ons should be refunded and revoked. Contact support with the order reference and account email if applicable; do not email card details.'],
+      ['One-time products', 'This policy applies to the Full Career Report, Resume Direction Pack, and eligible upgrades sold as one-time digital purchases. They do not create a subscription, recurring charge, or automatic renewal. Displayed paid prices include applicable tax.'],
+      ['Automatic refunds', 'Report generation may make up to three total attempts. If the final generation attempt fails, we will issue a full refund for that failed purchase to the original payment method. Provider and bank processing times may apply.'],
+      ['When the service is delivered', 'A purchased report is considered delivered when it has been generated and made available for secure online viewing or PDF download. Not opening the report or not downloading the PDF does not by itself mean the service was undelivered. Refunds for delivered digital services may be limited, except where required by applicable law.'],
+      ['Refund review requests', 'Duplicate charges, incorrect fulfillment, inability to access the purchased service, and other exceptional requests may be reviewed individually. Contact support@aicareertest.work with the account email, order reference, product, and reason. Do not send passwords, card details, or secure report links. Submitting a request does not mean a refund has been approved.'],
+      ['After approval', 'If a refund or chargeback is approved or required, the related entitlement, online report, and PDF download access may be revoked. If an original Full Career Report purchase is revoked, associated active or pending eligible upgrades should also be refunded and revoked where applicable. Limited transaction and security records may be retained for disputes, accounting, fraud prevention, or law.'],
       ['Career Journey access after a payment event', 'Where a Career Journey capability is connected to an eligible one-time entitlement, an approved or required refund or a chargeback may end related creation, editing, generation, export, and download access. Refund limits for delivered digital services may apply based on the service actually provided, except where required by applicable law. A support request is not an automatic refund decision. We may keep limited transaction and security records where needed for disputes, accounting, fraud prevention, or law.'],
     ],
   },
@@ -110,7 +112,7 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
             <p className="eyebrow">Policies and transparency</p>
             <h1>{page.title}</h1>
             <p>{page.desc} AI Career Test is operated by an individual operator.</p>
-            <span>Draft for independent legal review · Effective date pending approval</span>
+            <span>{slug === 'refund-policy' ? 'Effective August 9, 2026' : 'Draft for independent legal review · Effective date pending approval'}</span>
           </header>
           <p className="legal-v5-intro">This page describes the current service scope. Product behavior and provider availability may change only with corresponding policy and implementation updates.</p>
           <div className="legal-v5-sections">

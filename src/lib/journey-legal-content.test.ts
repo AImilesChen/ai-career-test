@@ -5,6 +5,14 @@ import { describe, expect, it } from 'vitest';
 const source = readFileSync(join(process.cwd(), 'src', 'app', '[slug]', 'page.tsx'), 'utf8');
 
 describe('Career Journey legal addendum publication contract', () => {
+  it('publishes an effective refund policy with automatic-failure and delivered-service boundaries', () => {
+    expect(source).toContain('Automatic refunds');
+    expect(source).toContain('If the final generation attempt fails');
+    expect(source).toContain('Not opening the report or not downloading the PDF does not by itself mean the service was undelivered.');
+    expect(source).toContain('Effective August 9, 2026');
+    expect(source).not.toContain('Payment functionality remains unavailable until separately approved and activated.');
+  });
+
   it.each([
     ['Career Journey tools', 'These tools are private by default.'],
     ['Retention and deletion', 'a download link is valid for no more than 15 minutes.'],

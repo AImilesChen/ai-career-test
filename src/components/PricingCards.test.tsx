@@ -34,6 +34,10 @@ describe('PricingCards', () => {
     expect(screen.getByText('Negotiation Planner')).toBeInTheDocument();
     expect(screen.getByText('12 selectable ATS-friendly layouts built from 7 core templates')).toBeInTheDocument();
     expect(screen.getByText(/private builders and exports require Google sign-in, verified Resume Direction Pack access/i)).toBeInTheDocument();
+    expect(screen.getByText(/once your report is generated and made available online, the digital service is considered delivered/i)).toBeInTheDocument();
+    expect(screen.getByText(/not downloading the PDF does not by itself make the purchase undelivered/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    expect(screen.queryByText(/payments are not currently live/i)).not.toBeInTheDocument();
   });
 
   it('exposes the free route only through its independent card CTA', () => {

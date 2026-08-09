@@ -245,6 +245,13 @@ describe('resume workspace access states', () => {
     expect(screen.getByText('Resume Direction Pack · Active')).toBeInTheDocument();
     expect(screen.getByText('$19.99')).toBeInTheDocument();
     expect(screen.getByText(/paid in two transactions/i)).toBeInTheDocument();
+    expect(screen.getByText('Aug 1, 2026')).toBeInTheDocument();
+    expect(screen.getByText(/report-o…rivate/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    const refundRequest = screen.getByRole('link', { name: 'Request refund review' });
+    expect(refundRequest).toHaveAttribute('href', expect.stringContaining('mailto:support@aicareertest.work?subject='));
+    expect(decodeURIComponent(refundRequest.getAttribute('href') || '')).toContain('report-order-private');
+    expect(decodeURIComponent(refundRequest.getAttribute('href') || '')).toContain('owner@example.com');
     expect(screen.queryByText(/stripe|test payment|paymentintent|checkout session/i)).not.toBeInTheDocument();
     expect(screen.queryByText('report-order-private')).not.toBeInTheDocument();
     expect(screen.queryByText('addon-order-private')).not.toBeInTheDocument();

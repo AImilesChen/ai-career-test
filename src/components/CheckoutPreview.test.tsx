@@ -19,6 +19,8 @@ describe('CheckoutPreview return state', () => {
     expect(screen.getAllByText('$9.99').length).toBeGreaterThan(0);
     expect(screen.getAllByText('$19.99').length).toBeGreaterThan(0);
     expect(screen.getByText(/One-time purchase\. No automatic renewal\./i)).toBeInTheDocument();
+    expect(screen.getByText(/once the report is generated and available online, the digital service is considered delivered/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
   });
 
   it('never trusts a success query without a backend checkout-session lookup', async () => {
@@ -228,6 +230,12 @@ describe('CheckoutPreview return state', () => {
     expect(await screen.findByRole('heading', { name: 'Your Full Career Report is ready' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View my full report' })).toHaveAttribute('href', '/results/assessment-2#full-report');
     expect(screen.getByRole('link', { name: 'Find it later in My Reports' })).toHaveAttribute('href', '/workspace?tab=reports');
+    expect(screen.getByText('Need help with this purchase?')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review the Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    expect(screen.getByRole('link', { name: 'Contact Support' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('mailto:support@aicareertest.work?subject='),
+    );
     expect(screen.getByText('Data Analyst')).toBeInTheDocument();
     expect(screen.getByTestId('paid-report-delivery')).toHaveTextContent('starts automatically');
     expect(screen.queryByRole('radiogroup', { name: 'Report option' })).not.toBeInTheDocument();

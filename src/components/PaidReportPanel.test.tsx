@@ -48,6 +48,18 @@ describe('PaidReportPanel', () => {
     expect(resendReport).not.toHaveBeenCalled();
   });
 
+  it('presents missing paid access as an optional value upgrade rather than an error', async () => {
+    createReportJob.mockRejectedValue(new ApiError('Forbidden', 403, 'report_entitlement_required'));
+    render(<PaidReportPanel assessmentId="result-1" autoStart />);
+
+    expect(await screen.findByRole('heading', { name: 'Go deeper with your Complete Career Report' })).toBeInTheDocument();
+    expect(screen.getByText(/optional upgrade adds the reasoning behind your matches/i)).toBeInTheDocument();
+    expect(screen.getByText('Detailed career-match reasoning')).toBeInTheDocument();
+    expect(screen.getByText(/Full report access is available after purchase confirmation/i)).not.toHaveClass('error');
+    expect(screen.getByRole('link', { name: 'View complete report options' })).toHaveAttribute('href', '/pricing?assessment_id=result-1');
+    expect(screen.queryByText(/paid entitlement is required|secure service/i)).not.toBeInTheDocument();
+  });
+
   it('shows the complete paid report as a full-width product reading surface', async () => {
     createReportJob.mockResolvedValue({ id: 'job-view', assessmentId: 'result-1', status: 'ready', message: 'Report ready' });
     render(<PaidReportPanel assessmentId="result-1" autoStart />);

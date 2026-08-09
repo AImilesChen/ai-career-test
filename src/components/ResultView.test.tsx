@@ -60,22 +60,35 @@ describe('ResultView Career Growth discovery', () => {
     expect(within(path).getByRole('link', { name: 'Prepare for interviews' })).toHaveAttribute('href', '/interview-prep');
   });
 
-  it('places the paid report delivery target near the top of the result page', async () => {
+  it('delivers the free result and career matches before the optional paid report', async () => {
     mockedApi.getAssessment.mockResolvedValue({
       id: 'assessment-3',
       totals: { interests: 80, personality: 70, values: 60, skills: 50 },
       strongest: 'interests',
       matches: ['Data Analyst'],
-      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
+      scoring: {
+        careerMatches: [{
+          title: 'Data Analyst', matchScore: 88, interestFit: 91, personalityFit: 73,
+          valuesFit: 76, skillsFit: 82, aiLeverageScore: 80, skillGaps: ['SQL'], aiLeverage: ['Research'],
+        }],
+      },
       algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
     } as never);
-    renderAnonymous(<ResultView id="assessment-3" />);
+    const { container } = renderAnonymous(<ResultView id="assessment-3" />);
 
-    const delivery = await screen.findByTestId('full-report');
+    expect(await screen.findByRole('heading', { name: 'Your free career results are ready' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your strongest career signal: Interests' })).toBeInTheDocument();
+    expect(screen.getByText('Your clearest signal')).toBeInTheDocument();
+    expect(screen.getByText(/Strong alignment with the interests behind this match/i)).toBeInTheDocument();
+    expect(screen.getByText(/This is your free career snapshot/i)).toBeInTheDocument();
+
+    const delivery = screen.getByTestId('full-report');
     expect(delivery).toHaveTextContent('Paid report options');
     expect(delivery).toHaveTextContent('starts automatically');
-    const summary = screen.getByText(/Your strongest signal is interests/i).closest('section');
-    expect(summary).toHaveClass('result-summary-section');
-    expect(summary?.nextElementSibling).toBe(delivery);
+    const freeMatches = screen.getByTestId('free-career-matches');
+    expect(freeMatches.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const freeBoundary = container.querySelector('.free-result-boundary');
+    expect(freeBoundary).toBeInTheDocument();
+    expect(freeBoundary!.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

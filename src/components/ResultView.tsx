@@ -7,12 +7,45 @@ import { PaidReportPanel } from '@/components/PaidReportPanel';
 import { AccessBadges } from '@/components/AccessBadges';
 import type { Dimension } from '@/lib/questions';
 
-const label: Record<Dimension, string> = {
-  interests: 'Exploratory interests',
-  personality: 'Adaptive work style',
-  values: 'Purpose-led values',
-  skills: 'AI-ready skills',
+const dimensionName: Record<Dimension, string> = {
+  interests: 'Interests',
+  personality: 'Personality',
+  values: 'Values',
+  skills: 'Skills',
 };
+
+const signalExplanation: Record<Dimension, string> = {
+  interests: 'You are most engaged when exploring ideas, possibilities, and the kinds of work that hold your attention.',
+  personality: 'Your clearest pattern is the way you prefer to work, adapt, and contribute with other people.',
+  values: 'Your clearest pattern is the purpose, conditions, and priorities you want your work to support.',
+  skills: 'Your clearest pattern is the practical capability you can apply and continue developing through experience.',
+};
+
+const scoreExplanation: Record<Dimension, string> = {
+  interests: 'Interest and motivation signal',
+  personality: 'Preferred work-style signal',
+  values: 'Purpose and priorities signal',
+  skills: 'Current capability signal',
+};
+
+type MatchFit = Partial<Record<'interestFit' | 'personalityFit' | 'valuesFit' | 'skillsFit', number>>;
+
+function strongestMatchFit(match: MatchFit): Dimension | null {
+  const fits: Array<[Dimension, number | undefined]> = [
+    ['interests', match.interestFit],
+    ['personality', match.personalityFit],
+    ['values', match.valuesFit],
+    ['skills', match.skillsFit],
+  ];
+  const available = fits.filter((entry): entry is [Dimension, number] => typeof entry[1] === 'number');
+  return available.sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+function matchReason(match: MatchFit): string {
+  const fit = strongestMatchFit(match);
+  if (!fit) return 'This direction reflects the combined pattern across your interests, work style, values, and skills.';
+  return `Strong alignment with the ${fit} behind this match. Use it as a direction to validate through real role research.`;
+}
 
 export function ResultView({ id }: { id: string }) {
   const [data, setData] = useState<AssessmentResult | null>(null);
@@ -58,10 +91,53 @@ export function ResultView({ id }: { id: string }) {
 
   return (
     <main id="main">
-      <section className="section result-summary-section"><div className="shell"><p className="eyebrow">Your Signal Navigator summary</p><h1>{label[data.strongest]}</h1><p className="muted result-intro">Your strongest signal is {data.strongest}. Treat this as a direction to explore, not a fixed label.</p><div className="score-grid">{Object.entries(data.totals).map(([key, value]) => <div className="panel score" key={key}><strong>{key}</strong><span>{Math.round(value)}%</span></div>)}</div></div></section>
+      <section className="section result-summary-section">
+        <div className="shell free-result-summary">
+          <p className="eyebrow">Free result · Test completed</p>
+          <h1>Your free career results are ready</h1>
+          <p className="muted result-intro">Based on your interests, personality, values, and skills, here is your starting direction.</p>
+          <div className="primary-signal panel">
+            <span className="eyebrow">Your Signal Navigator summary</span>
+            <h2>Your strongest career signal: {dimensionName[data.strongest]}</h2>
+            <p>{signalExplanation[data.strongest]}</p>
+            <p className="muted">Start by exploring roles that reward this signal. Treat it as a direction to investigate, not a fixed career label.</p>
+          </div>
+          <div className="score-grid" aria-label="Your four career signals">
+            {(Object.entries(data.totals) as Array<[Dimension, number]>).map(([key, value]) => (
+              <div className={`panel score${key === data.strongest ? ' score-strongest' : ''}`} key={key}>
+                <strong>{dimensionName[key]}</strong>
+                <span>{Math.round(value)}%</span>
+                <small>{key === data.strongest ? 'Your clearest signal' : scoreExplanation[key]}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section className="section free-career-section" data-testid="free-career-matches">
+        <div className="shell">
+          <p className="eyebrow">Your free career snapshot</p>
+          <h2>Top career directions to explore</h2>
+          <p className="muted free-career-intro">Use these matches as a shortlist for research and small experiments—not as guaranteed outcomes.</p>
+          <div className="grid3 free-career-grid">
+            {careerMatches.map((match, index) => (
+              <article className="panel result-card" key={match.title}>
+                <span className="eyebrow">Match {index + 1}</span>
+                <h3>{match.title}</h3>
+                {match.matchScore > 0 && <strong>{match.matchScore}% fit</strong>}
+                <p className="muted">{matchReason(match)}</p>
+              </article>
+            ))}
+          </div>
+          <aside className="free-result-boundary" aria-label="Free result scope">
+            <div>
+              <strong>This is your free career snapshot.</strong>
+              <p>It shows your strongest signal and initial career directions. Explore one match this week and note what feels energizing, realistic, and worth learning.</p>
+            </div>
+            <p>The optional complete report explains your fit reasoning, strengths, development areas, and next steps in greater depth.</p>
+          </aside>
+        </div>
+      </section>
       <div id="full-report" data-testid="full-report" className="full-report-anchor"><PaidReportPanel assessmentId={data.id} autoStart /></div>
-      <section className="section"><div className="shell"><h2>Top career directions to explore</h2><div className="grid3">{careerMatches.map((match, index) => <article className="panel result-card" key={match.title}><span className="eyebrow">Match {index + 1}</span><h3>{match.title}</h3>{match.matchScore > 0 && <strong>{match.matchScore}% fit</strong>}<p className="muted">Review real job descriptions, speak with someone in the field, and try a small project before making a major decision.</p></article>)}</div></div></section>
-      <section className="section"><div className="shell prose panel result-state"><h2>Next step</h2><p className="muted">Explore one match this week and note what feels energizing, realistic, and worth learning.</p><Link className="btn btn-primary" href={`/pricing?assessment_id=${encodeURIComponent(data.id)}`}>View report options</Link></div></section>
       <section className="section result-path-section" data-testid="career-path"><div className="shell">
         <p className="eyebrow">Your next steps</p>
         <h2>From your report to interview readiness</h2>

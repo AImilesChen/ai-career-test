@@ -43,7 +43,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
         : null;
     if (apiError?.status === 403) {
       setState('unauthorized');
-      setMessage('A paid entitlement is required for this report. Order status is verified by the secure service.');
+      setMessage('Full report access is available after purchase confirmation. Your free career snapshot remains available above.');
     } else if (apiError && (apiError.status === 410 || apiError.code === 'report_expired')) {
       setState('expired');
       setMessage('This signed download link has expired. Generate a fresh secure download below.');
@@ -145,14 +145,22 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
       <div className="shell panel result-state paid-report-shell">
         <header className="paid-report-heading">
           <div>
-            <span className="eyebrow">Paid report</span>
-            <h2>Your Complete Career Report</h2>
-            <p className="muted">Your full career report is available here after your paid access is securely confirmed.</p>
+            <span className="eyebrow">{state === 'unauthorized' ? 'Optional upgrade' : 'Paid report'}</span>
+            <h2>{state === 'unauthorized' ? 'Go deeper with your Complete Career Report' : 'Your Complete Career Report'}</h2>
+            <p className="muted">{state === 'unauthorized'
+              ? 'This optional upgrade adds the reasoning behind your matches, your strengths and development areas, and clearer next steps.'
+              : 'Your full career report is available here after your paid access is confirmed.'}</p>
           </div>
           {state === 'ready' && <span className="paid-report-status">Ready to read</span>}
         </header>
-        {(state === 'queued' || state === 'generating') && <p role="status">{state === 'queued' ? 'Your report is queued…' : 'Your report is being generated…'}</p>}
-        {message && <p role="alert" className={state === 'failed' || state === 'expired' || state === 'unauthorized' ? 'error' : 'muted'}>{message}</p>}
+        {(state === 'queued' || state === 'generating') && <p role="status">{state === 'queued' ? 'Checking report access…' : 'Your report is being generated…'}</p>}
+        {state === 'unauthorized' && <ul className="paid-report-benefits" aria-label="Complete report benefits">
+          <li>Detailed career-match reasoning</li>
+          <li>Strengths and development areas</li>
+          <li>Personalized next steps</li>
+          <li>Downloadable complete report</li>
+        </ul>}
+        {message && <p role={state === 'failed' || state === 'expired' ? 'alert' : 'status'} className={state === 'failed' || state === 'expired' ? 'error' : 'muted'}>{message}</p>}
         {state === 'ready' && <section className="report-viewer" aria-label="Complete paid report">
           <div className="report-viewer-heading">
             <div><span className="eyebrow">Secure report</span><h3>Read every page here</h3><p className="muted">Use the larger reader below, open it full screen, or keep the secure PDF for offline use.</p></div>
@@ -171,9 +179,9 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}
           {state === 'expired' && <button className="btn btn-primary" onClick={download}>Try secure PDF download again</button>}
-          {state === 'unauthorized' && <Link className="btn btn-primary" href="/pricing">View report options</Link>}
+          {state === 'unauthorized' && <Link className="btn btn-primary" href={`/pricing?assessment_id=${encodeURIComponent(assessmentId)}`}>View complete report options</Link>}
         </div>}
-        <p className="privacy-note">Secure PDF links expire after seven days. Refunded or revoked access is disabled automatically.</p>
+        {state !== 'unauthorized' && <p className="privacy-note">Secure PDF links expire after seven days. Refunded or revoked access is disabled automatically.</p>}
       </div>
     </section>
   );

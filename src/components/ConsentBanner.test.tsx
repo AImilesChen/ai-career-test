@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ConsentBanner } from './ConsentBanner';
 import { CONSENT_OPEN_EVENT, CONSENT_STORAGE_KEY } from '@/lib/consent';
@@ -15,6 +16,12 @@ describe('ConsentBanner', () => {
     expect(screen.getByRole('button', { name: 'Accept all' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reject non-essential' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close cookie choices' })).toHaveClass('consent-close');
+  });
+
+  it('keeps every mobile consent action at least 44px tall', () => {
+    const css = readFileSync(`${process.cwd()}/src/app/globals.css`, 'utf8');
+    expect(css).toContain('.consent-close{top:12px;right:14px;width:44px;height:44px}');
+    expect(css).toContain('.consent-actions .btn{min-height:44px}');
   });
 
   it('stores rejection and closes without enabling analytics', () => {

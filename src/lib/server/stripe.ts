@@ -113,8 +113,8 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
           env().DB.prepare("UPDATE refund_outbox SET status='refunded', updated_at=? WHERE order_id=? AND status!='refunded'").bind(refundedAt, order.id),
         ]);
       }
-      if (order.plan === 'report') {
-        await enqueueDependentRefunds(order.id);
+      if (order.plan === 'report' || order.plan === 'resume') {
+        if (order.plan === 'report') await enqueueDependentRefunds(order.id);
         if (order.assessmentId) {
           await revokeReportAccess(order.id);
           await revokeCoachForOrder(order.id);
@@ -131,7 +131,7 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
 export async function triggerFulfillment(orderId: string, checkoutSessionId: string): Promise<void> {
   const order = await getOrderByCheckoutSessionId(checkoutSessionId);
   if (!order || order.id !== orderId || order.status !== 'paid') return;
-  if (order.plan !== 'report') {
+  if (!['report', 'resume'].includes(order.plan)) {
     await fulfillOrder(order.id);
     return;
   }

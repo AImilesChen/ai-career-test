@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return errorResponse('Link expired or invalid.', 410, 'link_expired');
     }
     const entitlement = await env().DB.prepare(
-      "SELECT j.id FROM report_jobs j JOIN orders o ON o.id=j.order_id WHERE j.assessment_id=? AND j.r2_key=? AND o.plan='report' AND o.status='fulfilled' AND o.entitlement='active' LIMIT 1",
+      "SELECT j.id FROM report_jobs j JOIN orders o ON o.id=j.order_id WHERE j.assessment_id=? AND j.r2_key=? AND o.plan IN ('report','resume') AND o.status='fulfilled' AND o.entitlement='active' LIMIT 1",
     ).bind(id, verified.r2Key).first();
     if (!entitlement) return errorResponse('Report access was revoked.', 410, 'access_revoked');
     const object = await env().REPORTS_BUCKET.get(verified.r2Key);
@@ -39,8 +39,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!session) return errorResponse('Session expired.', 401, 'session_expired');
 
   const order = session.userId
-    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
-    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
+    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
+    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
   if (!order?.id) return errorResponse('Purchase required.', 403, 'not_entitled');
 
   const job = await getReportJobByOrderId(String(order.id));

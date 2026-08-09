@@ -27,6 +27,8 @@ function formatPurchaseAmount(resource: WorkspaceResource): string | null {
 }
 
 function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?: WorkspaceResource }) {
+  const directPack = report.plan === 'resume';
+  const productLabel = directPack ? 'Resume Direction Pack' : 'Full Career Report';
   const reportAmount = formatPurchaseAmount(report);
   if (!reportAmount) return null;
   const addonAmount = addon ? formatPurchaseAmount(addon) : null;
@@ -35,9 +37,11 @@ function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?:
   const sameCurrency = !addonPaid || addon?.currency?.toLowerCase() === report.currency?.toLowerCase();
   const totalAmount = (reportPaid ? Number(report.amount) : 0) + (addonPaid && sameCurrency ? Number(addon?.amount) : 0);
   const total = sameCurrency ? formatPurchaseAmount({ ...report, amount: totalAmount }) : null;
-  const currentAccess = addonPaid
+  const currentAccess = directPack && reportPaid
     ? 'Resume Direction Pack · Active'
-    : reportPaid
+    : addonPaid
+      ? 'Resume Direction Pack · Active'
+      : reportPaid
       ? 'Full Career Report · Active'
       : purchaseState(report) === 'Pending'
         ? 'Not active · Payment pending'
@@ -47,7 +51,7 @@ function PurchaseDetails({ report, addon }: { report: WorkspaceResource; addon?:
     <div className="workspace-purchase-body">
       <h3>Purchase details</h3>
       <dl>
-        <div><dt>Full Career Report</dt><dd>{reportAmount} · {purchaseState(report)}</dd></div>
+        <div><dt>{productLabel}</dt><dd>{reportAmount} · {purchaseState(report)}</dd></div>
         {addon && addonAmount ? <div><dt>Resume Direction Pack upgrade</dt><dd>{addonAmount} · {purchaseState(addon)}</dd></div> : null}
         <div><dt>Current access</dt><dd>{currentAccess}</dd></div>
         <div><dt>Package total</dt><dd>{total ?? 'Unavailable'}</dd></div>

@@ -11,7 +11,7 @@ export function coachRevocationStatements<T extends Statement>(db: Pick<Revocati
     db.prepare(`UPDATE coach_session_actions SET status='revoked',response_json=NULL,updated_at=?
       WHERE order_id=? AND status<>'revoked'`).bind(now, orderId),
     db.prepare(`INSERT OR REPLACE INTO coach_ledger_context(assessment_id,user_id)
-      SELECT assessment_id,user_id FROM orders WHERE id=? AND plan='report'`).bind(orderId),
+      SELECT assessment_id,user_id FROM orders WHERE id=? AND plan IN ('report','resume')`).bind(orderId),
     db.prepare(`UPDATE coach_ledgers SET
         used_count=MIN(5,(SELECT COUNT(*) FROM coach_questions q
           WHERE q.assessment_id=coach_ledgers.assessment_id AND q.user_id=coach_ledgers.user_id
@@ -22,12 +22,12 @@ export function coachRevocationStatements<T extends Statement>(db: Pick<Revocati
         status=CASE WHEN EXISTS (
           SELECT 1 FROM orders active
           WHERE active.assessment_id=coach_ledgers.assessment_id AND active.user_id=coach_ledgers.user_id
-            AND active.plan='report' AND active.status='fulfilled' AND active.entitlement='active'
+            AND active.plan IN ('report','resume') AND active.status='fulfilled' AND active.entitlement='active'
         ) THEN 'active' ELSE 'frozen' END,
         updated_at=?
-      WHERE (assessment_id,user_id)=(SELECT assessment_id,user_id FROM orders WHERE id=? AND plan='report')`).bind(now, orderId),
+      WHERE (assessment_id,user_id)=(SELECT assessment_id,user_id FROM orders WHERE id=? AND plan IN ('report','resume'))`).bind(now, orderId),
     db.prepare(`DELETE FROM coach_ledger_context
-      WHERE (assessment_id,user_id)=(SELECT assessment_id,user_id FROM orders WHERE id=? AND plan='report')`).bind(orderId),
+      WHERE (assessment_id,user_id)=(SELECT assessment_id,user_id FROM orders WHERE id=? AND plan IN ('report','resume'))`).bind(orderId),
   ] as T[];
 }
 

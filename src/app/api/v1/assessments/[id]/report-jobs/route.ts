@@ -15,8 +15,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 
   const order = session.userId
-    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
-    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan='report' AND status='fulfilled' AND entitlement='active' ORDER BY fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
+    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
+    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
   if (!order?.id) return errorResponse('Purchase required.', 403, 'not_entitled');
 
   try {

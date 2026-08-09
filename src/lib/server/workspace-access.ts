@@ -52,7 +52,7 @@ function isExpired(row: WorkspaceAccessRow, now: Date) {
   return Boolean(row.activation_expires_at && new Date(row.activation_expires_at).getTime() <= now.getTime());
 }
 function reportAvailable(row: WorkspaceAccessRow) {
-  if (row.plan === 'report') return isOrderActive(row) && row.report_status === 'ready';
+  if (row.plan === 'report' || row.plan === 'resume') return isOrderActive(row) && row.report_status === 'ready';
   return row.base_status === 'fulfilled' && row.base_entitlement === 'active' && row.report_status === 'ready';
 }
 

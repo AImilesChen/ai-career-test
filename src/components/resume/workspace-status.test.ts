@@ -26,13 +26,13 @@ describe('unified Workspace status model', () => {
     expect(model.jobFeed.resources.map((item) => item.assessmentId)).toEqual(['assessment-1']);
   });
 
-  it('keeps resume-only access out of Coach while allowing the server-supported Growth and Job Feed paths', () => {
-    const model = deriveWorkspaceStatusModel('active', [resource({ plan: 'resume', reportStatus: null })]);
+  it('shows the report, Coach, Growth, and Job Feed inherited by a direct Resume Direction Pack', () => {
+    const model = deriveWorkspaceStatusModel('active', [resource({ plan: 'resume' })]);
 
-    expect(model.reports.visible).toHaveLength(0);
+    expect(model.reports.visible).toHaveLength(1);
     expect(model.resumePack).toBe('active');
     expect(model.growth.state).toBe('active');
-    expect(model.coach.state).toBe('locked');
+    expect(model.coach.state).toBe('available');
     expect(model.jobFeed.state).toBe('available');
   });
 

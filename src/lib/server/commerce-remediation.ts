@@ -55,7 +55,7 @@ export async function recordTerminalReportFailure(orderId: string, reportJobId: 
   if (!Number(claim.meta?.changes || 0)) return { changed: false, refundQueued: false };
   const job = await db.prepare('SELECT attempt_count, status FROM report_jobs WHERE id = ?').bind(reportJobId).first();
   if (job?.status !== 'failed_final') return { changed: true, refundQueued: false };
-  await db.prepare(`UPDATE orders SET entitlement = 'revoked', refund_status = 'pending', updated_at = ? WHERE id = ? AND plan = 'report' AND entitlement <> 'revoked'`).bind(now, orderId).run();
+  await db.prepare(`UPDATE orders SET entitlement = 'revoked', refund_status = 'pending', updated_at = ? WHERE id = ? AND plan IN ('report','resume') AND entitlement <> 'revoked'`).bind(now, orderId).run();
   await revokeCoachForOrder(orderId, db, now);
   const insert = await db.prepare(`INSERT OR IGNORE INTO refund_outbox (id, order_id, report_job_id, reason, status, attempts, created_at, updated_at) VALUES (?, ?, ?, 'report_generation_failed_final', 'pending', 0, ?, ?)`).bind(generateId('rfnd'), orderId, reportJobId, now, now).run();
   return { changed: true, refundQueued: Number(insert.meta?.changes || 0) === 1 };

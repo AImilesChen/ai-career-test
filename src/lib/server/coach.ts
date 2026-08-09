@@ -191,7 +191,7 @@ async function hashActionPayload(value: unknown) {
 // Cloudflare D1 shape is inferred from the configured binding. Tests provide a semantically equivalent SQLite adapter.
 type Db = ReturnType<typeof env>['DB'];
 type Provider = (payload: CoachProviderPayload) => Promise<string>;
-const activeOrderSql = `SELECT id FROM orders WHERE user_id = ? AND assessment_id = ? AND plan = 'report' AND status = 'fulfilled' AND entitlement = 'active' ORDER BY fulfilled_at DESC, created_at DESC, id DESC LIMIT 1`;
+const activeOrderSql = `SELECT id FROM orders WHERE user_id = ? AND assessment_id = ? AND plan IN ('report','resume') AND status = 'fulfilled' AND entitlement = 'active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC, id DESC LIMIT 1`;
 
 export async function getCoachState(userId: string, assessmentId: string, db: Db = env().DB) {
   const now = new Date().toISOString();
@@ -367,7 +367,7 @@ export async function submitCoachSession(
   if (input.sessionId) {
     const sessionOrder = await db.prepare(`SELECT order_id FROM coach_questions WHERE id=? AND user_id=? AND assessment_id=? LIMIT 1`).bind(input.sessionId, input.userId, input.assessmentId).first();
     if (!sessionOrder?.order_id) return { ok: false as const, code: 'SESSION_NOT_FOUND' as const };
-    actionOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(sessionOrder.order_id, input.userId, input.assessmentId).first();
+    actionOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(sessionOrder.order_id, input.userId, input.assessmentId).first();
   } else {
     actionOrder = await db.prepare(activeOrderSql).bind(input.userId, input.assessmentId).first();
   }
@@ -378,7 +378,7 @@ export async function submitCoachSession(
   if (Number(insert.meta?.changes || 0) < 1) {
     const existing = await db.prepare(`SELECT order_id,payload_hash,status,response_json,updated_at FROM coach_session_actions WHERE user_id=? AND assessment_id=? AND idempotency_key=? LIMIT 1`).bind(input.userId, input.assessmentId, input.idempotencyKey).first();
     if (!existing || existing.payload_hash !== payloadHash) return { ok: false as const, code: 'IDEMPOTENCY_KEY_REUSED' as const };
-    const replayOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan='report' AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(existing.order_id, input.userId, input.assessmentId).first();
+    const replayOrder = await db.prepare(`SELECT id FROM orders WHERE id=? AND user_id=? AND assessment_id=? AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' LIMIT 1`).bind(existing.order_id, input.userId, input.assessmentId).first();
     if (!replayOrder || existing.status === 'revoked') return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
     if (['succeeded', 'failed'].includes(String(existing.status)) && typeof existing.response_json === 'string') {
       const cached = JSON.parse(existing.response_json) as Awaited<ReturnType<typeof submitCoachSessionCore>>;

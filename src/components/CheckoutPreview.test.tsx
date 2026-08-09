@@ -58,7 +58,7 @@ describe('CheckoutPreview return state', () => {
     ));
   });
 
-  it('sends a fulfilled Resume Direction Pack buyer to activate the included plan instead of claiming a report', async () => {
+  it('delivers the inherited report and included 90-day plan to a fulfilled Resume Direction Pack buyer', async () => {
     vi.spyOn(api, 'getOrderByCheckoutSession').mockResolvedValue({
       id: 'order-resume-1',
       status: 'fulfilled',
@@ -69,10 +69,9 @@ describe('CheckoutPreview return state', () => {
 
     render(<CheckoutPreview initial="resume" assessmentId="ast-test-123" checkoutSessionId="cs-test-2" />);
 
-    expect(await screen.findByText(/Resume Direction Pack is active/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Activate your 90-day plan/i })).toHaveAttribute('href', '/growth');
-    expect(screen.queryByRole('link', { name: /Open your report/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Your report is available/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Resume Direction Pack and Full Career Report are ready/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Activate included 90-day plan/i })).toHaveAttribute('href', '/growth');
+    expect(screen.getByRole('link', { name: /View my full report/i })).toHaveAttribute('href', '/results/ast-test-123#full-report');
   });
 
   it('turns a fulfilled $10 add-on return into an unambiguous upgrade receipt', async () => {

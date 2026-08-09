@@ -6,13 +6,18 @@ const root = process.cwd();
 const source = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
 
 describe('product discoverability and offer contract', () => {
-  it('discloses every shipped private tool in the Resume Direction Pack', () => {
+  it('discloses every shipped private tool and inherited report benefit in the Resume Direction Pack', () => {
     const pricing = source('src/components/PricingCards.tsx');
-    for (const label of ['Resume Builder', 'Cover Letter Builder', 'Interview Practice', 'Text Mock Interviews', 'Negotiation Planner', 'Resume Templates']) {
+    for (const label of ['Everything in Full Career Report', 'Resume Builder', 'Cover Letter Builder', 'Interview Practice', 'Text Mock Interviews', 'Negotiation Planner', 'Resume Templates']) {
       expect(pricing).toContain(label);
     }
-    expect(pricing).not.toContain('Everything in Full');
+    for (const inherited of ['Full HTML/PDF career report', '5 structured Career Coach sessions', 'Job Feed for matched career directions']) {
+      expect(pricing.split(inherited)).toHaveLength(3);
+    }
     expect(pricing).toContain('after activating the included 90-day Career Growth plan');
+    expect(pricing).toContain('For career clarity');
+    expect(pricing).toContain('For active job search');
+    expect(pricing).not.toContain('Most popular');
   });
 
   it('keeps the Full Career Report offer aligned to report-only access', () => {

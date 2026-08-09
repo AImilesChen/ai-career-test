@@ -30,6 +30,18 @@ describe('deriveWorkspaceAccess', () => {
     });
   });
 
+  it('gives a direct Resume Direction Pack the same inherited report, coach, and job-feed capabilities as an upgraded report', () => {
+    const direct = deriveWorkspaceAccess([row({
+      order_id: 'resume-1', plan: 'resume', original_order_id: null,
+      base_order_id: null, base_plan: null, base_user_id: null, base_assessment_id: null, base_status: null, base_entitlement: null,
+    })], now);
+    const upgraded = deriveWorkspaceAccess([row()], now);
+    expect(direct.capabilities.fullReport).toEqual(upgraded.capabilities.fullReport);
+    expect(direct.capabilities.careerCoach).toEqual(upgraded.capabilities.careerCoach);
+    expect(direct.capabilities.jobFeed).toEqual(upgraded.capabilities.jobFeed);
+    expect(direct).toMatchObject({ product: 'resume_direction_pack', sourceOrderId: 'resume-1', upgradeOrderId: null });
+  });
+
   it('fails closed on cross-user, cross-assessment, inactive or inconsistent addon families', () => {
     for (const invalid of [
       row({ base_user_id: 'other-user' }), row({ base_assessment_id: 'other-assessment' }),

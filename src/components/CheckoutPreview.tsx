@@ -45,9 +45,9 @@ export function CheckoutPreview({
       if (requestGeneration.current !== generation) return;
       setOrder(verified);
       trackCareerEvent('checkout_return', { plan: verified.plan, state: verified.status });
-      if (verified.plan === 'report' && verified.status === 'fulfilled' && verified.assessmentId) {
+      if ((verified.plan === 'report' || verified.plan === 'resume') && verified.status === 'fulfilled' && verified.assessmentId) {
         const [eligibility, preview] = await Promise.all([
-          api.getAddonEligibility(verified.assessmentId, verified.id).catch(() => ({ eligible: false })),
+          verified.plan === 'report' ? api.getAddonEligibility(verified.assessmentId, verified.id).catch(() => ({ eligible: false })) : Promise.resolve({ eligible: false }),
           api.getAssessment(verified.assessmentId).catch(() => null),
         ]);
         if (requestGeneration.current !== generation) return;
@@ -163,7 +163,7 @@ export function CheckoutPreview({
     && order.entitlement === 'active'
     && Boolean(order.assessmentId);
 
-  const deliveredReport = order?.plan === 'report'
+  const deliveredReport = (order?.plan === 'report' || order?.plan === 'resume')
     && order.status === 'fulfilled'
     && order.entitlement === 'active'
     && Boolean(order.assessmentId);
@@ -219,6 +219,7 @@ export function CheckoutPreview({
   }
 
   if (deliveredReport && order?.assessmentId) {
+    const directPack = order.plan === 'resume';
     const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;
     const topMatches = assessmentPreview?.scoring.careerMatches.slice(0, 2) ?? [];
     return (
@@ -226,11 +227,12 @@ export function CheckoutPreview({
         <section className="checkout-delivery-hero" aria-labelledby="delivery-title">
           <span className="status-chip">Payment confirmed · Access active</span>
           <p className="eyebrow">Your purchase is complete</p>
-          <h1 id="delivery-title">Your Full Career Report is ready</h1>
+          <h1 id="delivery-title">{directPack ? 'Your Resume Direction Pack and Full Career Report are ready' : 'Your Full Career Report is ready'}</h1>
           <p className="muted">Your full report and secure PDF are ready from your completed assessment. Open the full report now, download it securely, or return to it later from My Reports.</p>
           <div className="checkout-delivery-actions">
             <Link className="btn btn-primary" href={reportHref}>View my full report</Link>
             <Link className="btn btn-secondary" href="/workspace?tab=reports">Find it later in My Reports</Link>
+            {directPack ? <Link className="text-link" href="/growth">Activate included 90-day plan</Link> : null}
           </div>
         </section>
 
@@ -256,7 +258,7 @@ export function CheckoutPreview({
           <PaidReportPanel assessmentId={order.assessmentId} autoStart />
         </div>
 
-        {addonEligible && (
+        {!directPack && addonEligible && (
           <section className="checkout-delivery-next">
             <div>
               <p className="eyebrow">Optional next step</p>

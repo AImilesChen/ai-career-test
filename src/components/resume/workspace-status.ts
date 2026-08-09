@@ -51,7 +51,7 @@ export function deriveWorkspaceStatusModel(
   resources: WorkspaceResource[],
 ): WorkspaceStatusModel {
   const resumePack = sessionResumePack ?? 'required';
-  const visibleReports = resources.filter((resource) => resource.plan === 'report' && resource.status !== 'refunded' && resource.entitlement !== 'revoked');
+  const visibleReports = resources.filter((resource) => (resource.plan === 'report' || resource.plan === 'resume') && resource.status !== 'refunded' && resource.entitlement !== 'revoked');
   const activeReports = visibleReports.filter(isActive);
   const activeJourneyResources = uniqueAssessments(resources.filter((resource) => journeyPlans.has(resource.plan) && isActive(resource)));
   const growthState: GrowthState = resumePack === 'activation_required'

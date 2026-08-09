@@ -154,18 +154,18 @@ describe('resume workspace access states', () => {
       access: { resumeDirectionPack: 'active' },
     });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ resources: [{
-      orderId: 'resume-1', assessmentId: 'assessment-resume', plan: 'resume', status: 'fulfilled', entitlement: 'active', reportStatus: null, fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
+      orderId: 'resume-1', assessmentId: 'assessment-resume', plan: 'resume', status: 'fulfilled', entitlement: 'active', reportStatus: 'ready', fulfilledAt: '2026-08-01T00:00:00Z', createdAt: '2026-08-01T00:00:00Z',
     }] }), { status: 200, headers: { 'content-type': 'application/json' } })));
 
     render(<ResumeWorkspace />);
 
     await screen.findByRole('heading', { name: 'Welcome back, Owner' });
-    expect(screen.getByText('Requires active report')).toBeInTheDocument();
-    expect(screen.getByText('Available')).toBeInTheDocument();
+    expect(screen.getAllByText('Available')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/results/assessment-resume#full-report');
     fireEvent.click(screen.getByRole('tab', { name: 'Career Growth' }));
     expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
     fireEvent.click(screen.getByRole('tab', { name: 'Career Coach' }));
-    expect(screen.getByRole('heading', { name: 'Career Coach requires an active report' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Coach' })).toHaveAttribute('href', '/coach?assessmentId=assessment-resume');
     fireEvent.click(screen.getByRole('tab', { name: 'Job Feed' }));
     expect(screen.getByRole('link', { name: 'Open Job Feed' })).toHaveAttribute('href', '/job-feed?assessmentId=assessment-resume');
   });

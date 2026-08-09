@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type ReportSectionLink = {
   id: string;
@@ -10,6 +11,8 @@ type ReportSectionLink = {
 export function SampleReportNavigation({ sections }: { sections: ReadonlyArray<ReportSectionLink> }) {
   const [activeId, setActiveId] = useState(sections[0]?.id ?? '');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const navigationTarget = useRef<string | null>(null);
+  const navigationResetTimer = useRef<number | null>(null);
   const activeIndex = Math.max(0, sections.findIndex((section) => section.id === activeId));
   const activeSection = sections[activeIndex] ?? sections[0];
   const sectionCount = sections.length;
@@ -23,6 +26,21 @@ export function SampleReportNavigation({ sections }: { sections: ReadonlyArray<R
 
     const updateActiveSection = () => {
       const anchorOffset = window.innerWidth <= 980 ? 140 : 120;
+      const pendingTarget = navigationTarget.current;
+      if (pendingTarget) {
+        const target = document.getElementById(pendingTarget);
+        const targetTop = target?.getBoundingClientRect().top;
+        const settledTop = window.innerWidth <= 980 ? 132 : 96;
+        if (targetTop !== undefined && Math.abs(targetTop - settledTop) <= 3) {
+          navigationTarget.current = null;
+          if (navigationResetTimer.current !== null) window.clearTimeout(navigationResetTimer.current);
+        }
+        else {
+          setActiveId(pendingTarget);
+          return;
+        }
+      }
+
       let nextId = sections[0]?.id ?? '';
 
       for (const section of sections) {
@@ -52,6 +70,7 @@ export function SampleReportNavigation({ sections }: { sections: ReadonlyArray<R
 
     return () => {
       window.cancelAnimationFrame(frame);
+      if (navigationResetTimer.current !== null) window.clearTimeout(navigationResetTimer.current);
       window.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
       window.removeEventListener('hashchange', scheduleUpdate);
@@ -67,17 +86,35 @@ export function SampleReportNavigation({ sections }: { sections: ReadonlyArray<R
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [mobileOpen]);
 
-  const selectSection = (id: string) => {
+  const selectSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    event.preventDefault();
     setActiveId(id);
     setMobileOpen(false);
-    window.setTimeout(() => document.getElementById(id)?.focus({ preventScroll: true }), 0);
+    const target = document.getElementById(id);
+    if (!target) return;
+
+    window.history.pushState(null, '', `#${id}`);
+    target.focus({ preventScroll: true });
+    const bounds = target.getBoundingClientRect();
+    if (bounds.height === 0) return;
+
+    const targetTop = window.innerWidth <= 980 ? 132 : 96;
+    navigationTarget.current = id;
+    if (navigationResetTimer.current !== null) window.clearTimeout(navigationResetTimer.current);
+    navigationResetTimer.current = window.setTimeout(() => {
+      if (navigationTarget.current === id) navigationTarget.current = null;
+    }, 2000);
+    window.scrollTo({
+      top: window.scrollY + bounds.top - targetTop,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   };
 
   const links = numberedSections.map((section) => <a
     href={`#${section.id}`}
     key={section.id}
     aria-current={section.id === activeId ? 'location' : undefined}
-    onClick={() => selectSection(section.id)}
+    onClick={(event) => selectSection(event, section.id)}
   >
     <span>{section.number}</span>
     {section.title}

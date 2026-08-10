@@ -794,9 +794,9 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   return <div className="workspace-shell resume-guided-shell">
     <header className="resume-guided-header"><div><p className="eyebrow">Private Resume Builder</p><h1>{payload.project.title}</h1><p className="workspace-lede">Fill in your information once, choose a style, and generate a private PDF.</p></div><Link className="btn btn-secondary" href="/workspace/resumes">Back to resumes</Link></header>
     <section className="resume-taskbar" role="region" aria-label="Resume completion">
-      <div><span>Save status</span><strong>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</strong></div>
-      <div className="resume-taskbar-missing"><span>Current status</span><strong>{taskbarStatus}</strong></div>
-      {generatedVersionId && <div className="resume-taskbar-actions"><button className="btn btn-secondary" type="button" disabled={action !== null} onClick={() => void showPreview()}>Preview</button><button className="btn btn-secondary" type="button" disabled={action !== null} onClick={() => void download()}>Download PDF</button></div>}
+      <div className={`resume-save-state is-${status}`}><span className="resume-status-dot" aria-hidden="true" /><strong>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</strong></div>
+      <div className="resume-taskbar-missing"><span>{taskbarStatus}</span></div>
+      {generatedVersionId && <div className="resume-taskbar-actions"><button className="btn btn-secondary" type="button" disabled={action !== null} onClick={() => void showPreview()}><svg data-testid="preview-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.75" /></svg>Preview</button><button className="btn btn-primary" type="button" disabled={action !== null} onClick={() => void download()}><svg data-testid="download-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14" /></svg>Download PDF</button></div>}
     </section>
     <div className="resume-guided-grid">
       <main className="workspace-main-column" inert={action !== null}>

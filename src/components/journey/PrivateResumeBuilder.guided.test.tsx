@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFile } from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -103,6 +104,31 @@ describe('guided resume builder', () => {
     expect(screen.getByRole('button', { name: 'Add custom section' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Resume section order and visibility' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add project' })).toHaveClass('btn', 'btn-secondary');
+  });
+
+  it('keeps both long workspace columns in the page scroll and uses a light non-overlay completion bar', async () => {
+    const stylesheet = await readFile('src/app/globals.css', 'utf8');
+
+    expect(stylesheet).toMatch(/\.resume-build-panel\{position:static/);
+    expect(stylesheet).toMatch(/\.resume-taskbar\{position:static/);
+    expect(stylesheet).toMatch(/\.resume-taskbar\{[^}]*background:rgba\(255,255,255/);
+  });
+
+  it('gives preview secondary emphasis and PDF download the primary action treatment', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({
+      ...projectPayload,
+      project: { ...projectPayload.project, updatedAt: '2026-08-04T10:00:00Z' },
+      versions: [{ id: 'resume_version_current', createdAt: '2026-08-04T11:00:00Z' }],
+    }));
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+
+    const taskbar = await screen.findByRole('region', { name: 'Resume completion' });
+    const preview = within(taskbar).getByRole('button', { name: 'Preview' });
+    const download = within(taskbar).getByRole('button', { name: 'Download PDF' });
+    expect(preview).toHaveClass('btn-secondary');
+    expect(download).toHaveClass('btn-primary');
+    expect(within(preview).getByTestId('preview-icon')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(download).getByTestId('download-icon')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('does not present a historical PDF version as current after the draft changed', async () => {

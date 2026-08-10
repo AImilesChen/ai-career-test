@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: https://lh3.googleusercontent.com https://*.clarity.ms",
       "font-src 'self' data:",
       "connect-src 'self' https://plausible.io https://www.google-analytics.com https://*.google-analytics.com https://www.clarity.ms https://*.clarity.ms",
-      "frame-src 'self' https://checkout.stripe.com",
+      "frame-src 'self' blob: https://checkout.stripe.com",
       "upgrade-insecure-requests",
     ].join('; ');
     return [{

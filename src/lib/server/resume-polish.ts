@@ -22,12 +22,14 @@ export function buildResumePolishRequest(model: string, evidence: ResumePolishEv
           'Never invent or alter an employer or company, role, education, project, skill, date, number, metric, result, credential, location, or link.',
           'Do not add claims that are absent from the source text. If a claim needs more detail, keep the original meaning rather than guessing.',
           'Use plain text inside suggestionText. Do not use Markdown, HTML, links, images, or formatting markers.',
+          'If a source cannot be improved without adding, removing, or reordering a factual claim, return the original source text unchanged.',
           'Return JSON only: {"suggestions":[{"evidenceId":"...","suggestionText":"..."}]}.',
           'Return exactly one suggestion for every supplied evidenceId and no other fields.',
         ].join(' '),
       },
       { role: 'user', content: JSON.stringify({ evidence }) },
     ],
+    response_format: { type: 'json_object' as const },
     max_tokens: 1200,
     temperature: 0.2,
     thinking: { type: 'disabled' as const },
@@ -93,7 +95,8 @@ function normalizeResumePolishText(value: string): string {
 
 export function parseResumePolishResponse(content: string, evidence: ResumePolishEvidence[]): ResumePolishSuggestion[] {
   let parsed: unknown;
-  try { parsed = JSON.parse(content); } catch { throw new Error('resume_polish_invalid_response'); }
+  const normalizedContent = content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
+  try { parsed = JSON.parse(normalizedContent); } catch { throw new Error('resume_polish_invalid_response'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('resume_polish_invalid_response');
   const root = parsed as Record<string, unknown>;
   if (Object.keys(root).some((key) => key !== 'suggestions') || !Array.isArray(root.suggestions) || root.suggestions.length !== evidence.length) {
@@ -124,8 +127,8 @@ export async function generateResumePolish(
   environment: ReportProviderEnvironment,
   fetcher: typeof fetch = fetch,
 ): Promise<ResumePolishSuggestion[]> {
-  const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
   try {
+    const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
     const response = await fetcher(`${apiBase}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -137,9 +140,9 @@ export async function generateResumePolish(
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('resume_polish_provider_empty');
     return parseResumePolishResponse(content.trim(), evidence);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    if (message.startsWith('resume_polish_')) throw error;
-    throw new Error('resume_polish_provider_unavailable');
+  } catch {
+    // AI assistance is optional. Preserve the unchanged draft instead of
+    // turning provider, formatting, or safety-filter failures into a 500.
+    return [];
   }
 }

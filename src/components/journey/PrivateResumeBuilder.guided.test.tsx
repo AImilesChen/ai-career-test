@@ -51,13 +51,15 @@ describe('guided resume builder', () => {
     expect(screen.queryByText('Confirm this saved fact')).not.toBeInTheDocument();
   });
 
-  it('offers optional AI wording, visible template cards, one truth confirmation, and an explained generate action', async () => {
+  it('keeps the optional Resume Assistant and section-level entry points visible without hiding the non-AI path', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(projectPayload));
     render(<ResumeEditor projectId="resume_project_12345678" />);
 
-    await screen.findByRole('heading', { name: 'Choose your wording' });
-    expect(screen.getByLabelText('Keep my original wording')).toBeChecked();
-    expect(screen.getByLabelText('Improve my resume with AI')).not.toBeChecked();
+    await screen.findByRole('heading', { name: 'Resume Assistant' });
+    expect(screen.getByRole('button', { name: 'Improve my wording' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Get summary wording help' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Get experience wording help' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Get project wording help' })).toBeInTheDocument();
 
     const templates = screen.getByRole('group', { name: 'Resume templates' });
     expect(within(templates).getByRole('radio', { name: /ATS Professional/i })).toBeChecked();
@@ -72,8 +74,6 @@ describe('guided resume builder', () => {
     expect(screen.getByText('Confirm the information below to generate.')).toBeInTheDocument();
     expect(screen.getByText('Generate a resume before previewing or downloading.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('Improve my resume with AI'));
-    expect(screen.getByRole('button', { name: 'Improve my wording' })).toBeInTheDocument();
     expect(screen.getByText(/Only your summary, experience highlights, and project text are sent/)).toBeInTheDocument();
   });
 
@@ -84,9 +84,7 @@ describe('guided resume builder', () => {
     const taskbar = await screen.findByRole('region', { name: 'Resume completion' });
     expect(within(taskbar).getByText('Changes save automatically')).toBeInTheDocument();
     expect(within(taskbar).getByText(/Missing:/)).toHaveTextContent('Full name');
-    expect(within(taskbar).getByRole('button', { name: 'Generate resume' })).toBeDisabled();
-    expect(within(taskbar).getByRole('button', { name: 'Preview' })).toBeDisabled();
-    expect(within(taskbar).getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(within(taskbar).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.getByText('Confirm the information below to generate.')).toBeInTheDocument();
     expect(screen.getByText('Generate a resume before previewing or downloading.')).toBeInTheDocument();
 
@@ -104,6 +102,19 @@ describe('guided resume builder', () => {
     expect(screen.getByRole('button', { name: 'Add award' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add custom section' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Resume section order and visibility' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add project' })).toHaveClass('btn', 'btn-secondary');
+  });
+
+  it('does not present a historical PDF version as current after the draft changed', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({
+      ...projectPayload,
+      project: { ...projectPayload.project, updatedAt: '2026-08-04T12:00:00Z' },
+      versions: [{ id: 'resume_version_old', createdAt: '2026-08-04T11:00:00Z' }],
+    }));
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+    await screen.findByRole('heading', { name: 'Contact & target role' });
+    expect(screen.getByRole('button', { name: 'Preview resume' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
   });
 
   it('opens a real generated PDF preview automatically and exposes the next actions', async () => {
@@ -171,7 +182,6 @@ describe('guided resume builder', () => {
     render(<ResumeEditor projectId="resume_project_12345678" />);
     await screen.findByLabelText('Full name');
     const confirmation = screen.getByLabelText('I confirm the information in this resume is accurate and mine to use.');
-    fireEvent.click(screen.getByLabelText('Improve my resume with AI'));
     fireEvent.click(confirmation);
     fireEvent.click(screen.getByRole('button', { name: 'Improve my wording' }));
     await screen.findByText('AI option');

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { buildResumePolishRequest, parseResumePolishResponse } from '@/lib/server/resume-polish';
+import { describe, expect, it, vi } from 'vitest';
+import { buildResumePolishRequest, generateResumePolish, parseResumePolishResponse } from '@/lib/server/resume-polish';
 
 describe('resume AI wording safety', () => {
   const evidence = [
@@ -11,6 +11,7 @@ describe('resume AI wording safety', () => {
     const request = buildResumePolishRequest('deepseek-v4-pro', evidence);
     expect(request.model).toBe('deepseek-v4-pro');
     expect(request.thinking).toEqual({ type: 'disabled' });
+    expect(request.response_format).toEqual({ type: 'json_object' });
     expect(request.max_tokens).toBeLessThanOrEqual(1200);
     const system = String(request.messages[0]?.content);
     expect(system).toMatch(/never invent/i);
@@ -21,6 +22,25 @@ describe('resume AI wording safety', () => {
     expect(system).toMatch(/number|metric|result/i);
     expect(system).toMatch(/JSON/i);
     expect(system).toMatch(/plain text|no Markdown/i);
+    expect(system).toMatch(/return the original/i);
+  });
+
+  it('accepts a provider JSON object wrapped in a harmless code fence', () => {
+    const content = `\`\`\`json\n${JSON.stringify({ suggestions: [
+      { evidenceId: evidence[0].id, suggestionText: 'Led roadmap planning at Acme, cutting cycle time by 20%.' },
+      { evidenceId: evidence[1].id, suggestionText: 'Product strategy and user research' },
+    ] })}\n\`\`\``;
+    expect(parseResumePolishResponse(content, evidence)).toHaveLength(2);
+  });
+
+  it('fails open to the unchanged draft when the provider is unavailable', async () => {
+    const fetcher = vi.fn(async () => new Response('{"error":"unavailable"}', { status: 503 }));
+    await expect(generateResumePolish(evidence, {
+      DEEPSEEK_API_KEY: 'test-key',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
+      DEEPSEEK_MODEL: 'deepseek-v4-pro',
+    }, fetcher as typeof fetch)).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('normalizes harmless emphasis markers so accepted AI wording stays plain text', () => {

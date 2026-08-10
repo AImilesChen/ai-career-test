@@ -24,22 +24,51 @@ describe('Batch5 private Cover Letter UI', () => {
     expect(screen.getByText('1/3 selected; minimum 2.')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Improved conversion by 12%'));
     expect(screen.getByText('2/3 selected; minimum 2.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Create private draft' })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: 'Your sources are ready.' })).toBeVisible();
+    const sources = screen.getByRole('region', { name: 'Selected sources' });
+    expect(within(sources).getByText('Confirmed Product Resume · version 2')).toBeVisible();
+    expect(within(sources).getByText('Product Manager at Acme')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create private cover letter' })).toBeEnabled();
     expect(screen.getByText(/Resume and JD text are not sent to external AI/i)).toBeVisible();
   });
 
-  it('shows separate preparation progress and sends each missing prerequisite to a precise return path', async () => {
+  it('shows the complete blocked task and sends each missing prerequisite to a precise return path', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ resumeVersions: [], targets: [] }));
     render(<NewCoverLetterProject />);
 
-    expect(await screen.findByRole('heading', { name: 'Prepare two things before drafting.' })).toBeInTheDocument();
-    expect(screen.getByText('Resume facts 0/2')).toBeVisible();
-    expect(screen.getByText('Target job 0/1')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Create confirmed resume version' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
-    expect(screen.getByRole('link', { name: 'Find and save a job with its description' })).toHaveAttribute('href', '/workspace?tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(await screen.findByRole('heading', { name: 'Prepare your resume facts and target job.' })).toBeInTheDocument();
+    expect(screen.getByText('0 of 2 requirements ready')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Prepare resume facts' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(screen.getByRole('link', { name: 'Add target job' })).toHaveAttribute('href', '/workspace?tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(screen.getByRole('button', { name: 'Create private cover letter' })).toBeDisabled();
+    expect(screen.getByText('Prepare your resume facts and add one target job to continue.')).toBeVisible();
+    expect(screen.getByText('After saving a job, use Continue to Cover Letter to return here.')).toBeVisible();
+    expect(screen.getByText('Resume facts provide the evidence. The job description provides the role context.')).toBeVisible();
     expect(screen.getByText('Role-specific opening')).toBeVisible();
     expect(screen.getByText('Evidence-backed body paragraphs')).toBeVisible();
     expect(screen.getByText('Editable private PDF draft')).toBeVisible();
+  });
+
+  it('focuses the only missing prerequisite and shows the selected ready source', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({
+      resumeVersions: [{ id: 'resume_1', title: 'Confirmed Product Resume', version: 2, evidence: [
+        { id: 'fact_1', factText: 'Led a confirmed launch', confirmed: true },
+        { id: 'fact_2', factText: 'Improved conversion by 12%', confirmed: true },
+      ] }],
+      targets: [],
+    }));
+    render(<NewCoverLetterProject />);
+
+    expect(await screen.findByRole('heading', { name: 'One step left: add a target job.' })).toBeVisible();
+    expect(screen.getByText('1 of 2 requirements ready')).toBeVisible();
+    const resumeCard = screen.getByRole('article', { name: 'Resume facts ready' });
+    expect(within(resumeCard).getByText('Ready')).toBeVisible();
+    expect(within(resumeCard).getByText('Confirmed Product Resume · version 2')).toBeVisible();
+    const targetCard = screen.getByRole('article', { name: 'Target job required' });
+    expect(within(targetCard).getByText('Required')).toBeVisible();
+    expect(within(targetCard).getByRole('link', { name: 'Add target job' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create private cover letter' })).toBeDisabled();
+    expect(screen.getByText('Add one target job with its full description to continue.')).toBeVisible();
   });
 
   it('renders paragraph-level lineage and fences draft saves with CSRF, ETag, and idempotency', async () => {

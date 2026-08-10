@@ -2,13 +2,25 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { journeyErrorMessage } from '@/lib/journey-error-copy';
 import { normalizeResumeTemplate, RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
 import { SafeStructuredText } from '@/components/SafeStructuredText';
 
 type ApiError = Error & { code?: string; status?: number };
-type Project = { id: string; title: string; template: ResumeTemplate; status: string; version: number; updatedAt: string };
+type Project = {
+  id: string;
+  title: string;
+  targetRole?: string | null;
+  template: ResumeTemplate;
+  status: string;
+  version: number;
+  createdAt?: string;
+  updatedAt: string;
+  deleteAt?: string;
+  readiness?: { readyCount: number; total: number; next: string };
+  pdfStatus?: 'not_generated' | 'ready_to_generate' | 'pdf_ready' | 'needs_update';
+};
 type Candidate = { id: string; factText: string; confirmedAt?: string };
 type Target = { targetId: string; targetType: 'career' | 'job'; roleTitle: string; companyName?: string | null };
 type Evidence = { id: string; evidenceType: string; factText: string; sourceType: string; userAsserted: boolean; confirmed: boolean; version?: number; etag?: string };
@@ -93,32 +105,69 @@ function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string })
   return <section className="resume-state" role="alert"><h1>Resume Builder is unavailable.</h1><p>{journeyErrorMessage(error, 'Resume Builder could not be loaded.')}</p><Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></section>;
 }
 
+const WORKSPACE_TEMPLATE_NAMES: Partial<Record<ResumeTemplate, string>> = {
+  modern: 'ATS Professional',
+  'contemporary-clean': 'Modern',
+  executive: 'Executive',
+};
+
+function workspaceTemplateName(template: ResumeTemplate): string {
+  return WORKSPACE_TEMPLATE_NAMES[template] || RESUME_TEMPLATE_OPTIONS.find((item) => item.key === template)?.name || 'ATS Professional';
+}
+
+function workspaceDate(value?: string): string {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+function workspaceAction(project: Project): { label: string; status: string } {
+  if (project.pdfStatus === 'pdf_ready') return { label: 'Preview and download', status: 'PDF ready' };
+  if (project.pdfStatus === 'needs_update') return { label: 'Update generated resume', status: 'Needs update' };
+  if (project.pdfStatus === 'ready_to_generate') return { label: 'Generate my resume', status: 'Ready to generate' };
+  return { label: 'Continue editing', status: 'Not generated' };
+}
+
 export function ResumeProjectList() {
   const searchParams = useSearchParams();
   const returnTo = coverLetterReturn(searchParams);
   const returnQuery = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
+  const [savingNameId, setSavingNameId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteErrorId, setDeleteErrorId] = useState<string | null>(null);
   const [deletedTitle, setDeletedTitle] = useState<string | null>(null);
   const deleteKeysRef = useRef(new Map<string, string>());
-  const deleteTriggersRef = useRef(new Map<string, HTMLButtonElement>());
-  const confirmActionRef = useRef<HTMLButtonElement>(null);
+  const managementTriggersRef = useRef(new Map<string, HTMLButtonElement>());
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const cancelActionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { void api<{ projects: Project[] }>('/v1/resume-projects').then((value) => setProjects(value.projects)).catch(setError); }, []);
   useEffect(() => {
     if (!confirmingId) return;
-    const action = confirmActionRef.current;
+    const action = cancelActionRef.current;
     action?.focus();
     const scrollTimer = window.setTimeout(() => action?.scrollIntoView?.({ block: 'center' }), 0);
     return () => window.clearTimeout(scrollTimer);
   }, [confirmingId]);
+  useEffect(() => { if (renamingId) renameInputRef.current?.focus(); }, [renamingId]);
+
+  function projectHref(project: Project): string {
+    return `/workspace/resumes/${project.id}?template=${project.template}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`;
+  }
 
   function openConfirmation(projectId: string) {
     setDeletedTitle(null);
     setDeleteErrorId(null);
+    setMenuId(null);
     setConfirmingId(projectId);
   }
 
@@ -126,7 +175,53 @@ export function ResumeProjectList() {
     const projectId = confirmingId;
     setConfirmingId(null);
     setDeleteErrorId(null);
-    if (projectId) setTimeout(() => deleteTriggersRef.current.get(projectId)?.focus(), 0);
+    if (projectId) setTimeout(() => managementTriggersRef.current.get(projectId)?.focus(), 0);
+  }
+
+  function startRename(project: Project) {
+    setRenameValue(project.title);
+    setRenameError(null);
+    setMenuId(null);
+    setRenamingId(project.id);
+  }
+
+  async function renameProject(project: Project) {
+    const nextTitle = renameValue.trim();
+    if (!nextTitle || nextTitle.length > 160 || savingNameId) {
+      setRenameError({ id: project.id, message: 'Enter a name between 1 and 160 characters.' });
+      return;
+    }
+    setSavingNameId(project.id);
+    setRenameError(null);
+    try {
+      const result = await api<{ project: Partial<Project>; $etag?: string }>(`/v1/resume-projects/${encodeURIComponent(project.id)}`, {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': requestKey(), 'If-Match': `"${project.version}"` },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      setProjects((current) => current?.map((item) => item.id === project.id ? { ...item, ...result.project, title: nextTitle, version: Number(result.project.version || item.version + 1) } : item) || []);
+      setRenamingId(null);
+    } catch (caught) {
+      const failure = caught as ApiError;
+      setRenameError({ id: project.id, message: failure.status === 409 ? 'This resume changed in another tab. Reload the page, then try again.' : 'The name could not be saved. Your current name is unchanged.' });
+    } finally {
+      setSavingNameId(null);
+    }
+  }
+
+  function handleDeleteDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelConfirmation();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const buttons = Array.from(deleteDialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);
+    if (!buttons.length) return;
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
   async function deleteProject(project: Project) {
@@ -152,22 +247,41 @@ export function ResumeProjectList() {
     }
   }
 
+  function projectCard(project: Project, latest: boolean) {
+    const readiness = project.readiness || { readyCount: 0, total: 4, next: 'Add your resume information' };
+    const action = workspaceAction(project);
+    return <article className={`resume-workspace-card${latest ? ' resume-workspace-card-latest' : ''}`} key={project.id} aria-label={`${latest ? 'Latest resume' : 'Resume'}: ${project.title}`}>
+      <div className="resume-workspace-card-head"><div>{latest && <span className="resume-latest-label">Latest resume</span>}<h2>{project.title}</h2><p className="resume-target-role">{project.targetRole || 'Target role not added'}</p></div><button ref={(element) => { if (element) managementTriggersRef.current.set(project.id, element); else managementTriggersRef.current.delete(project.id); }} className="resume-manage-trigger" type="button" aria-label={`Manage ${project.title}`} aria-expanded={menuId === project.id} onClick={() => setMenuId((current) => current === project.id ? null : project.id)}>•••</button></div>
+      {menuId === project.id && <div className="resume-manage-menu"><button type="button" onClick={() => startRename(project)}>Rename</button><Link href={projectHref(project)}>Open</Link><button className="resume-manage-delete" type="button" onClick={() => openConfirmation(project.id)}>Delete draft</button></div>}
+      {renamingId === project.id && <form className="resume-rename-form" onSubmit={(event) => { event.preventDefault(); void renameProject(project); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setRenamingId(null); setRenameError(null); managementTriggersRef.current.get(project.id)?.focus(); } }}><label>Resume name<input ref={renameInputRef} aria-label="Resume name" value={renameValue} maxLength={160} onChange={(event) => setRenameValue(event.target.value)} /></label>{renameError?.id === project.id && <p role="alert">{renameError.message}</p>}<div><button className="btn btn-secondary" type="button" disabled={savingNameId === project.id} onClick={() => { setRenamingId(null); setRenameError(null); managementTriggersRef.current.get(project.id)?.focus(); }}>Cancel</button><button className="btn btn-primary" type="submit" disabled={savingNameId === project.id}>{savingNameId === project.id ? 'Saving…' : 'Save name'}</button></div></form>}
+      <dl className="resume-workspace-details"><div><dt>Progress</dt><dd>{readiness.readyCount} of {readiness.total} required steps ready</dd></div><div><dt>Template</dt><dd>{workspaceTemplateName(project.template)}</dd></div><div><dt>PDF</dt><dd>{action.status}</dd></div><div><dt>Last saved</dt><dd>{workspaceDate(project.updatedAt)}</dd></div></dl>
+      <p className="resume-next-step"><strong>Next:</strong> {readiness.next}</p>
+      {project.deleteAt && <p className="resume-expiry">Private draft expires {workspaceDate(project.deleteAt)}.</p>}
+      <div className="resume-card-actions"><Link className={`btn ${latest ? 'btn-primary' : 'btn-secondary'}`} href={projectHref(project)}>{action.label}</Link></div>
+      {confirmingId === project.id && <div className="resume-delete-backdrop"><div ref={deleteDialogRef} className="resume-delete-confirm" role="alertdialog" aria-modal="true" aria-labelledby={`resume-delete-title-${project.id}`} aria-describedby={`resume-delete-description-${project.id}`} onKeyDown={handleDeleteDialogKeyDown}>
+        <strong id={`resume-delete-title-${project.id}`}>Delete “{project.title}”?</strong>
+        <p>{project.targetRole || 'No target role'} · Last saved {workspaceDate(project.updatedAt)}</p>
+        <p id={`resume-delete-description-${project.id}`}>This permanently removes this private draft, its saved versions, and access to exported PDFs. This action cannot be undone.</p>
+        {deleteErrorId === project.id && <p className="resume-delete-error" role="alert">This resume could not be deleted. Your draft is still available.</p>}
+        <div><button ref={cancelActionRef} className="btn btn-secondary" type="button" disabled={deletingId === project.id} onClick={cancelConfirmation}>Cancel</button><button className="btn resume-delete-danger" type="button" disabled={deletingId === project.id} onClick={() => void deleteProject(project)}>{deletingId === project.id ? 'Deleting…' : deleteErrorId === project.id ? 'Try deleting again' : 'Delete permanently'}</button></div>
+      </div></div>}
+    </article>;
+  }
+
   if (error && !projects) return <main id="main" className="resume-shell"><ResumeError error={error} returnTo={`/workspace/resumes${returnQuery}`} /></main>;
   if (!projects) return <main id="main" className="resume-shell"><p role="status">Loading private resume projects…</p></main>;
-  return <main id="main" className="resume-shell">
-    <header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Build from confirmed facts, decide every suggestion, preserve versions, and export a private PDF.</p></div><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>New resume</Link></header>
-    <div className="resume-trust"><strong>Evidence-first</strong><span>No upload or parsing is added here.</span><span>Private drafts expire after 30 days.</span></div>
+  const latest = projects[0];
+  const otherProjects = projects.slice(1);
+  const pdfCount = projects.filter((project) => project.pdfStatus === 'pdf_ready').length;
+  const inProgressCount = projects.filter((project) => (project.readiness?.readyCount || 0) < (project.readiness?.total || 4)).length;
+  return <main id="main" className="resume-shell resume-workspace-shell">
+    <header className="resume-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Resume Builder</h1><p>Continue your latest resume, finish the remaining steps, and download a private PDF when ready.</p></div><div className="resume-hero-actions">{latest && <Link className="btn btn-primary" href={projectHref(latest)}>Continue latest resume</Link>}<Link className={`btn ${latest ? 'btn-secondary' : 'btn-primary'}`} href={`/workspace/resumes/new${returnQuery}`}>{latest ? 'New resume' : 'Create my resume'}</Link></div></header>
+    <div className="resume-trust"><strong>Your information stays private.</strong><span>Drafts expire after 30 days.</span><span>AI wording help is optional and never adds facts you did not provide.</span></div>
     {deletedTitle && <p className="resume-delete-success" role="status">“{deletedTitle}” was permanently deleted.</p>}
-    {projects.length ? <section className="resume-grid" aria-label="Resume projects">{projects.map((project) => <article className="resume-card" key={project.id}>
-      <span>{project.status} · Version {project.version}</span><h2>{project.title}</h2><p>Updated {project.updatedAt.slice(0, 10)}</p>
-      <div className="resume-card-actions"><Link className="btn btn-secondary" href={`/workspace/resumes/${project.id}?template=${project.template}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`}>Continue editing</Link><button ref={(element) => { if (element) deleteTriggersRef.current.set(project.id, element); else deleteTriggersRef.current.delete(project.id); }} className="resume-delete-trigger" type="button" aria-label={`Delete ${project.title}`} disabled={Boolean(deletingId)} onClick={() => openConfirmation(project.id)}>Delete</button></div>
-      {confirmingId === project.id && <div className="resume-delete-confirm" role="alertdialog" aria-labelledby={`resume-delete-title-${project.id}`}>
-        <strong id={`resume-delete-title-${project.id}`}>Delete “{project.title}”?</strong>
-        <p>This permanently removes this private draft, its saved versions, and access to exported PDFs. This action cannot be undone.</p>
-        {deleteErrorId === project.id && <p className="resume-delete-error" role="alert">This resume could not be deleted. Your draft is still available.</p>}
-        <div><button className="btn btn-secondary" type="button" disabled={deletingId === project.id} onClick={cancelConfirmation}>Cancel</button><button ref={confirmActionRef} className="btn resume-delete-danger" type="button" disabled={deletingId === project.id} onClick={() => void deleteProject(project)}>{deletingId === project.id ? 'Deleting…' : deleteErrorId === project.id ? 'Try deleting again' : 'Delete permanently'}</button></div>
-      </div>}
-    </article>)}</section> : <section className="resume-state" role="status" aria-labelledby="resumes-empty-title"><h2 id="resumes-empty-title">No private resumes yet.</h2><p>Start from scratch and add only facts you choose, or explicitly copy facts you already confirmed in ATS Resume Checker.</p><p>Edit every section, keep versions, and export a private PDF when you are ready.</p><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>Create my first resume</Link></section>}
+    {latest ? <>
+      <section className="resume-workspace-primary" aria-label="Latest resume and workspace summary">{projectCard(latest, true)}<aside className="resume-workspace-summary" aria-label="Workspace summary"><span className="growth-eyebrow">Workspace summary</span><strong>{projects.length} {projects.length === 1 ? 'resume' : 'resumes'}</strong><dl><div><dt>Latest saved</dt><dd>{workspaceDate(latest.updatedAt)}</dd></div><div><dt>Generated PDFs</dt><dd>{pdfCount}</dd></div><div><dt>Still in progress</dt><dd>{inProgressCount}</dd></div></dl><p>Private drafts expire after 30 days. Each card shows its exact expiry date when available.</p></aside></section>
+      {otherProjects.length > 0 && <section className="resume-other-section" aria-labelledby="other-resumes-title"><div className="resume-other-heading"><span className="growth-eyebrow">Your workspace</span><h2 id="other-resumes-title">Other resumes</h2></div><div className="resume-other-grid">{otherProjects.map((project) => projectCard(project, false))}</div></section>}
+    </> : <section className="resume-state" role="status" aria-labelledby="resumes-empty-title"><h2 id="resumes-empty-title">No private resumes yet.</h2><p>Start from scratch and add only facts you choose, or explicitly copy facts you already confirmed in ATS Resume Checker.</p><p>Edit every section, keep versions, and export a private PDF when you are ready.</p><Link className="btn btn-primary" href={`/workspace/resumes/new${returnQuery}`}>Create my first resume</Link></section>}
   </main>;
 }
 

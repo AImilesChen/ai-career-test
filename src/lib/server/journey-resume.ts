@@ -132,8 +132,16 @@ export function assertResumeCsrf(request: Request, sessionToken: string): void {
   }
 }
 
-function projectDto(row: Row): Row {
-  return { id: row.id, targetCareerId: row.target_career_id || null, targetJobId: row.target_job_id || null, title: row.title, template: isResumeTemplate(row.selected_template) ? row.selected_template : 'modern', status: row.status, version: Number(row.version), createdAt: row.created_at, updatedAt: row.updated_at };
+export function projectDto(row: Row): Row {
+  const dto: Row = { id: row.id, targetCareerId: row.target_career_id || null, targetJobId: row.target_job_id || null, title: row.title, template: isResumeTemplate(row.selected_template) ? row.selected_template : 'modern', status: row.status, version: Number(row.version), createdAt: row.created_at, updatedAt: row.updated_at, deleteAt: row.delete_at };
+  if (row.has_full_name === undefined) return dto;
+  const steps = [Number(row.has_full_name) > 0, Number(row.has_contact) > 0, Number(row.has_target_role) > 0, Number(row.has_content) > 0];
+  const readyCount = steps.filter(Boolean).length;
+  const hasCurrentExport = Number(row.has_current_export) > 0;
+  const hasExport = Number(row.has_export) > 0;
+  const pdfStatus = hasCurrentExport ? 'pdf_ready' : hasExport ? 'needs_update' : readyCount === steps.length ? 'ready_to_generate' : 'not_generated';
+  const next = !steps[0] ? 'Add your full name' : !steps[1] ? 'Add an email address or phone number' : !steps[2] ? 'Add a target role' : !steps[3] ? 'Add at least one content section' : hasCurrentExport ? 'Review your generated resume' : hasExport ? 'Update your generated resume' : 'Confirm your information before generating';
+  return { ...dto, targetRole: row.target_role || null, readiness: { readyCount, total: steps.length, next }, pdfStatus };
 }
 function evidenceDto(row: Row): Row {
   const version = Number(row.version || 1);
@@ -293,8 +301,26 @@ export async function listResumeProjects(request: Request): Promise<Row> {
       targets: targets.results.map((row) => ({ targetId: row.target_id, targetType: row.target_type, careerEntryId: row.career_entry_id, roleTitle: row.role_title, companyName: row.company_name, version: Number(row.version), updatedAt: row.updated_at })),
     };
   }
-  const rows = await db().prepare(`SELECT * FROM resume_projects_v2 WHERE user_id=? AND status NOT IN ('deletion_requested','deleted')
-    AND delete_at>? ORDER BY updated_at DESC LIMIT 100`).bind(session.userId, now()).all<Row>();
+  const activeAt = now();
+  const rows = await db().prepare(`SELECT p.*,
+      COALESCE(
+        (SELECT NULLIF(TRIM(json_extract(e.details_json,'$.targetRole')),'') FROM resume_evidence_items e WHERE e.project_id=p.id AND e.user_id=p.user_id AND e.evidence_type='profile' ORDER BY e.updated_at DESC LIMIT 1),
+        (SELECT t.role_title FROM journey_targets t WHERE t.target_id=COALESCE(p.target_job_id,p.target_career_id) AND t.user_id=p.user_id LIMIT 1)
+      ) AS target_role,
+      EXISTS(SELECT 1 FROM resume_evidence_items e WHERE e.project_id=p.id AND e.user_id=p.user_id AND e.evidence_type='profile' AND NULLIF(TRIM(json_extract(e.details_json,'$.fullName')),'') IS NOT NULL) AS has_full_name,
+      EXISTS(SELECT 1 FROM resume_evidence_items e WHERE e.project_id=p.id AND e.user_id=p.user_id AND e.evidence_type='profile' AND (NULLIF(TRIM(json_extract(e.details_json,'$.email')),'') IS NOT NULL OR NULLIF(TRIM(json_extract(e.details_json,'$.phone')),'') IS NOT NULL)) AS has_contact,
+      CASE WHEN COALESCE(
+        (SELECT NULLIF(TRIM(json_extract(e.details_json,'$.targetRole')),'') FROM resume_evidence_items e WHERE e.project_id=p.id AND e.user_id=p.user_id AND e.evidence_type='profile' ORDER BY e.updated_at DESC LIMIT 1),
+        (SELECT t.role_title FROM journey_targets t WHERE t.target_id=COALESCE(p.target_job_id,p.target_career_id) AND t.user_id=p.user_id LIMIT 1)
+      ) IS NOT NULL THEN 1 ELSE 0 END AS has_target_role,
+      EXISTS(SELECT 1 FROM resume_evidence_items e WHERE e.project_id=p.id AND e.user_id=p.user_id AND e.evidence_type IN ('summary','skills','experience','project','projects','education','certification','language','award','custom') AND LENGTH(TRIM(e.fact_text))>0) AS has_content,
+      EXISTS(SELECT 1 FROM resume_exports_v2 x WHERE x.project_id=p.id AND x.user_id=p.user_id AND x.status='ready' AND x.revoked_at IS NULL AND x.object_delete_at>?) AS has_export,
+      EXISTS(SELECT 1 FROM resume_exports_v2 x JOIN resume_versions_v2 v ON v.id=x.version_id AND v.project_id=p.id AND v.user_id=p.user_id
+        WHERE x.project_id=p.id AND x.user_id=p.user_id AND x.status='ready' AND x.revoked_at IS NULL AND x.object_delete_at>?
+          AND v.id=(SELECT newest.id FROM resume_versions_v2 newest WHERE newest.project_id=p.id AND newest.user_id=p.user_id ORDER BY newest.version DESC LIMIT 1)
+          AND v.created_at>=p.updated_at) AS has_current_export
+    FROM resume_projects_v2 p WHERE p.user_id=? AND p.status NOT IN ('deletion_requested','deleted')
+    AND p.delete_at>? ORDER BY p.updated_at DESC LIMIT 100`).bind(activeAt, activeAt, session.userId, activeAt).all<Row>();
   return { projects: rows.results.map(projectDto) };
 }
 

@@ -13,7 +13,14 @@ const db = {
         if (sql.includes('INSERT INTO growth_rate_limits')) return { request_count: 1 };
         return null;
       },
-      async all() { return { results: [] }; },
+      async all() {
+        if (sql.includes("WHERE o.user_id=? AND o.plan IN ('resume','report_to_resume_addon')")) return { results: [{
+          order_id: 'resume_order', user_id: 'user_owner', assessment_id: 'assessment_owner', plan: 'resume', order_status: 'fulfilled', entitlement: 'active', created_at: '2026-08-01T00:00:00.000Z',
+          activation_id: 'resume_order', activation_status: 'active', activated_at: '2026-08-01T00:00:00.000Z', activation_expires_local_date: '2026-10-30', activation_expires_at: '2026-10-30T00:00:00.000Z', activation_days: 90,
+          growth_plan_id: 'growth_owner', growth_status: 'active', growth_expires_local_date: '2026-10-30', growth_expires_at: '2026-10-30T00:00:00.000Z', growth_days: 90,
+        }] };
+        return { results: [] };
+      },
       async run() { return { meta: { changes: 1 } }; },
     };
   },
@@ -27,6 +34,7 @@ import {
   assertVersionEvidence,
   expandResumePolishEvidence,
   listResumeProjects,
+  projectDto,
   resolveResumeDraftTemplate,
   resumeRetention,
   selectVersionDocument,
@@ -91,6 +99,28 @@ describe('Batch4 Resume Builder v2 contracts', () => {
     ]);
     expect(duplicateSelected.evidence[0].factText).toBe('Engineer\nLed migration\nMigration led');
     expect(expandResumePolishEvidence([{ ...evidence[0], details_json: null }]).source).toEqual([]);
+  });
+
+  it('uses the persisted export retention column in the workspace list query', async () => {
+    flags.RESUME_BUILDER_V2_ENABLED = 'true';
+    const result = await listResumeProjects(new Request('https://aicareertest.work/v1/resume-projects'));
+    expect(result).toEqual({ projects: [] });
+    const listQuery = calls.find((call) => call.sql.includes('FROM resume_projects_v2 p'))?.sql || '';
+    expect(listQuery).toContain('x.object_delete_at>?');
+    expect(listQuery).not.toContain('x.expires_at');
+  });
+
+  it('derives workspace progress and PDF state only from persisted readiness signals', () => {
+    const base = { id: 'resume_1', title: 'My resume', selected_template: 'modern', status: 'draft', version: 4, created_at: '2026-08-01T00:00:00.000Z', updated_at: '2026-08-10T00:00:00.000Z', delete_at: '2026-08-31T00:00:00.000Z', target_role: 'Sustainability Coordinator' };
+    expect(projectDto({ ...base, has_full_name: 1, has_contact: 1, has_target_role: 1, has_content: 0, has_export: 0, has_current_export: 0 })).toMatchObject({
+      targetRole: 'Sustainability Coordinator', deleteAt: '2026-08-31T00:00:00.000Z', readiness: { readyCount: 3, total: 4, next: 'Add at least one content section' }, pdfStatus: 'not_generated',
+    });
+    expect(projectDto({ ...base, has_full_name: 1, has_contact: 1, has_target_role: 1, has_content: 1, has_export: 1, has_current_export: 0 })).toMatchObject({
+      readiness: { readyCount: 4, total: 4, next: 'Update your generated resume' }, pdfStatus: 'needs_update',
+    });
+    expect(projectDto({ ...base, has_full_name: 1, has_contact: 1, has_target_role: 1, has_content: 1, has_export: 1, has_current_export: 1 })).toMatchObject({
+      readiness: { readyCount: 4, total: 4, next: 'Review your generated resume' }, pdfStatus: 'pdf_ready',
+    });
   });
 
   it('uses 30-day private retention, 7-day export retention and 15-minute download handles', () => {

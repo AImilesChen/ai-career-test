@@ -31,6 +31,18 @@ describe('P0 SEO core pages', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: /ATS Resume Checker/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'What this resume review checks' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Illustrative scan result' })).toBeInTheDocument();
+    expect(screen.getByText('De-identified example · no employer score')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'ATS readability checklist' }).children).toHaveLength(4);
+    expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('Without a job description');
+    expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('With a job description');
+    expect(screen.getByRole('region', { name: 'Privacy and limits' })).toHaveTextContent('No made-up pass score');
+    const railHeadings = screen.getByRole('complementary', { name: 'Resume checker details' }).querySelectorAll('h2');
+    expect([...railHeadings].map((heading) => heading.textContent)).toEqual([
+      'Evidence Map',
+      'Usage Ledger',
+      'Transparency: what this tool does not do',
+    ]);
     expect(screen.getByRole('heading', { level: 2, name: 'How to make your resume easier for an ATS to read' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Solve the next resume question' })).toBeInTheDocument();
     expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/resources/ats-resumes/'))).toHaveLength(8);

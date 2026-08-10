@@ -138,9 +138,14 @@ export async function updateOrderFromStripeWebhook(checkoutSessionId: string, st
       : 'checkout_open';
   const { status, entitlement } = settleOrderState(order.status, order.entitlement, event);
   const now = new Date().toISOString();
-  await env().DB.prepare('UPDATE orders SET status = ?, entitlement = ?, updated_at = ? WHERE id = ?')
-    .bind(status, entitlement, now, order.id)
+  const changed = await env().DB.prepare('UPDATE orders SET status = ?, entitlement = ?, updated_at = ? WHERE id = ? AND status = ? AND entitlement = ?')
+    .bind(status, entitlement, now, order.id, order.status, order.entitlement)
     .run();
+  if (!changed.meta?.changes) {
+    const current = await getOrderById(order.id);
+    if (current) await syncResumeEntitlement(current);
+    return current;
+  }
   const updated = { ...order, status, entitlement, updatedAt: now };
   await syncResumeEntitlement(updated);
   return updated;

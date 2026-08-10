@@ -57,10 +57,37 @@ describe('Batch3 P1 private-practice UI repairs', () => {
     expect(within(recentHeading.closest('section') as HTMLElement).getByText('Answer saved')).toBeVisible();
     expect(within(recentHeading.closest('section') as HTMLElement).getByText('Reflection saved')).toBeVisible();
     expect(within(recentHeading.closest('section') as HTMLElement).getByText('Completed')).toBeVisible();
-    expect(screen.getAllByLabelText('More actions')).toHaveLength(2);
+    expect(screen.getAllByLabelText('More actions')).toHaveLength(3);
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Interview preparation guides' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Action links' })).not.toBeInTheDocument();
+  });
+
+  it('lets owners delete a mock interview from the recent-practice secondary menu', async () => {
+    const confirmMock = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response({ practices: [] }))
+      .mockImplementationOnce(() => response({ sessions: [
+        { id: 'mock_remove', career: 'Product Manager', interviewType: 'behavioral', difficulty: 'standard', status: 'completed', currentQuestion: 6, questionCount: 6, version: 4, createdAt: '2026-08-09T00:00:00Z', updatedAt: '2026-08-10T00:00:00Z' },
+      ] }))
+      .mockImplementationOnce(() => response({ deleted: true, version: 5 }));
+
+    render(<PracticeList />);
+
+    const recent = (await screen.findByRole('heading', { name: 'Recent practice' })).closest('section') as HTMLElement;
+    fireEvent.click(within(recent).getByLabelText('More actions'));
+    fireEvent.click(within(recent).getByRole('button', { name: 'Delete interview' }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(confirmMock).toHaveBeenCalledWith('Delete this mock interview, including its questions, answers, and feedback? This can’t be undone.');
+    expect(fetchMock.mock.calls[2][0]).toBe('/v1/mock-interviews/mock_remove');
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({
+      method: 'DELETE',
+      headers: expect.objectContaining({ 'If-Match': '"4"', 'Idempotency-Key': expect.any(String) }),
+      body: '{}',
+    });
+    expect(within(recent).queryByText('Product Manager mock interview')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Review interview' })).not.toBeInTheDocument();
   });
 
   it('starts from a real reviewed question and allows a manual role when no saved target exists', async () => {

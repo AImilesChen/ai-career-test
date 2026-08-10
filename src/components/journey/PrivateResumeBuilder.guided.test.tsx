@@ -113,7 +113,10 @@ describe('guided resume builder', () => {
         { id: 'resume_evidence_profile_12345678', evidenceType: 'profile', factText: 'Alex Morgan\nalex@example.com\nProduct Manager', details: { fullName: 'Alex Morgan', email: 'alex@example.com', targetRole: 'Product Manager' } },
         { id: 'resume_evidence_summary_12345678', evidenceType: 'summary', factText: 'Product strategy', details: { summary: 'Product strategy' } },
       ],
-      sections: [{ id: 'resume_section_summary_12345678', sectionType: 'summary', evidenceIds: ['resume_evidence_summary_12345678'], position: 0 }],
+      sections: [
+        { id: 'resume_section_profile_12345678', sectionType: 'profile', evidenceIds: ['resume_evidence_profile_12345678'], position: 0 },
+        { id: 'resume_section_summary_12345678', sectionType: 'summary', evidenceIds: ['resume_evidence_summary_12345678'], position: 1 },
+      ],
     };
     const createObjectUrl = vi.fn(() => 'blob:generated-resume');
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectUrl });
@@ -130,6 +133,8 @@ describe('guided resume builder', () => {
     });
 
     render(<ResumeEditor projectId="resume_project_12345678" />);
+    const organizer = await screen.findByRole('group', { name: 'Resume section order and visibility' });
+    expect(within(organizer).queryByText(/^profile$/i)).not.toBeInTheDocument();
     fireEvent.click(await screen.findByLabelText('I confirm the information in this resume is accurate and mine to use.'));
     fireEvent.click(screen.getByRole('button', { name: 'Generate my resume' }));
     const preview = await screen.findByTitle('Generated resume PDF preview');

@@ -382,7 +382,7 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       setLanguages(byType('language').map((item) => ({ id: item.id, details: item.details || { name: item.factText } })));
       setAwards(byType('award').map((item) => ({ id: item.id, details: item.details || { name: item.factText } })));
       setCustomSections(byType('custom').map((item) => ({ id: item.id, details: item.details || { content: item.factText } })));
-      const savedOrder = (next.sections || []).map((item) => item.sectionType === 'projects' ? 'project' : item.sectionType).filter((value, index, values) => values.indexOf(value) === index);
+      const savedOrder = (next.sections || []).map((item) => item.sectionType === 'projects' ? 'project' : item.sectionType).filter((value, index, values) => DEFAULT_RESUME_SECTION_ORDER.includes(value) && values.indexOf(value) === index);
       setSectionOrder([...savedOrder, ...DEFAULT_RESUME_SECTION_ORDER.filter((item) => !savedOrder.includes(item))]);
       const representedTypes = new Set((next.sections || []).map((item) => item.sectionType === 'projects' ? 'project' : item.sectionType));
       const hasEvidenceType = (kind: string) => kind === 'project' ? byType('project').length > 0 || byType('projects').length > 0 : byType(kind).length > 0;

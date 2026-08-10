@@ -116,14 +116,24 @@ describe('Batch5 private Cover Letter UI', () => {
     expect((request.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
-  it('turns an empty list into a clear private drafting next step', async () => {
+  it('turns an empty list into one task-focused preparation path', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ projects: [] }));
     render(<CoverLetterProjectList />);
 
     const empty = await screen.findByRole('status', { name: 'No cover letters yet' });
-    expect(within(empty).getByText(/role-specific draft from confirmed resume facts and a saved job description/i)).toBeInTheDocument();
-    expect(within(empty).getByText(/two confirmed facts/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New cover letter' })).not.toBeInTheDocument();
+    expect(within(empty).getAllByRole('link', { name: 'Prepare a cover letter' })).toHaveLength(1);
     expect(within(empty).getByRole('link', { name: 'Prepare a cover letter' })).toHaveAttribute('href', '/workspace/cover-letters/new');
+    expect(within(empty).getByText('You’ll choose your saved sources before a draft is created.')).toBeVisible();
+
+    const requirements = within(empty).getByRole('complementary', { name: 'Before you start' });
+    expect(within(requirements).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(requirements).getByText('Saved resume version')).toBeVisible();
+    expect(within(requirements).getByText('At least 2 confirmed facts')).toBeVisible();
+    expect(within(requirements).getByText('Saved job with full description')).toBeVisible();
+
+    expect(screen.getAllByText('Nothing is sent to employers automatically.')).toHaveLength(1);
+    expect(screen.getByText('Each paragraph can be traced to confirmed resume facts.')).toBeVisible();
   });
 
   it('lets the user retry a temporary load failure without leaving the workspace', async () => {

@@ -36,6 +36,29 @@ describe('P1 ATS content cluster', () => {
     expect(atsResourcePaths.every((path) => urls.includes(`https://aicareertest.work${path}`))).toBe(true);
   });
 
+  it('gives the ATS checker explainer a scoped editorial hierarchy without changing sibling guides', async () => {
+    const { container, unmount } = render(await AtsResourcePage({ params: Promise.resolve({ slug: 'what-is-an-ats-resume-checker' }) }));
+
+    const page = container.querySelector('.ats-guide-page-featured');
+    expect(page).not.toBeNull();
+    const hero = container.querySelector('.ats-guide-hero');
+    expect(hero).not.toBeNull();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 1, name: 'What Is an ATS Resume Checker?' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 2, name: 'Short answer' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Check your resume privately' })).toBeInTheDocument();
+
+    const chapters = Array.from(container.querySelectorAll('.ats-guide-chapter'));
+    expect(chapters).toHaveLength(4);
+    expect(chapters.map((chapter) => chapter.getAttribute('data-chapter-kind'))).toEqual(['editorial', 'checklist', 'boundary', 'steps']);
+    expect(within(chapters[1] as HTMLElement).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(chapters[2] as HTMLElement).getByText(/private knockout questions/i)).toBeInTheDocument();
+    expect(within(chapters[3] as HTMLElement).getAllByText(/Step [12]/)).toHaveLength(2);
+
+    unmount();
+    const sibling = render(await AtsResourcePage({ params: Promise.resolve({ slug: 'ats-resume-score' }) }));
+    expect(sibling.container.querySelector('.ats-guide-page-featured')).toBeNull();
+  });
+
   it.each(expected)('renders unique, indexable content and task links for %s', async (slug, h1) => {
     const { container } = render(await AtsResourcePage({ params: Promise.resolve({ slug }) }));
 

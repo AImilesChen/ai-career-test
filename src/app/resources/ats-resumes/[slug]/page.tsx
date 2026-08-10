@@ -54,10 +54,25 @@ export default async function AtsResourcePage({ params }: { params: Promise<{ sl
     ],
   };
 
-  return <main id="main">
+  const isFeaturedExplainer = resource.slug === 'what-is-an-ats-resume-checker';
+  const chapterKinds = ['editorial', 'checklist', 'boundary', 'steps'] as const;
+
+  return <main id="main" className={isFeaturedExplainer ? 'ats-guide-page-featured' : undefined}>
     <ContentAnalytics contentType="ats_guide" />
     <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
-    <section className="section"><div className="shell prose">
+    {isFeaturedExplainer ? <section className="ats-guide-hero"><div className="shell ats-guide-hero-grid">
+      <div className="ats-guide-hero-copy">
+        <nav className="ats-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/ats-resume-checker">ATS Resume Checker</Link> <span aria-hidden="true">/</span> <span>{resource.h1}</span></nav>
+        <p className="eyebrow">{resource.eyebrow}</p>
+        <h1>{resource.h1}</h1>
+        <p className="page-intro">{resource.intro}</p>
+      </div>
+      <aside className="ats-guide-answer-card" aria-labelledby="short-answer-heading">
+        <h2 id="short-answer-heading">Short answer</h2>
+        <p>{resource.shortAnswer}</p>
+        <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'ats_guide', destination: '/ats-resume-checker', placement: 'guide_primary' }} className="btn btn-primary" href="/ats-resume-checker">Check your resume privately</TrackedLink>
+      </aside>
+    </div></section> : <section className="section"><div className="shell prose">
       <nav aria-label="Breadcrumb"><Link href="/ats-resume-checker">ATS Resume Checker</Link> <span aria-hidden="true">/</span> <span>{resource.h1}</span></nav>
       <p className="eyebrow">{resource.eyebrow}</p>
       <h1>{resource.h1}</h1>
@@ -67,9 +82,17 @@ export default async function AtsResourcePage({ params }: { params: Promise<{ sl
         <p>{resource.shortAnswer}</p>
       </div>
       <p><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'ats_guide', destination: '/ats-resume-checker', placement: 'guide_primary' }} className="btn btn-primary" href="/ats-resume-checker">Check your resume privately</TrackedLink></p>
-    </div></section>
+    </div></section>}
 
-    {resource.sections.map((section, index) => <section className="section" key={section.heading}><div className="shell prose">
+    {resource.sections.map((section, index) => isFeaturedExplainer ? <section className="ats-guide-chapter" data-chapter-kind={chapterKinds[index]} key={section.heading}><div className="shell ats-guide-chapter-inner">
+      <header className="ats-guide-chapter-heading">
+        <p className="eyebrow">{String(index + 1).padStart(2, '0')}</p>
+        <h2>{section.heading}</h2>
+      </header>
+      <div className="ats-guide-chapter-body">
+        {index === 2 ? <div className="ats-guide-boundary-panel">{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}</div> : index === 3 ? <div className="ats-guide-steps">{section.paragraphs.map((paragraph, stepIndex) => <article key={paragraph}><span>Step {stepIndex + 1}</span><p>{paragraph}</p></article>)}</div> : <>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.bullets ? <ul className="ats-guide-checklist">{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}</>}
+      </div>
+    </div></section> : <section className="section" key={section.heading}><div className="shell prose">
       <p className="eyebrow">{String(index + 1).padStart(2, '0')}</p>
       <h2>{section.heading}</h2>
       {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}

@@ -224,7 +224,7 @@ export async function listCoverLetterProjects(request: Request): Promise<Row> {
     FROM cover_letter_projects p
     LEFT JOIN resume_versions_v2 v ON v.id=p.resume_version_id AND v.user_id=p.user_id
     LEFT JOIN resume_projects_v2 r ON r.id=v.project_id AND r.user_id=p.user_id AND r.status NOT IN ('deletion_requested','deleted') AND r.delete_at>?
-    LEFT JOIN journey_targets t ON t.target_id=p.target_id AND t.user_id=p.user_id AND t.target_type='job' AND t.status='active' AND t.delete_at>?
+    LEFT JOIN journey_targets t ON t.target_id=p.target_id AND t.user_id=p.user_id AND t.target_type='job' AND t.delete_at>?
     WHERE p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') AND p.delete_at>?
     ORDER BY p.updated_at DESC LIMIT 100`).bind(timestamp, timestamp, session.userId, timestamp).all<Row>();
   return { projects: rows.results.map(coverLetterProjectListDto) };

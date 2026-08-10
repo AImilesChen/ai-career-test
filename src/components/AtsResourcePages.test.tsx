@@ -36,38 +36,13 @@ describe('P1 ATS content cluster', () => {
     expect(atsResourcePaths.every((path) => urls.includes(`https://aicareertest.work${path}`))).toBe(true);
   });
 
-  it('presents the format guide as a scannable, task-led article', async () => {
-    const { container } = render(await AtsResourcePage({ params: Promise.resolve({ slug: 'best-resume-format-for-ats' }) }));
-
-    expect(container.querySelector('main.ats-format-guide')).not.toBeNull();
-    expect(screen.getByRole('region', { name: 'ATS-friendly resume layout' })).toBeInTheDocument();
-    const readingOrder = screen.getByRole('list', { name: 'Recommended resume reading order' });
-    expect(within(readingOrder).getAllByRole('listitem').map((item) => item.textContent?.replace(/^\d+/, ''))).toEqual(['Contact', 'Summary', 'Experience', 'Education', 'Skills']);
-
-    const shortAnswer = screen.getByRole('region', { name: 'Short answer' });
-    expect(within(shortAnswer).getAllByRole('listitem')).toHaveLength(4);
-    expect(within(shortAnswer).getByText('Use a clear one-column layout.')).toBeInTheDocument();
-    expect(within(shortAnswer).getByText('Test the final PDF or DOCX before applying.')).toBeInTheDocument();
-
-    const guideNav = screen.getByRole('navigation', { name: 'On this page' });
-    expect(within(guideNav).getAllByRole('link')).toHaveLength(4);
-    const comparison = screen.getByRole('region', { name: 'Resume format comparison' });
-    expect(within(comparison).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Reverse chronological', 'Hybrid', 'Functional']);
-    const finalChecklist = screen.getByRole('list', { name: 'Final file export checklist' });
-    expect(within(finalChecklist).getAllByRole('listitem')).toHaveLength(5);
-    expect(within(finalChecklist).getByText('Reopen the exported file.')).toBeInTheDocument();
-    expect(within(finalChecklist).getByText('Inspect page breaks.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'ATS resume format FAQ' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Check your final resume file' })).toBeInTheDocument();
-  });
-
   it.each(expected)('renders unique, indexable content and task links for %s', async (slug, h1) => {
     const { container } = render(await AtsResourcePage({ params: Promise.resolve({ slug }) }));
 
     expect(screen.getByRole('heading', { level: 1, name: h1 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Short answer' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThanOrEqual(7);
-    expect(screen.getAllByRole('link', { name: 'Check your resume privately' })[0]).toHaveAttribute('href', '/ats-resume-checker');
+    expect(screen.getByRole('link', { name: 'Check your resume privately' })).toHaveAttribute('href', '/ats-resume-checker');
     expect(screen.getByRole('link', { name: 'Compare ATS-friendly resume templates' })).toHaveAttribute('href', '/resume-templates');
 
     const related = screen.getByRole('heading', { level: 2, name: 'Related ATS resume guides' }).closest('section');

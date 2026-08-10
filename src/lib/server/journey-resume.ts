@@ -472,19 +472,72 @@ export function resumeEvidenceVersionForSave(item: EvidenceInput, prior: Row | u
   return unchanged ? current : current + 1;
 }
 
+export type ResumePolishSource = { id: string; evidenceType: string; factText: string };
+export type ResumePolishLineage = { evidenceId: string; bulletIndex: number | null };
+const BULLET_SUGGESTION = /^\[aict-bullet:(\d+)\]\n([\s\S]+)$/;
+
+export function expandResumePolishEvidence(rows: Row[]): { source: ResumePolishSource[]; lineage: Map<string, ResumePolishLineage> } {
+  const source: ResumePolishSource[] = [];
+  const lineage = new Map<string, ResumePolishLineage>();
+  for (const row of rows) {
+    const evidenceId = String(row.id);
+    const evidenceType = String(row.evidence_type);
+    const details = parseDetails(row.details_json);
+    const bullets = evidenceType === 'experience' ? String(details?.highlights || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean) : [];
+    if (bullets.length) {
+      bullets.forEach((factText, bulletIndex) => {
+        const syntheticId = `${evidenceId}__bullet_${bulletIndex}`;
+        source.push({ id: syntheticId, evidenceType: 'achievement', factText });
+        lineage.set(syntheticId, { evidenceId, bulletIndex });
+      });
+    } else if (evidenceType !== 'experience') {
+      source.push({ id: evidenceId, evidenceType, factText: String(row.fact_text) });
+      lineage.set(evidenceId, { evidenceId, bulletIndex: null });
+    }
+  }
+  return { source, lineage };
+}
+
+function applyAcceptedWording(row: Row, accepted: Row[]): Row {
+  let factText = String(row.fact_text || '');
+  let details = parseDetails(row.details_json);
+  for (const suggestion of accepted) {
+    const value = String(suggestion.suggestion_text || '');
+    const marker = value.match(BULLET_SUGGESTION);
+    if (!marker) { factText = value; continue; }
+    const index = Number(marker[1]);
+    const replacement = marker[2].trim();
+    const bullets = String(details?.highlights || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    if (!bullets[index]) fail('INVALID_STATE_TRANSITION', 422);
+    bullets[index] = replacement;
+    details = { ...(details || {}), highlights: bullets.join('\n') };
+  }
+  if (String(row.evidence_type) === 'experience' && details) {
+    factText = [details.role, details.employer, details.location, details.startDate || details.dates, details.current === 'true' ? 'Present' : details.endDate, details.highlights]
+      .map((value) => String(value || '').trim()).filter(Boolean).join('\n');
+  }
+  return { ...row, fact_text: factText, details_json: details ? JSON.stringify(details) : row.details_json };
+}
+
 export function selectVersionDocument(evidence: Row[], sections: Row[], suggestions: Row[]): { evidence: Row[]; sections: Row[]; acceptedSuggestions: Row[] } {
   if (suggestions.some((item) => item.decision === 'pending')) throw new JourneyError('INVALID_STATE_TRANSITION', 409, 'Review each AI wording option before generating your resume.');
   const acceptedSuggestions = suggestions.filter((item) => item.decision === 'accepted');
-  const acceptedByEvidence = new Map<string, Row>();
+  const acceptedByEvidence = new Map<string, Row[]>();
   for (const suggestion of acceptedSuggestions) {
     const lineage = parseArray(suggestion.evidence_ids_json).filter((value): value is string => typeof value === 'string');
     assertAcceptedSuggestion('accepted', lineage);
-    if (lineage.length !== 1 || acceptedByEvidence.has(lineage[0])) fail('INVALID_STATE_TRANSITION', 422);
-    acceptedByEvidence.set(lineage[0], suggestion);
+    if (lineage.length !== 1) fail('INVALID_STATE_TRANSITION', 422);
+    const existing = acceptedByEvidence.get(lineage[0]) || [];
+    const isBullet = BULLET_SUGGESTION.test(String(suggestion.suggestion_text || ''));
+    if (!isBullet && existing.length > 0) fail('INVALID_STATE_TRANSITION', 422);
+    if (isBullet && existing.some((item) => !BULLET_SUGGESTION.test(String(item.suggestion_text || '')))) fail('INVALID_STATE_TRANSITION', 422);
+    const marker = String(suggestion.suggestion_text || '').match(BULLET_SUGGESTION);
+    if (marker && existing.some((item) => String(item.suggestion_text || '').match(BULLET_SUGGESTION)?.[1] === marker[1])) fail('INVALID_STATE_TRANSITION', 422);
+    acceptedByEvidence.set(lineage[0], [...existing, suggestion]);
   }
   const selectedEvidence = evidence.filter((item) => !Boolean(item.user_asserted) || Boolean(item.confirmed)).map((item) => {
-    const suggestion = acceptedByEvidence.get(String(item.id));
-    return suggestion ? { ...item, fact_text: suggestion.suggestion_text } : item;
+    const accepted = acceptedByEvidence.get(String(item.id));
+    return accepted?.length ? applyAcceptedWording(item, accepted) : item;
   });
   const existing = new Set(selectedEvidence.map((item) => String(item.id)));
   if ([...acceptedByEvidence].some(([evidenceId]) => !existing.has(evidenceId))) fail('INVALID_STATE_TRANSITION', 422);
@@ -561,16 +614,22 @@ export async function polishResumeDraft(request: Request, projectId: string): Pr
     await rateLimit(session.userId, 'resume_v2_polish', 10);
     const project = await ownedProject(session.userId, projectId);
     if (Number(project.version) !== expected) fail('VERSION_CONFLICT', 409);
-    const evidence = await db().prepare(`SELECT id,evidence_type,fact_text FROM resume_evidence_items
+    const evidence = await db().prepare(`SELECT id,evidence_type,fact_text,details_json FROM resume_evidence_items
       WHERE project_id=? AND user_id=? AND evidence_type IN ('summary','experience','project','projects')
         AND length(trim(fact_text))>0 ORDER BY created_at,id LIMIT 100`).bind(projectId, session.userId).all<Row>();
     if (!evidence.results.length) fail('INVALID_STATE_TRANSITION', 422);
-    const source = evidence.results.map((item) => ({ id: String(item.id), evidenceType: String(item.evidence_type), factText: String(item.fact_text) }));
-    const generated = await generateResumePolish(source, env());
+    const expanded = expandResumePolishEvidence(evidence.results);
+    if (!expanded.source.length) fail('INVALID_STATE_TRANSITION', 422);
+    if (expanded.source.length > 100) fail('INVALID_STATE_TRANSITION', 422);
+    const generated = await generateResumePolish(expanded.source, env());
     const at = now();
     const writeToken = id('resume_polish');
     const nextVersion = expected + 1;
-    const suggestions = generated.map((item) => ({ id: id('resume_suggestion'), evidenceIds: [item.evidenceId], suggestionText: item.suggestionText, decision: 'pending' as const, version: 1 }));
+    const suggestions = generated.map((item) => {
+      const lineage = expanded.lineage.get(item.evidenceId);
+      if (!lineage) fail('INVALID_STATE_TRANSITION', 500);
+      return { id: id('resume_suggestion'), evidenceIds: [lineage.evidenceId], suggestionText: lineage.bulletIndex === null ? item.suggestionText : `[aict-bullet:${lineage.bulletIndex}]\n${item.suggestionText}`, decision: 'pending' as const, version: 1 };
+    });
     const response = { id: projectId, projectId, $etag: formatResumeEtag(nextVersion), projectVersion: nextVersion, suggestions };
     const statements: ReturnType<JourneyDb['prepare']>[] = [
       db().prepare(`UPDATE resume_projects_v2 SET version=version+1,updated_at=?,draft_write_token=? WHERE id=? AND user_id=? AND version=?

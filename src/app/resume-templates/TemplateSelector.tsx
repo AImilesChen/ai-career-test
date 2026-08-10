@@ -34,13 +34,13 @@ const templates: readonly Template[] = [
   {
     id: 'modern', href: '/workspace/resumes/new?template=modern', name: 'Modern Professional', category: 'Product & business', filter: 'modern-business',
     fit: 'For product, consulting, and cross-functional roles that need clear hierarchy without visual noise.', density: 'Balanced density', style: 'Teal accent', recommended: true,
-    structure: ['Strong role headline', 'Compact skills summary', 'Evidence-led experience'],
+    structure: ['Teal visual accent', 'Balanced page margins', 'Readable single-column flow'],
     sample: { role: 'Senior Product Manager', company: 'Northstar Labs · 2021–Present', summary: 'Product leader translating customer evidence into focused launches.', achievement: 'Led a cross-functional launch that improved activation by 24%.', skills: 'Product strategy · Research · Analytics' },
   },
   {
     id: 'classic', href: '/workspace/resumes/new?template=classic', name: 'Classic Business', category: 'Finance & operations', filter: 'classic-formal',
     fit: 'For finance, administration, operations, and employers that expect familiar chronology.', density: 'Standard density', style: 'Monochrome',
-    structure: ['Conventional section order', 'Readable type scale', 'Direct chronology'],
+    structure: ['Monochrome styling', 'Standard page margins', 'Readable single-column flow'],
     sample: { role: 'Operations Manager', company: 'Meridian Group · 2019–Present', summary: 'Operations leader improving reliable delivery across distributed teams.', achievement: 'Reduced monthly close time by 18% through documented workflows.', skills: 'Operations · Planning · Process improvement' },
   },
   {
@@ -52,25 +52,25 @@ const templates: readonly Template[] = [
   {
     id: 'executive', href: '/workspace/resumes/new?template=executive', name: 'Executive', category: 'Leadership', filter: 'classic-formal',
     fit: 'For directors and senior leaders who need strategic scope, ownership, and outcomes to lead.', density: 'Selective detail', style: 'Navy signature',
-    structure: ['Leadership profile first', 'Outcome-led experience', 'Executive visual rhythm'],
+    structure: ['Navy visual accent', 'Selective spacing', 'Executive visual rhythm'],
     sample: { role: 'Director of Strategy', company: 'Aster Holdings · 2018–Present', summary: 'Strategy leader aligning investment, operations, and market expansion.', achievement: 'Directed a three-market launch with $8M in approved investment.', skills: 'Strategy · Portfolio planning · Leadership' },
   },
   {
     id: 'tech', href: '/workspace/resumes/new?template=tech', name: 'Tech Compact', category: 'Engineering & data', filter: 'technical',
     fit: 'For engineering and data candidates who need more verified projects and skills on each page.', density: 'Compact density', style: 'Cobalt accent',
-    structure: ['Skills near the header', 'Compact project evidence', 'Dense but readable spacing'],
+    structure: ['Compact typography', 'Reduced page margins', 'Dense but readable spacing'],
     sample: { role: 'Software Engineer', company: 'Signal Works · 2022–Present', summary: 'Backend engineer building observable services and reliable data paths.', achievement: 'Reduced API latency by 35% while maintaining documented SLOs.', skills: 'TypeScript · APIs · SQL · Observability' },
   },
   {
     id: 'career-switcher', href: '/workspace/resumes/new?template=career-switcher', name: 'Career Switcher', category: 'Changing direction', filter: 'career-change',
     fit: 'For candidates repositioning verified experience around transferable skills and a new target role.', density: 'Summary led', style: 'Plum accent',
-    structure: ['Transferable profile first', 'Relevant skills bridge', 'Evidence over job-title matching'],
+    structure: ['Plum visual accent', 'Summary-friendly spacing', 'Readable single-column flow'],
     sample: { role: 'Project Coordinator', company: 'Transitioning from education', summary: 'Facilitator applying planning, stakeholder, and delivery skills to project work.', achievement: 'Coordinated a 12-person program delivered on schedule across four teams.', skills: 'Planning · Facilitation · Stakeholders' },
   },
   {
     id: 'graduate', href: '/workspace/resumes/new?template=graduate', name: 'Graduate', category: 'Early career', filter: 'early-career',
     fit: 'For graduates and interns who need education, projects, and emerging evidence to carry the story.', density: 'Guided spacing', style: 'Forest accent',
-    structure: ['Education and projects emphasized', 'Coursework kept secondary', 'Early evidence made scannable'],
+    structure: ['Forest visual accent', 'Guided section spacing', 'Readable single-column flow'],
     sample: { role: 'Marketing Graduate', company: 'State University · Class of 2026', summary: 'Early-career marketer with project evidence in research and campaign analysis.', achievement: 'Analyzed 1,200 survey responses for a capstone launch plan.', skills: 'Research · Campaigns · Data analysis' },
   },
   {
@@ -82,25 +82,25 @@ const templates: readonly Template[] = [
   {
     id: 'sales-impact', href: '/workspace/resumes/new?template=sales-impact', name: 'Sales Impact', category: 'Sales & growth', filter: 'modern-business',
     fit: 'For sales, partnerships, and growth candidates whose strongest evidence is revenue, pipeline, and conversion impact.', density: 'Metrics forward', style: 'Burgundy band',
-    structure: ['Commercial result first', 'Prominent quantified wins', 'Fast account-level scanning'],
+    structure: ['Burgundy visual band', 'Compact metric-friendly typography', 'Fast single-column scanning'],
     sample: { role: 'Enterprise Account Executive', company: 'Arc Revenue · 2021–Present', summary: 'Enterprise seller building durable pipeline through disciplined discovery and account planning.', achievement: 'Closed $1.4M in new annual revenue at 118% of target.', skills: 'Enterprise sales · Pipeline · Negotiation' },
   },
   {
     id: 'project-portfolio', href: '/workspace/resumes/new?template=project-portfolio', name: 'Project Portfolio', category: 'Projects & delivery', filter: 'technical',
-    fit: 'For product, design, consulting, and technical candidates who need selected projects to carry the evidence.', density: 'Split evidence', style: 'Indigo rail',
-    structure: ['Project-led main column', 'Skills in a compact side column', 'Outcome and role shown together'],
+    fit: 'For product, design, consulting, and technical candidates who want an indigo project-friendly visual theme.', density: 'Balanced density', style: 'Indigo rail',
+    structure: ['Indigo page rail', 'Project-friendly spacing', 'Readable single-column flow'],
     sample: { role: 'Product Designer', company: 'Independent portfolio · 2022–Present', summary: 'Designer turning research findings into accessible product flows and measurable outcomes.', achievement: 'Redesigned onboarding and increased first-task completion by 31%.', skills: 'Product design · Research · Prototyping' },
   },
   {
     id: 'academic-research', href: '/workspace/resumes/new?template=academic-research', name: 'Academic Research', category: 'Research & education', filter: 'classic-formal',
     fit: 'For research, policy, education, and graduate applications where education and rigorous project context matter.', density: 'Formal detail', style: 'Ink serif',
-    structure: ['Education receives early emphasis', 'Research context stays readable', 'Conservative scholarly rhythm'],
+    structure: ['Conservative visual accent', 'Formal section spacing', 'Readable single-column flow'],
     sample: { role: 'Research Associate', company: 'Civic Policy Institute · 2021–Present', summary: 'Mixed-methods researcher translating complex evidence into clear policy recommendations.', achievement: 'Co-authored a regional labor study using 18,000 anonymized records.', skills: 'Research methods · Policy · Statistics' },
   },
   {
-    id: 'one-page-focus', href: '/workspace/resumes/new?template=one-page-focus', name: 'One-Page Focus', category: 'Concise experience', filter: 'technical',
-    fit: 'For experienced candidates who need a dense one-page presentation with minimal decoration and no wasted space.', density: 'High density', style: 'Graphite edge',
-    structure: ['Tight one-page rhythm', 'Compact skills alongside evidence', 'Short section transitions'],
+    id: 'one-page-focus', href: '/workspace/resumes/new?template=one-page-focus', name: 'Compact Focus', category: 'Concise experience', filter: 'technical',
+    fit: 'For experienced candidates who want compact styling with minimal decoration and reduced page spacing.', density: 'High density', style: 'Graphite edge',
+    structure: ['Compact typography', 'Reduced page margins', 'Short section transitions'],
     sample: { role: 'Data Operations Lead', company: 'Metric House · 2019–Present', summary: 'Operations lead improving data quality, reporting speed, and accountable delivery.', achievement: 'Cut weekly reporting time from nine hours to two through workflow automation.', skills: 'Data operations · SQL · Automation' },
   },
 ];

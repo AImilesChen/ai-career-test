@@ -15,7 +15,7 @@ describe('Resume Templates contextual conversion', () => {
     expect(html.match(/<span>ATS-friendly<\/span>/g)).toHaveLength(12);
     expect(html.match(/Quick preview/g)).toHaveLength(12);
     expect(html).not.toContain('Best when you want');
-    for (const template of ['Modern Professional', 'Classic Business', 'Minimal Elegant', 'Executive', 'Tech Compact', 'Career Switcher', 'Graduate', 'Contemporary Clean', 'Sales Impact', 'Project Portfolio', 'Academic Research', 'One-Page Focus']) {
+    for (const template of ['Modern Professional', 'Classic Business', 'Minimal Elegant', 'Executive', 'Tech Compact', 'Career Switcher', 'Graduate', 'Contemporary Clean', 'Sales Impact', 'Project Portfolio', 'Academic Research', 'Compact Focus']) {
       expect(html).toContain(`Use ${template}`);
     }
   });

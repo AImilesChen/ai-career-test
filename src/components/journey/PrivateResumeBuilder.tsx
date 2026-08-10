@@ -292,6 +292,13 @@ export function NewResumeProject() {
   </main>;
 }
 
+const DEFAULT_RESUME_SECTION_ORDER = ['summary', 'experience', 'skills', 'project', 'education', 'certification', 'language', 'award', 'custom'];
+
+function displaySuggestion(suggestionText: string): { bulletIndex: number | null; text: string } {
+  const match = suggestionText.match(/^\[aict-bullet:(\d+)\]\n([\s\S]+)$/);
+  return match ? { bulletIndex: Number(match[1]), text: match[2] } : { bulletIndex: null, text: suggestionText };
+}
+
 export function ResumeEditor({ projectId }: { projectId: string }) {
   const searchParams = useSearchParams();
   const returnTo = coverLetterReturn(searchParams);
@@ -308,11 +315,17 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   };
 
   const [payload, setPayload] = useState<EditorPayload | null>(null);
-  const [profile, setProfile] = useState<Details>({ fullName: '', email: '', phone: '', targetRole: '', summary: '' });
+  const [profile, setProfile] = useState<Details>({ fullName: '', email: '', phone: '', targetRole: '', location: '', linkedin: '', portfolio: '', github: '', summary: '' });
   const [skills, setSkills] = useState('');
   const [experiences, setExperiences] = useState<Entry[]>([]);
   const [projects, setProjects] = useState<Entry[]>([]);
   const [education, setEducation] = useState<Entry[]>([]);
+  const [certifications, setCertifications] = useState<Entry[]>([]);
+  const [languages, setLanguages] = useState<Entry[]>([]);
+  const [awards, setAwards] = useState<Entry[]>([]);
+  const [customSections, setCustomSections] = useState<Entry[]>([]);
+  const [sectionOrder, setSectionOrder] = useState<string[]>(DEFAULT_RESUME_SECTION_ORDER);
+  const [hiddenSections, setHiddenSections] = useState<string[]>([]);
   const [template, setTemplate] = useState<ResumeTemplate>('modern');
   const [wordingMode, setWordingMode] = useState<'original' | 'ai'>('original');
   const [suggestions, setSuggestions] = useState<SavedSuggestion[]>([]);
@@ -321,6 +334,8 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   const [action, setAction] = useState<'polish' | 'decision' | 'generate' | 'download' | null>(null);
   const [message, setMessage] = useState('');
   const [generatedVersionId, setGeneratedVersionId] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const etagRef = useRef('"resume-1"');
   const versionRef = useRef(1);
   const loadedRef = useRef(false);
@@ -332,6 +347,7 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
   const markOutputChanged = () => {
     setAccuracyConfirmed(false);
     setGeneratedVersionId(null);
+    setPreviewUrl((current) => { if (current?.startsWith('blob:')) URL.revokeObjectURL(current); return null; });
   };
   const updateProfile = (name: string, value: string) => { markOutputChanged(); setProfile((current) => ({ ...current, [name]: value })); };
   const updateEntry = (setter: React.Dispatch<React.SetStateAction<Entry[]>>, entryId: string, name: string, value: string) => { markOutputChanged(); setter((items) => items.map((item) => item.id === entryId ? { ...item, details: { ...item.details, [name]: value } } : item)); };
@@ -362,12 +378,25 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       setExperiences(byType('experience').map((item) => ({ id: item.id, details: item.details || { highlights: item.factText } })));
       setProjects(next.evidence.filter((item) => item.evidenceType === 'project' || item.evidenceType === 'projects').map((item) => ({ id: item.id, evidenceType: item.evidenceType, details: item.details || { highlights: item.factText } })));
       setEducation(byType('education').map((item) => ({ id: item.id, details: item.details || { school: item.factText } })));
+      setCertifications(byType('certification').map((item) => ({ id: item.id, details: item.details || { name: item.factText } })));
+      setLanguages(byType('language').map((item) => ({ id: item.id, details: item.details || { name: item.factText } })));
+      setAwards(byType('award').map((item) => ({ id: item.id, details: item.details || { name: item.factText } })));
+      setCustomSections(byType('custom').map((item) => ({ id: item.id, details: item.details || { content: item.factText } })));
+      const savedOrder = (next.sections || []).map((item) => item.sectionType === 'projects' ? 'project' : item.sectionType).filter((value, index, values) => values.indexOf(value) === index);
+      setSectionOrder([...savedOrder, ...DEFAULT_RESUME_SECTION_ORDER.filter((item) => !savedOrder.includes(item))]);
+      const representedTypes = new Set((next.sections || []).map((item) => item.sectionType === 'projects' ? 'project' : item.sectionType));
+      const hasEvidenceType = (kind: string) => kind === 'project' ? byType('project').length > 0 || byType('projects').length > 0 : byType(kind).length > 0;
+      setHiddenSections(DEFAULT_RESUME_SECTION_ORDER.filter((kind) => hasEvidenceType(kind) && !representedTypes.has(kind)));
       loadedRef.current = true;
       setStatus('idle');
     } catch { setStatus('error'); setMessage('Your resume could not be loaded. Try again.'); }
   }, [projectId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => () => {
+    if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   const draft = useMemo(() => {
     const evidence: Array<{ id: string; evidenceType: string; factText: string; details?: Details; sourceType?: string; userAsserted?: boolean; confirmed?: boolean }> = [];
@@ -383,12 +412,16 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
     const profileItem = existingByType('profile');
     const summaryItem = existingByType('summary');
     const skillsItem = existingByType('skills');
-    add(profileItem?.id || `resume_evidence_profile_${projectKey}`, 'profile', profile, [profile.fullName, profile.email, profile.phone, profile.targetRole]);
+    add(profileItem?.id || `resume_evidence_profile_${projectKey}`, 'profile', profile, [profile.fullName, profile.email, profile.phone, profile.location, profile.linkedin, profile.portfolio, profile.github, profile.targetRole]);
     if (profile.summary.trim()) add(summaryItem?.id || `resume_evidence_summary_${projectKey}`, 'summary', { summary: profile.summary }, [profile.summary]);
     if (skills.trim()) add(skillsItem?.id || `resume_evidence_skills_${projectKey}`, 'skills', { skills }, [skills]);
-    experiences.forEach((item) => add(item.id, 'experience', item.details, [item.details.role, item.details.employer, item.details.dates, item.details.highlights]));
+    experiences.forEach((item) => add(item.id, 'experience', item.details, [item.details.role, item.details.employer, item.details.location, item.details.startDate || item.details.dates, item.details.current === 'true' ? 'Present' : item.details.endDate, item.details.highlights]));
     projects.forEach((item) => add(item.id, item.evidenceType === 'projects' ? 'projects' : 'project', item.details, [item.details.name, item.details.role, item.details.link, item.details.highlights]));
     education.forEach((item) => add(item.id, 'education', item.details, [item.details.school, item.details.qualification, item.details.dates]));
+    certifications.forEach((item) => add(item.id, 'certification', item.details, [item.details.name, item.details.issuer, item.details.date]));
+    languages.forEach((item) => add(item.id, 'language', item.details, [item.details.name, item.details.level]));
+    awards.forEach((item) => add(item.id, 'award', item.details, [item.details.name, item.details.issuer, item.details.date]));
+    customSections.forEach((item) => add(item.id, 'custom', item.details, [item.details.title, item.details.content]));
     const representedIds = new Set([
       profileItem?.id,
       summaryItem?.id,
@@ -396,6 +429,10 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       ...experiences.map((item) => item.id),
       ...projects.map((item) => item.id),
       ...education.map((item) => item.id),
+      ...certifications.map((item) => item.id),
+      ...languages.map((item) => item.id),
+      ...awards.map((item) => item.id),
+      ...customSections.map((item) => item.id),
     ].filter((value): value is string => Boolean(value)));
     const preserved = (payload?.evidence || []).filter((item) => !representedIds.has(item.id));
     const preservedIds = new Set(preserved.map((item) => item.id));
@@ -414,8 +451,17 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       const evidenceIds = item.evidenceIds.filter((evidenceId) => preservedIds.has(evidenceId));
       if (evidenceIds.length) sections.push({ ...item, evidenceIds, position: sections.length });
     }
-    return { evidence, sections, template };
-  }, [profile, skills, experiences, projects, education, template, projectId, payload]);
+    const normalizedType = (kind: string) => kind === 'projects' ? 'project' : kind;
+    const visibleSections = sections
+      .filter((item) => item.sectionType === 'profile' || !hiddenSections.includes(normalizedType(item.sectionType)))
+      .sort((a, b) => {
+        if (a.sectionType === 'profile') return -1;
+        if (b.sectionType === 'profile') return 1;
+        return sectionOrder.indexOf(normalizedType(a.sectionType)) - sectionOrder.indexOf(normalizedType(b.sectionType));
+      })
+      .map((item, position) => ({ ...item, position }));
+    return { evidence, sections: visibleSections, template };
+  }, [profile, skills, experiences, projects, education, certifications, languages, awards, customSections, sectionOrder, hiddenSections, template, projectId, payload]);
 
   const draftContentHash = useMemo(() => JSON.stringify({ evidence: draft.evidence, sections: draft.sections }), [draft.evidence, draft.sections]);
 
@@ -481,11 +527,12 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
     if (!profile.fullName.trim()) items.push('Full name');
     if (!profile.email.trim() && !profile.phone.trim()) items.push('Email or phone');
     if (!profile.targetRole.trim()) items.push('Target role');
-    const hasContent = Boolean(profile.summary.trim() || skills.trim() || experiences.some((item) => Object.values(item.details).some((value) => value.trim())) || projects.some((item) => Object.values(item.details).some((value) => value.trim())) || education.some((item) => Object.values(item.details).some((value) => value.trim())));
+    const hasEntryContent = (items: Entry[]) => items.some((item) => Object.values(item.details).some((value) => value.trim()));
+    const hasContent = Boolean(profile.summary.trim() || skills.trim() || hasEntryContent(experiences) || hasEntryContent(projects) || hasEntryContent(education) || hasEntryContent(certifications) || hasEntryContent(languages) || hasEntryContent(awards) || hasEntryContent(customSections));
     if (!hasContent) items.push('At least one content section');
     if (!accuracyConfirmed) items.push('Truth confirmation');
     return items;
-  }, [profile, skills, experiences, projects, education, accuracyConfirmed]);
+  }, [profile, skills, experiences, projects, education, certifications, languages, awards, customSections, accuracyConfirmed]);
 
   const improve = async () => {
     markOutputChanged();
@@ -524,12 +571,27 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
     finally { setAction(null); }
   };
 
+  const preparePreview = async (versionId: string): Promise<string> => {
+    const response = await checkedFetch(`/v1/resume-versions/${versionId}/exports`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem() }, body: JSON.stringify({ template }),
+    });
+    const next = await response.json() as { export?: { downloadUrl?: string } };
+    const downloadUrl = next.export?.downloadUrl;
+    if (!response.ok || !downloadUrl) throw new Error('preview');
+    const pdfResponse = await fetch(downloadUrl, { credentials: 'same-origin' });
+    if (!pdfResponse.ok) throw new Error('preview');
+    const blobUrl = URL.createObjectURL(await pdfResponse.blob());
+    setPreviewUrl((current) => { if (current?.startsWith('blob:')) URL.revokeObjectURL(current); return blobUrl; });
+    return blobUrl;
+  };
+
   const generate = async () => {
     if (missing.length) return;
     setAction('generate'); setMessage('');
+    const contentChangedBeforeSave = lastSavedContentHashRef.current !== draftContentHash;
     if (!await saveDraft(true)) { setAction(null); return; }
     try {
-      const pending = suggestions.filter((item) => item.decision === 'pending');
+      const pending = (contentChangedBeforeSave ? [] : suggestions).filter((item) => item.decision === 'pending');
       for (const suggestion of pending) {
         const response = await checkedFetch(`/v1/resume-suggestions/${suggestion.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem(), 'If-Match': `"${suggestion.version}"` }, body: JSON.stringify({ decision: 'rejected' }),
@@ -547,25 +609,43 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
       if (!response.ok) throw new Error('generate');
       versionRef.current = Number(next.projectVersion || versionRef.current + 1);
       etagRef.current = next.$etag || `"${versionRef.current}"`;
-      setGeneratedVersionId(next.version?.id || next.id || 'latest');
+      const versionId = next.version?.id || next.id;
+      if (!versionId) throw new Error('generate');
+      setGeneratedVersionId(versionId);
       setSuggestions((items) => items.map((item) => item.decision === 'pending' ? { ...item, decision: 'rejected' } : item));
-      setMessage('Your resume is ready. Preview it or download the PDF.');
+      try {
+        await preparePreview(versionId);
+        setMessage('Your resume is ready. Review the preview, then download the PDF.');
+        window.setTimeout(() => previewRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
+      } catch {
+        setMessage('Your resume was generated, but the PDF preview could not be prepared. Use Preview or Download PDF to try the export again.');
+      }
     } catch { setMessage('Your resume could not be generated. Your information is safe—try again.'); }
     finally { setAction(null); }
+  };
+
+  const showPreview = async () => {
+    if (!generatedVersionId) return;
+    if (!previewUrl) {
+      setAction('download'); setMessage('');
+      try { await preparePreview(generatedVersionId); }
+      catch { setMessage('The PDF preview could not be prepared. Try again.'); }
+      finally { setAction(null); }
+    }
+    window.setTimeout(() => previewRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
   };
 
   const download = async () => {
     if (!generatedVersionId) return;
     setAction('download'); setMessage('');
     try {
-      const response = await checkedFetch(`/v1/resume-versions/${generatedVersionId}/exports`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': idem() }, body: JSON.stringify({ template }),
-      });
-      const next = await response.json() as { export?: { downloadUrl?: string } };
-      if (!response.ok) throw new Error('download');
-      const url = next.export?.downloadUrl;
-      if (url) window.location.assign(url);
-      else setMessage('Your PDF is ready in this private workspace.');
+      const url = previewUrl || await preparePreview(generatedVersionId);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${payload?.project.title || 'resume'}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
     } catch { setMessage('The PDF could not be prepared. Try again.'); }
     finally { setAction(null); }
   };
@@ -578,18 +658,24 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
     { value: 'contemporary-clean', name: 'Modern', use: 'A clean visual hierarchy for product, creative, and growth roles.' },
     { value: 'executive', name: 'Executive', use: 'Leadership emphasis for senior and management roles.' },
   ];
-
+  const templateSuggestion = /engineer|developer|data|technical/i.test(profile.targetRole) ? 'Tech Compact' : /student|graduate|intern/i.test(profile.targetRole) ? 'Graduate' : /director|head|executive|vp/i.test(profile.targetRole) ? 'Executive' : 'ATS Professional';
+  const taskbarStatus = missing.length ? `Missing: ${missing.join(', ')}` : generatedVersionId ? 'Ready to regenerate' : 'Ready to generate';
   return <div className="workspace-shell resume-guided-shell">
     <header className="resume-guided-header"><div><p className="eyebrow">Private Resume Builder</p><h1>{payload.project.title}</h1><p className="workspace-lede">Fill in your information once, choose a style, and generate a private PDF.</p></div><Link className="button button-secondary" href="/workspace/resumes">Back to resumes</Link></header>
+    <section className="resume-taskbar" role="region" aria-label="Resume completion">
+      <div><span>Save status</span><strong>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</strong></div>
+      <div className="resume-taskbar-missing"><span>Current status</span><strong>{taskbarStatus}</strong></div>
+      <div className="resume-taskbar-actions"><button className="button button-primary" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{generatedVersionId ? 'Regenerate resume' : 'Generate resume'}</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void showPreview()}>Preview</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>Download PDF</button></div>
+    </section>
     <div className="resume-guided-grid">
       <main className="workspace-main-column" inert={action !== null}>
         <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>1</span><div><h2>Contact & target role</h2><p>Required information used at the top of your resume.</p></div></div>
-          <div className="resume-field-grid"><label>Full name<input value={profile.fullName} onChange={(event) => updateProfile('fullName', event.target.value)} autoComplete="name" /></label><label>Email<input type="email" value={profile.email} onChange={(event) => updateProfile('email', event.target.value)} autoComplete="email" /></label><label>Phone<input value={profile.phone} onChange={(event) => updateProfile('phone', event.target.value)} autoComplete="tel" /></label><label>Target role<input value={profile.targetRole} onChange={(event) => updateProfile('targetRole', event.target.value)} /></label></div>
+          <div className="resume-field-grid"><label>Full name<input value={profile.fullName} onChange={(event) => updateProfile('fullName', event.target.value)} autoComplete="name" /></label><label>Email<input type="email" value={profile.email} onChange={(event) => updateProfile('email', event.target.value)} autoComplete="email" /></label><label>Phone<input value={profile.phone} onChange={(event) => updateProfile('phone', event.target.value)} autoComplete="tel" /></label><label>Target role<input value={profile.targetRole} onChange={(event) => updateProfile('targetRole', event.target.value)} /></label><label>Location<input value={profile.location} onChange={(event) => updateProfile('location', event.target.value)} autoComplete="address-level2" /></label><label>LinkedIn<input type="url" value={profile.linkedin} onChange={(event) => updateProfile('linkedin', event.target.value)} placeholder="https://linkedin.com/in/..." /></label><label>Portfolio or website<input type="url" value={profile.portfolio} onChange={(event) => updateProfile('portfolio', event.target.value)} /></label><label>GitHub<input type="url" value={profile.github} onChange={(event) => updateProfile('github', event.target.value)} /></label></div>
           <label>Professional summary<textarea rows={4} value={profile.summary} onChange={(event) => updateProfile('summary', event.target.value)} placeholder="A short overview of your experience and strengths." /></label>
         </section>
         <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>2</span><div><h2>Work experience</h2><p>Add your most relevant roles. You can skip this section.</p></div></div>
-          {experiences.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Experience {index + 1}</h3><div className="resume-field-grid"><label>Job title<input value={entry.details.role || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'role', event.target.value)} /></label><label>Employer<input value={entry.details.employer || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'employer', event.target.value)} /></label><label>Dates<input value={entry.details.dates || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'dates', event.target.value)} placeholder="2022–Present" /></label></div><label>Highlights<textarea rows={4} value={entry.details.highlights || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'highlights', event.target.value)} /></label></div>)}
-          <button className="button button-secondary" type="button" onClick={() => addEntry(setExperiences, 'experience', { role: '', employer: '', dates: '', highlights: '' })}>Add another experience</button>
+          {experiences.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Experience {index + 1}</h3><div className="resume-field-grid"><label>Job title<input value={entry.details.role || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'role', event.target.value)} /></label><label>Employer<input value={entry.details.employer || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'employer', event.target.value)} /></label><label>Work location<input value={entry.details.location || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'location', event.target.value)} /></label><label>Start date<input value={entry.details.startDate || entry.details.dates || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'startDate', event.target.value)} placeholder="Jan 2022" /></label><label>End date<input value={entry.details.endDate || ''} disabled={entry.details.current === 'true'} onChange={(event) => updateEntry(setExperiences, entry.id, 'endDate', event.target.value)} placeholder="Mar 2025" /></label></div><label className="resume-inline-check"><input type="checkbox" checked={entry.details.current === 'true'} onChange={(event) => updateEntry(setExperiences, entry.id, 'current', String(event.target.checked))} /> Current role</label><label>Achievement bullets<textarea aria-label="Achievement bullets" rows={5} value={entry.details.highlights || ''} onChange={(event) => updateEntry(setExperiences, entry.id, 'highlights', event.target.value)} placeholder="One achievement per line. Start with an action and include the result when known." /></label></div>)}
+          <button className="button button-secondary" type="button" onClick={() => addEntry(setExperiences, 'experience', { role: '', employer: '', location: '', startDate: '', endDate: '', current: 'false', highlights: '' })}>Add another experience</button>
         </section>
         <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>3</span><div><h2>Skills</h2><p>List skills that support your target role.</p></div></div><label>Skills<textarea rows={4} value={skills} onChange={(event) => { markOutputChanged(); setSkills(event.target.value); }} placeholder="Product strategy, user research, analytics" /></label></section>
         <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>4</span><div><h2>Projects</h2><p>Add selected work, portfolio projects, or independent projects. Optional.</p></div></div>
@@ -600,16 +686,25 @@ export function ResumeEditor({ projectId }: { projectId: string }) {
           {education.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Education {index + 1}</h3><div className="resume-field-grid"><label>School or provider<input value={entry.details.school || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'school', event.target.value)} /></label><label>Qualification<input value={entry.details.qualification || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'qualification', event.target.value)} /></label><label>Dates<input value={entry.details.dates || ''} onChange={(event) => updateEntry(setEducation, entry.id, 'dates', event.target.value)} /></label></div></div>)}
           <button className="button button-secondary" type="button" onClick={() => addEntry(setEducation, 'education', { school: '', qualification: '', dates: '' })}>Add education</button>
         </section>
+        <section className="journey-card resume-form-section"><div className="resume-section-heading"><span>6</span><div><h2>Additional sections</h2><p>Add only sections that strengthen this application.</p></div></div>
+          {certifications.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Certification {index + 1}</h3><div className="resume-field-grid"><label>Certification name<input value={entry.details.name || ''} onChange={(event) => updateEntry(setCertifications, entry.id, 'name', event.target.value)} /></label><label>Issuer<input value={entry.details.issuer || ''} onChange={(event) => updateEntry(setCertifications, entry.id, 'issuer', event.target.value)} /></label><label>Date<input value={entry.details.date || ''} onChange={(event) => updateEntry(setCertifications, entry.id, 'date', event.target.value)} /></label></div></div>)}
+          {languages.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Language {index + 1}</h3><div className="resume-field-grid"><label>Language<input value={entry.details.name || ''} onChange={(event) => updateEntry(setLanguages, entry.id, 'name', event.target.value)} /></label><label>Proficiency<input value={entry.details.level || ''} onChange={(event) => updateEntry(setLanguages, entry.id, 'level', event.target.value)} /></label></div></div>)}
+          {awards.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Award {index + 1}</h3><div className="resume-field-grid"><label>Award name<input value={entry.details.name || ''} onChange={(event) => updateEntry(setAwards, entry.id, 'name', event.target.value)} /></label><label>Award issuer<input value={entry.details.issuer || ''} onChange={(event) => updateEntry(setAwards, entry.id, 'issuer', event.target.value)} /></label><label>Award date<input value={entry.details.date || ''} onChange={(event) => updateEntry(setAwards, entry.id, 'date', event.target.value)} /></label></div></div>)}
+          {customSections.map((entry, index) => <div className="resume-entry" key={entry.id}><h3>Custom section {index + 1}</h3><label>Section title<input value={entry.details.title || ''} onChange={(event) => updateEntry(setCustomSections, entry.id, 'title', event.target.value)} /></label><label>Section content<textarea rows={4} value={entry.details.content || ''} onChange={(event) => updateEntry(setCustomSections, entry.id, 'content', event.target.value)} /></label></div>)}
+          <div className="button-row resume-additional-actions"><button className="button button-secondary" type="button" onClick={() => addEntry(setCertifications, 'certification', { name: '', issuer: '', date: '' })}>Add certification</button><button className="button button-secondary" type="button" onClick={() => addEntry(setLanguages, 'language', { name: '', level: '' })}>Add language</button><button className="button button-secondary" type="button" onClick={() => addEntry(setAwards, 'award', { name: '', issuer: '', date: '' })}>Add award</button><button className="button button-secondary" type="button" onClick={() => addEntry(setCustomSections, 'custom', { title: '', content: '' })}>Add custom section</button></div>
+        </section>
+        <fieldset className="journey-card resume-section-organizer"><legend>Resume section order and visibility</legend><p>Move sections into the order you want in the generated resume, or hide one without deleting its saved content.</p>{sectionOrder.map((kind, index) => <div key={kind}><strong>{({ summary: 'Summary', experience: 'Experience', skills: 'Skills', project: 'Projects', education: 'Education', certification: 'Certifications', language: 'Languages', award: 'Awards', custom: 'Custom sections' } as Record<string, string>)[kind] || kind}</strong><div className="button-row"><button type="button" className="button button-secondary" disabled={index === 0} onClick={() => { markOutputChanged(); setSectionOrder((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; }); }}>Move up</button><button type="button" className="button button-secondary" disabled={index === sectionOrder.length - 1} onClick={() => { markOutputChanged(); setSectionOrder((items) => { const next = [...items]; [next[index], next[index + 1]] = [next[index + 1], next[index]]; return next; }); }}>Move down</button><button type="button" className="button button-secondary" onClick={() => { markOutputChanged(); setHiddenSections((items) => items.includes(kind) ? items.filter((item) => item !== kind) : [...items, kind]); }}>{hiddenSections.includes(kind) ? 'Show' : 'Hide'}</button></div></div>)}</fieldset>
       </main>
       <aside className="workspace-side-column resume-build-panel">
         <section className="journey-card"><p className="eyebrow">Wording</p><h2>Choose your wording</h2><label className="resume-choice"><input aria-label="Keep my original wording" type="radio" name="wording" checked={wordingMode === 'original'} disabled={action !== null} onChange={() => setWordingMode('original')} /> <span><strong>Keep my original wording</strong><small>Generate without AI. You can edit any field first.</small></span></label><label className="resume-choice"><input aria-label="Improve my resume with AI" type="radio" name="wording" checked={wordingMode === 'ai'} disabled={action !== null} onChange={() => setWordingMode('ai')} /> <span><strong>Improve my resume with AI</strong><small>Optional. AI may improve clarity and ATS phrasing, but cannot add facts.</small></span></label>
           {wordingMode === 'ai' && <button className="button button-secondary" type="button" disabled={action !== null || !draft.evidence.some((item) => ['summary', 'experience', 'project', 'projects'].includes(item.evidenceType) && item.factText.trim())} onClick={() => void improve()}>{action === 'polish' ? 'Improving…' : 'Improve my wording'}</button>}
           {wordingMode === 'ai' && <p className="journey-note">Only your summary, experience highlights, and project text are sent to the configured AI provider. Contact details, skills, education, and unsupported legacy fields stay private. AI must not invent facts; review every change before using it.</p>}
-          {suggestions.map((suggestion) => { const original = draft.evidence.find((item) => item.id === suggestion.evidenceIds[0])?.factText || ''; return <article className="resume-wording-review" key={suggestion.id}><div><strong>Original</strong><p>{original}</p></div><div><strong>AI option</strong><SafeStructuredText value={suggestion.suggestionText} /></div><div className="button-row"><button className="button button-secondary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'rejected')}>Use original</button><button className="button button-primary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'accepted')}>Use AI wording</button></div></article>; })}
+          {suggestions.map((suggestion) => { const source = draft.evidence.find((item) => item.id === suggestion.evidenceIds[0]); const display = displaySuggestion(suggestion.suggestionText); const original = display.bulletIndex === null ? source?.factText || '' : String(source?.details?.highlights || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean)[display.bulletIndex] || ''; return <article className="resume-wording-review" key={suggestion.id}><div><strong>{display.bulletIndex === null ? 'Original' : `Original achievement ${display.bulletIndex + 1}`}</strong><p>{original}</p></div><div><strong>AI option</strong><SafeStructuredText value={display.text} /></div><div className="button-row"><button className="button button-secondary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'rejected')}>Use original</button><button className="button button-primary" type="button" disabled={action !== null} onClick={() => void decideSuggestion(suggestion, 'accepted')}>Use AI wording</button></div></article>; })}
         </section>
-        <fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend>{templateOptions.map((option) => <label className={`resume-template-card${template === option.value ? ' is-selected' : ''}`} key={option.value}><input type="radio" name="template" value={option.value} checked={template === option.value} onChange={() => { markOutputChanged(); setTemplate(option.value); }} /><span><strong>{option.name}</strong><small>{option.use}</small><em>Preview: {option.name}</em></span></label>)}<details><summary>More templates</summary><div className="resume-more-templates">{RESUME_TEMPLATE_OPTIONS.filter((item) => !templateOptions.some((option) => option.value === item.key)).map((item) => <label key={item.key}><input type="radio" name="template" checked={template === item.key} onChange={() => { markOutputChanged(); setTemplate(item.key); }} /> {item.name}</label>)}</div></details></fieldset>
-        <section className="journey-card resume-generate-card"><label className="resume-truth"><input type="checkbox" checked={accuracyConfirmed} disabled={action !== null} onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> <span>I confirm the information in this resume is accurate and mine to use.</span></label>{missing.length > 0 && <div className="resume-missing" role="status"><p>Add your full name, contact details, target role, and at least one resume section. Then confirm the information once.</p><strong>To generate, add:</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}<button className="button button-primary resume-primary-action" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{action === 'generate' ? 'Generating…' : 'Generate my resume'}</button><div className="button-row"><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => setMessage('Your generated resume is ready to preview in the downloaded PDF.')}>Preview resume</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>{action === 'download' ? 'Preparing PDF…' : 'Download PDF'}</button></div>{returnTo && generatedVersionId && <Link className="button button-primary" href={returnTo}>Continue to Cover Letter</Link>}<p className={`resume-save-state resume-save-${status}`} aria-live="polite">{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</p>{message && <p className={status === 'error' ? 'journey-error' : 'journey-note'} role="status">{message}</p>}</section>
+        <fieldset className="journey-card resume-template-picker" disabled={action !== null}><legend>Resume templates</legend><p className="journey-note"><strong>Suggested for your target role:</strong> {templateSuggestion}. Templates change visual theme and spacing; you control section order above.</p>{templateOptions.map((option) => <label className={`resume-template-card${template === option.value ? ' is-selected' : ''}`} key={option.value}><input type="radio" name="template" value={option.value} checked={template === option.value} onChange={() => { markOutputChanged(); setTemplate(option.value); }} /><span><strong>{option.name}</strong><small>{option.use}</small><em>Preview: {option.name}</em></span></label>)}<details><summary>More templates</summary><div className="resume-more-templates">{RESUME_TEMPLATE_OPTIONS.filter((item) => !templateOptions.some((option) => option.value === item.key)).map((item) => <label key={item.key}><input type="radio" name="template" checked={template === item.key} onChange={() => { markOutputChanged(); setTemplate(item.key); }} /> {item.name}</label>)}</div></details></fieldset>
+        <section className="journey-card resume-generate-card">{missing.filter((item) => item !== 'Truth confirmation').length > 0 && <div className="resume-missing" role="status"><strong>To generate, add:</strong><ul>{missing.filter((item) => item !== 'Truth confirmation').map((item) => <li key={item}>{item}</li>)}</ul></div>}<label className="resume-truth"><input type="checkbox" checked={accuracyConfirmed} disabled={action !== null} onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> <span>I confirm the information in this resume is accurate and mine to use.</span></label>{!accuracyConfirmed && <p className="resume-disabled-reason">Confirm the information below to generate.</p>}<button className="button button-primary resume-primary-action" type="button" disabled={missing.length > 0 || action !== null} onClick={() => void generate()}>{action === 'generate' ? 'Generating…' : generatedVersionId ? 'Regenerate my resume' : 'Generate my resume'}</button>{!generatedVersionId && <p className="resume-disabled-reason">Generate a resume before previewing or downloading.</p>}<div className="button-row"><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void showPreview()}>Preview resume</button><button className="button button-secondary" type="button" disabled={!generatedVersionId || action !== null} onClick={() => void download()}>{action === 'download' ? 'Preparing PDF…' : 'Download PDF'}</button></div>{returnTo && generatedVersionId && <Link className="button button-primary" href={returnTo}>Continue to Cover Letter</Link>}<p className={`resume-save-state resume-save-${status}`} aria-live="polite">{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : status === 'error' ? 'Not saved' : 'Changes save automatically'}</p>{message && <p className={status === 'error' ? 'journey-error' : 'journey-note'} role="status">{message}</p>}</section>
       </aside>
     </div>
+    {previewUrl && <section className="journey-card resume-pdf-preview" ref={previewRef} aria-label="Generated resume preview"><div className="resume-preview-heading"><div><p className="eyebrow">PDF preview</p><h2>Review before downloading</h2></div><button className="button button-primary" type="button" onClick={() => void download()}>Download PDF</button></div><iframe title="Generated resume PDF preview" src={previewUrl} /></section>}
   </div>;
 }

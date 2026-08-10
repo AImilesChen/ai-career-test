@@ -69,11 +69,74 @@ describe('guided resume builder', () => {
     expect(confirm).not.toBeChecked();
     const generate = screen.getByRole('button', { name: 'Generate my resume' });
     expect(generate).toBeDisabled();
-    expect(screen.getByText(/Add your full name, contact details, target role, and at least one resume section/)).toBeInTheDocument();
+    expect(screen.getByText('Confirm the information below to generate.')).toBeInTheDocument();
+    expect(screen.getByText('Generate a resume before previewing or downloading.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Improve my resume with AI'));
     expect(screen.getByRole('button', { name: 'Improve my wording' })).toBeInTheDocument();
     expect(screen.getByText(/Only your summary, experience highlights, and project text are sent/)).toBeInTheDocument();
+  });
+
+  it('keeps the completion actions visible, explains their gates, and exposes the expanded resume fields', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(projectPayload));
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+
+    const taskbar = await screen.findByRole('region', { name: 'Resume completion' });
+    expect(within(taskbar).getByText('Changes save automatically')).toBeInTheDocument();
+    expect(within(taskbar).getByText(/Missing:/)).toHaveTextContent('Full name');
+    expect(within(taskbar).getByRole('button', { name: 'Generate resume' })).toBeDisabled();
+    expect(within(taskbar).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(within(taskbar).getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    expect(screen.getByText('Confirm the information below to generate.')).toBeInTheDocument();
+    expect(screen.getByText('Generate a resume before previewing or downloading.')).toBeInTheDocument();
+
+    expect(screen.getByLabelText('Location')).toBeInTheDocument();
+    expect(screen.getByLabelText('LinkedIn')).toBeInTheDocument();
+    expect(screen.getByLabelText('Portfolio or website')).toBeInTheDocument();
+    expect(screen.getByLabelText('GitHub')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add another experience' }));
+    expect(screen.getByLabelText('Start date')).toBeInTheDocument();
+    expect(screen.getByLabelText('End date')).toBeInTheDocument();
+    expect(screen.getByLabelText('Current role')).toBeInTheDocument();
+    expect(screen.getByLabelText('Achievement bullets')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add certification' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add language' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add award' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add custom section' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Resume section order and visibility' })).toBeInTheDocument();
+  });
+
+  it('opens a real generated PDF preview automatically and exposes the next actions', async () => {
+    const completePayload = {
+      ...projectPayload,
+      evidence: [
+        { id: 'resume_evidence_profile_12345678', evidenceType: 'profile', factText: 'Alex Morgan\nalex@example.com\nProduct Manager', details: { fullName: 'Alex Morgan', email: 'alex@example.com', targetRole: 'Product Manager' } },
+        { id: 'resume_evidence_summary_12345678', evidenceType: 'summary', factText: 'Product strategy', details: { summary: 'Product strategy' } },
+      ],
+      sections: [{ id: 'resume_section_summary_12345678', sectionType: 'summary', evidenceIds: ['resume_evidence_summary_12345678'], position: 0 }],
+    };
+    const createObjectUrl = vi.fn(() => 'blob:generated-resume');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectUrl });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!init?.method) {
+        if (url.includes('/resume-exports/')) return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+        return json(completePayload, 200, '"1"');
+      }
+      if (url.endsWith('/versions')) return json({ projectVersion: 2, $etag: '"2"', version: { id: 'resume_version_12345678' } }, 201, '"2"');
+      if (url.endsWith('/exports')) return json({ export: { id: 'resume_export_12345678', downloadUrl: '/v1/resume-exports/resume_export_12345678/download' } }, 201, '"2"');
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    render(<ResumeEditor projectId="resume_project_12345678" />);
+    fireEvent.click(await screen.findByLabelText('I confirm the information in this resume is accurate and mine to use.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate my resume' }));
+    const preview = await screen.findByTitle('Generated resume PDF preview');
+    expect(preview).toHaveAttribute('src', 'blob:generated-resume');
+    expect(createObjectUrl).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Regenerate my resume' })).toBeInTheDocument();
+    expect(screen.getByText('Your resume is ready. Review the preview, then download the PDF.')).toBeInTheDocument();
   });
 
   it('consumes aggregate revisions from polish and decisions, and resets truth confirmation after each', async () => {
@@ -196,5 +259,6 @@ describe('guided resume builder', () => {
       expect.objectContaining({ evidenceType: 'award', factText: 'Existing award' }),
     ]));
     expect(body.sections).toEqual(expect.arrayContaining([expect.objectContaining({ sectionType: 'award', evidenceIds: ['resume_evidence_award_12345678'] })]));
+    expect(body.sections.some((item) => item.sectionType === 'projects' || item.sectionType === 'project')).toBe(false);
   });
 });

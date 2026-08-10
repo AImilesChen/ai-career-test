@@ -25,9 +25,11 @@ import { GET as listResumeProjectsRoute } from '@/app/api/v1/resume-projects/rou
 import {
   assertAcceptedSuggestion,
   assertVersionEvidence,
+  expandResumePolishEvidence,
   listResumeProjects,
   resolveResumeDraftTemplate,
   resumeRetention,
+  selectVersionDocument,
   validateCreateResumeProjectInput,
   validateResumeDraftInput,
 } from '@/lib/server/journey-resume';
@@ -65,6 +67,30 @@ describe('Batch4 Resume Builder v2 contracts', () => {
     expect(() => assertVersionEvidence([{ id: 'evidence_1', userAsserted: true, confirmed: false }]))
       .toThrowError(expect.objectContaining({ status: 422, code: 'INVALID_STATE_TRANSITION' }));
     expect(() => assertVersionEvidence([{ id: 'evidence_1', userAsserted: true, confirmed: true }])).not.toThrow();
+  });
+
+  it('expands and applies AI wording per achievement bullet without replacing the full experience', () => {
+    const evidence = [{
+      id: 'resume_evidence_experience_12345678', evidence_type: 'experience',
+      fact_text: 'Engineer\nAcme\nReduced latency by 20%\nLed migration',
+      details_json: JSON.stringify({ role: 'Engineer', employer: 'Acme', highlights: 'Reduced latency by 20%\nLed migration' }),
+      user_asserted: 1, confirmed: 1, version: 1, source_type: 'user_asserted', created_at: '2026-08-10T00:00:00Z',
+    }];
+    const expanded = expandResumePolishEvidence(evidence);
+    expect(expanded.source.map((item) => item.factText)).toEqual(['Reduced latency by 20%', 'Led migration']);
+    const selected = selectVersionDocument(evidence, [{ id: 'resume_section_12345678', section_type: 'experience', content_json: JSON.stringify([evidence[0].id]), position: 0, version: 1 }], [
+      { id: 'resume_suggestion_12345678', evidence_ids_json: JSON.stringify([evidence[0].id]), suggestion_text: '[aict-bullet:1]\nMigration led', decision: 'accepted' },
+    ]);
+    expect(selected.evidence[0].factText).toContain('Reduced latency by 20%');
+    expect(selected.evidence[0].factText).toContain('Migration led');
+    expect((selected.evidence[0].details as Record<string, string>).highlights).toBe('Reduced latency by 20%\nMigration led');
+
+    const duplicateText = [{ ...evidence[0], fact_text: 'Engineer\nLed migration\nLed migration', details_json: JSON.stringify({ role: 'Engineer', employer: 'Led migration', highlights: 'Led migration' }) }];
+    const duplicateSelected = selectVersionDocument(duplicateText, [{ id: 'resume_section_12345678', section_type: 'experience', content_json: JSON.stringify([evidence[0].id]), position: 0, version: 1 }], [
+      { id: 'resume_suggestion_87654321', evidence_ids_json: JSON.stringify([evidence[0].id]), suggestion_text: '[aict-bullet:0]\nMigration led', decision: 'accepted' },
+    ]);
+    expect(duplicateSelected.evidence[0].factText).toBe('Engineer\nLed migration\nMigration led');
+    expect(expandResumePolishEvidence([{ ...evidence[0], details_json: null }]).source).toEqual([]);
   });
 
   it('uses 30-day private retention, 7-day export retention and 15-minute download handles', () => {

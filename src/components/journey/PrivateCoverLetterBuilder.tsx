@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { journeyErrorMessage } from '@/lib/journey-error-copy';
 
 type ApiError = Error & { code?: string; status?: number };
-type Project = { id: string; title: string; tone: string; lengthCode: string; status: string; version: number; updatedAt: string };
+type Project = { id: string; title: string; tone: string; lengthCode: string; status: string; version: number; updatedAt: string; resumeTitle?: string | null; resumeVersion?: number | null; roleTitle?: string | null; companyName?: string | null };
 type Evidence = { id: string; factText: string; evidenceType?: string; confirmed: boolean };
 type ResumeVersion = { id: string; title: string; version: number; evidence: Evidence[] };
 type Target = { targetId: string; roleTitle: string; companyName?: string | null; version: number };
@@ -33,58 +33,103 @@ function ErrorState({ error, returnTo, onRetry }: { error: ApiError; returnTo: s
 }
 
 export function CoverLetterProjectList() {
-  const [projects, setProjects] = useState<Project[] | null>(null); const [error, setError] = useState<ApiError | null>(null);
-  const load = useCallback(async () => { setError(null); try { const value = await api<{ projects: Project[] }>('/v1/cover-letter-projects'); setProjects(value.projects); } catch (caught) { setError(caught as ApiError); } }, []);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [options, setOptions] = useState<{ resumeVersions: ResumeVersion[]; targets: Target[] } | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const value = await api<{ projects: Project[] }>('/v1/cover-letter-projects');
+      const sourceOptions = value.projects.length
+        ? null
+        : await api<{ resumeVersions: ResumeVersion[]; targets: Target[] }>('/v1/cover-letter-projects?include=options');
+      setOptions(sourceOptions);
+      setProjects(value.projects);
+    } catch (caught) { setError(caught as ApiError); }
+  }, []);
   useEffect(() => { void load(); }, [load]);
   if (error && !projects) return <main id="main" className="resume-shell"><ErrorState error={error} returnTo="/workspace/cover-letters" onRetry={() => void load()} /></main>;
-  if (!projects) return <main id="main" className="resume-shell"><p role="status">Loading private cover letters…</p></main>;
+  if (!projects || (!projects.length && !options)) return <main id="main" className="resume-shell"><p role="status">Loading private cover letters and source readiness…</p></main>;
+  const resumeVersion = options?.resumeVersions[0];
+  const eligibleResume = options?.resumeVersions.find((item) => item.evidence.length >= 2);
+  const target = options?.targets[0];
+  const hasResume = Boolean(resumeVersion);
+  const hasFacts = Boolean(eligibleResume);
+  const hasTarget = Boolean(target);
+  const readyCount = Number(hasResume) + Number(hasFacts) + Number(hasTarget);
+  const ready = readyCount === 3;
+  const missingCount = 3 - readyCount;
+  const resumeReturn = '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew';
+  const jobReturn = '/workspace?tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew';
   return (
     <main id="main" className="resume-shell cover-letter-list-shell">
       <header className="resume-hero">
         <div>
           <p className="eyebrow">Private workspace</p>
           <h1>Cover Letters</h1>
-          <p>Write a role-specific draft from confirmed resume facts and one saved job description.</p>
+          <p>Create a role-specific cover letter from the resume facts you approve and a saved job description.</p>
         </div>
         {projects.length ? <Link className="btn btn-primary" href="/workspace/cover-letters/new">New cover letter</Link> : null}
       </header>
       <div className="resume-trust cover-letter-trust" aria-label="Cover letter privacy">
-        <span><strong>Confirmed facts only</strong>Each paragraph can be traced to confirmed resume facts.</span>
-        <span><strong>Private sources</strong>No external AI receives your resume or job description.</span>
-        <span><strong>You stay in control</strong>Nothing is sent to employers automatically.</span>
+        <span><strong>Confirmed facts only</strong></span>
+        <span><strong>Private sources</strong></span>
+        <span><strong>Never sent automatically</strong>Nothing is sent to employers automatically.</span>
       </div>
       {projects.length ? (
         <section className="resume-grid" aria-label="Cover letter projects">
           {projects.map((project) => (
-            <article className="resume-card" key={project.id}>
+            <article className="resume-card cover-letter-project-card" key={project.id} aria-labelledby={`cover-letter-${project.id}`}>
               <span>{project.status}</span>
-              <h2>{project.title}</h2>
-              <p>{project.tone} · {project.lengthCode}</p>
-              <Link className="btn btn-secondary" href={`/workspace/cover-letters/${project.id}`}>Open draft</Link>
+              <h2 id={`cover-letter-${project.id}`}>{project.title}</h2>
+              {project.roleTitle ? <p className="cover-letter-project-role">{project.roleTitle}{project.companyName ? ` at ${project.companyName}` : ''}</p> : null}
+              {project.resumeTitle && project.resumeVersion ? <p>{project.resumeTitle} · version {project.resumeVersion}</p> : null}
+              <small>Updated {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(project.updatedAt))}</small>
+              <Link className="btn btn-secondary" href={`/workspace/cover-letters/${project.id}`}>Continue editing</Link>
             </article>
           ))}
         </section>
       ) : (
+        <>
         <section className="resume-panel cover-letter-empty-layout" role="status" aria-labelledby="cover-letters-empty-title">
           <div className="cover-letter-empty-main">
             <p className="eyebrow">Start with trusted sources</p>
             <h2 id="cover-letters-empty-title">No cover letters yet</h2>
-            <p>Create a private, role-specific draft grounded in the resume facts and job description you choose.</p>
-            <div className="cover-letter-empty-action">
-              <Link className="btn btn-primary" href="/workspace/cover-letters/new">Prepare a cover letter</Link>
-              <small>You’ll choose your saved sources before a draft is created.</small>
-            </div>
+            <p>Select a saved resume and target job. Your private draft will use only the facts you have confirmed.</p>
           </div>
-          <aside className="cover-letter-empty-requirements" aria-labelledby="cover-letter-requirements-title">
-            <h3 id="cover-letter-requirements-title">Before you start</h3>
-            <p>Have these three source requirements ready:</p>
-            <ol>
-              <li><span aria-hidden="true">01</span><div><strong>Saved resume version</strong><small>Your selected resume is the factual source.</small></div></li>
-              <li><span aria-hidden="true">02</span><div><strong>At least 2 confirmed facts</strong><small>Confirmed evidence keeps claims supportable.</small></div></li>
-              <li><span aria-hidden="true">03</span><div><strong>Saved job with full description</strong><small>The description keeps the draft specific to the role.</small></div></li>
-            </ol>
+          <aside id="cover-letter-readiness" className="cover-letter-empty-requirements" aria-labelledby="cover-letter-requirements-title">
+            <div className="cover-letter-readiness-title">
+              <div><p className="eyebrow">Readiness check</p><h3 id="cover-letter-requirements-title">Your sources</h3></div>
+              <strong>{ready ? 'Ready to create' : `${readyCount} of 3 requirements ready`}</strong>
+            </div>
+            <ul>
+              <li className={hasResume ? 'is-ready' : 'is-required'}><span aria-hidden="true">{hasResume ? '✓' : '01'}</span><div><strong>Saved resume version</strong><small>{resumeVersion ? `${resumeVersion.title} · version ${resumeVersion.version}` : 'Create and save a resume version.'}</small><Link href={resumeReturn}>{hasResume ? 'Review resume' : 'Create a resume version'}</Link></div></li>
+              <li className={hasFacts ? 'is-ready' : 'is-required'}><span aria-hidden="true">{hasFacts ? '✓' : '02'}</span><div><strong>At least 2 confirmed facts</strong><small>{eligibleResume ? `${eligibleResume.evidence.length} confirmed facts` : 'Confirm at least two truthful facts for your draft.'}</small><Link href={resumeReturn}>{hasFacts ? 'Review facts' : 'Confirm resume facts'}</Link></div></li>
+              <li className={hasTarget ? 'is-ready' : 'is-required'}><span aria-hidden="true">{hasTarget ? '✓' : '03'}</span><div><strong>Saved job with full description</strong><small>{target ? `${target.roleTitle}${target.companyName ? ` at ${target.companyName}` : ''}` : 'Save the role, company, and full job description.'}</small><Link href={jobReturn}>{hasTarget ? 'Review saved job' : 'Save a target job'}</Link></div></li>
+            </ul>
           </aside>
+          <div className="cover-letter-empty-action">
+            <Link className="btn btn-primary" href={ready ? '/workspace/cover-letters/new' : '#cover-letter-readiness'}>{ready ? 'Create a cover letter' : 'Complete your sources'}</Link>
+            <small>{ready ? 'You’ll choose the resume version and target job before creation begins.' : `${missingCount} requirement${missingCount === 1 ? '' : 's'} still need attention.`}</small>
+          </div>
         </section>
+        <section className="cover-letter-empty-details" aria-label="Cover letter creation details">
+          <section className="cover-letter-process" aria-label="How cover letters are created">
+            <p className="eyebrow">What happens next</p>
+            <ol>
+              <li><span>01</span><div><strong>Select sources</strong><p>Choose the resume version and saved job you want to use.</p></div></li>
+              <li><span>02</span><div><strong>Create a grounded draft</strong><p>Every paragraph uses confirmed facts and the job description—nothing invented.</p></div></li>
+              <li><span>03</span><div><strong>Review and export</strong><p>Edit every paragraph before saving or exporting your version.</p></div></li>
+            </ol>
+          </section>
+          <section className="cover-letter-outline" aria-label="Cover letter outline">
+            <p className="eyebrow">Your editable draft</p>
+            <h3>What you will get</h3>
+            <ul><li><strong>Opening</strong><span>Role and direction</span></li><li><strong>Relevant evidence</strong><span>Facts you approved</span></li><li><strong>Role fit</strong><span>Evidence matched to the job</span></li><li><strong>Closing</strong><span>A reviewable final paragraph</span></li></ul>
+            <small>Every section remains editable before export.</small>
+          </section>
+        </section>
+        </>
       )}
     </main>
   );

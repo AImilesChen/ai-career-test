@@ -193,6 +193,15 @@ async function withClaim<T>(userId: string, key: string, hash: string, run: () =
 function projectDto(row: Row): Row {
   return { id: row.id, resumeVersionId: row.resume_version_id, targetId: row.target_id, title: row.title, tone: row.tone, lengthCode: row.length_code, status: row.status, version: Number(row.version), createdAt: row.created_at, updatedAt: row.updated_at };
 }
+export function coverLetterProjectListDto(row: Row): Row {
+  return {
+    ...projectDto(row),
+    resumeTitle: row.resume_title || null,
+    resumeVersion: row.resume_version == null ? null : Number(row.resume_version),
+    roleTitle: row.role_title || null,
+    companyName: row.company_name || null,
+  };
+}
 function sectionDto(row: Row): CoverSection {
   return { id: String(row.id), position: Number(row.position), sectionText: String(row.section_text), evidenceIds: parseArray(row.evidence_ids_json).filter((value): value is string => typeof value === 'string'), decision: String(row.decision), version: Number(row.version) };
 }
@@ -210,8 +219,15 @@ export async function listCoverLetterProjects(request: Request): Promise<Row> {
     ]);
     return { resumeVersions: versions.results.map((row) => { const document = JSON.parse(String(row.document_json || '{}')) as Row; const evidence = Array.isArray(document.evidence) ? (document.evidence as Row[]).filter((item) => Boolean(item.confirmed)).map((item) => ({ id: item.id, factText: item.factText, evidenceType: item.evidenceType })) : []; return { id: row.id, title: row.title, version: Number(row.version), createdAt: row.created_at, evidence }; }), targets: targets.results.map((row) => ({ targetId: row.target_id, roleTitle: row.role_title, companyName: row.company_name, version: Number(row.version) })) };
   }
-  const rows = await db().prepare(`SELECT * FROM cover_letter_projects WHERE user_id=? AND status NOT IN ('deletion_requested','deleted') AND delete_at>? ORDER BY updated_at DESC LIMIT 100`).bind(session.userId, now()).all<Row>();
-  return { projects: rows.results.map(projectDto) };
+  const timestamp = now();
+  const rows = await db().prepare(`SELECT p.*,CASE WHEN r.id IS NULL THEN NULL ELSE v.version END AS resume_version,r.title AS resume_title,t.role_title,t.company_name
+    FROM cover_letter_projects p
+    LEFT JOIN resume_versions_v2 v ON v.id=p.resume_version_id AND v.user_id=p.user_id
+    LEFT JOIN resume_projects_v2 r ON r.id=v.project_id AND r.user_id=p.user_id AND r.status NOT IN ('deletion_requested','deleted') AND r.delete_at>?
+    LEFT JOIN journey_targets t ON t.target_id=p.target_id AND t.user_id=p.user_id AND t.target_type='job' AND t.status='active' AND t.delete_at>?
+    WHERE p.user_id=? AND p.status NOT IN ('deletion_requested','deleted') AND p.delete_at>?
+    ORDER BY p.updated_at DESC LIMIT 100`).bind(timestamp, timestamp, session.userId, timestamp).all<Row>();
+  return { projects: rows.results.map(coverLetterProjectListDto) };
 }
 
 export async function createCoverLetterProject(request: Request): Promise<Row> {

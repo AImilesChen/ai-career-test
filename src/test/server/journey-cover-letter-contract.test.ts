@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDeterministicCoverLetter,
+  coverLetterProjectListDto,
   validateCreateCoverLetterInput,
   validateCoverLetterSectionsForVersion,
 } from '@/lib/server/journey-cover-letter';
@@ -36,5 +37,16 @@ describe('Cover Letter deterministic and factual contract', () => {
     expect(() => validateCoverLetterSectionsForVersion(valid.map((item) => ({ ...item, sectionText: `${item.sectionText} Increased revenue by 77%.`, decision: 'accepted' })), evidence, 'Lead product launches.')).toThrow();
     expect(() => validateCoverLetterSectionsForVersion(valid.map((item) => ({ ...item, sectionText: `${item.sectionText} Managed an international engineering team.`, decision: 'accepted' })), evidence, 'Lead product launches.')).toThrow();
     expect(() => validateCoverLetterSectionsForVersion(valid.map((item) => ({ ...item, decision: 'accepted' })), [{ ...evidence[0], confirmed: false }, evidence[1]], 'Lead product launches.')).toThrow();
+  });
+
+  it('returns user-readable resume and target context for project cards', () => {
+    expect(coverLetterProjectListDto({
+      id: 'cover_project_12345678', resume_version_id: 'resume_version_12345678', target_id: 'journey_target_12345678',
+      title: 'Acme application', tone: 'professional', length_code: 'standard', status: 'draft', version: 2,
+      resume_title: 'Product Resume', resume_version: 4, role_title: 'Product Manager', company_name: 'Acme',
+      created_at: '2026-08-09T12:00:00.000Z', updated_at: '2026-08-10T12:00:00.000Z',
+    })).toMatchObject({
+      title: 'Acme application', resumeTitle: 'Product Resume', resumeVersion: 4, roleTitle: 'Product Manager', companyName: 'Acme',
+    });
   });
 });

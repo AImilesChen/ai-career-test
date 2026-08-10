@@ -117,35 +117,80 @@ describe('Batch5 private Cover Letter UI', () => {
   });
 
   it('turns an empty list into one task-focused preparation path', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ projects: [] }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json({ projects: [] }))
+      .mockImplementationOnce(() => json({ resumeVersions: [], targets: [] }));
     render(<CoverLetterProjectList />);
 
     const empty = await screen.findByRole('status', { name: 'No cover letters yet' });
     expect(screen.queryByRole('link', { name: 'New cover letter' })).not.toBeInTheDocument();
-    expect(within(empty).getAllByRole('link', { name: 'Prepare a cover letter' })).toHaveLength(1);
-    expect(within(empty).getByRole('link', { name: 'Prepare a cover letter' })).toHaveAttribute('href', '/workspace/cover-letters/new');
-    expect(within(empty).getByText('You’ll choose your saved sources before a draft is created.')).toBeVisible();
+    expect(within(empty).getByRole('link', { name: 'Complete your sources' })).toHaveAttribute('href', '#cover-letter-readiness');
+    expect(within(empty).getByText('3 requirements still need attention.')).toBeVisible();
 
-    const requirements = within(empty).getByRole('complementary', { name: 'Before you start' });
+    const requirements = within(empty).getByRole('complementary', { name: 'Your sources' });
     expect(within(requirements).getAllByRole('listitem')).toHaveLength(3);
-    expect(within(requirements).getByText('Saved resume version')).toBeVisible();
-    expect(within(requirements).getByText('At least 2 confirmed facts')).toBeVisible();
-    expect(within(requirements).getByText('Saved job with full description')).toBeVisible();
+    expect(within(requirements).getByText('0 of 3 requirements ready')).toBeVisible();
+    expect(within(requirements).getByRole('link', { name: 'Create a resume version' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(within(requirements).getByRole('link', { name: 'Confirm resume facts' })).toHaveAttribute('href', '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+    expect(within(requirements).getByRole('link', { name: 'Save a target job' })).toHaveAttribute('href', '/workspace?tab=jobs&returnTo=%2Fworkspace%2Fcover-letters%2Fnew');
+
+    const steps = screen.getByRole('region', { name: 'How cover letters are created' });
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(steps).getByText('Select sources')).toBeVisible();
+    expect(within(steps).getByText('Create a grounded draft')).toBeVisible();
+    expect(within(steps).getByText('Review and export')).toBeVisible();
+
+    const outline = screen.getByRole('region', { name: 'Cover letter outline' });
+    for (const heading of ['Opening', 'Relevant evidence', 'Role fit', 'Closing']) expect(within(outline).getByText(heading)).toBeVisible();
 
     expect(screen.getAllByText('Nothing is sent to employers automatically.')).toHaveLength(1);
-    expect(screen.getByText('Each paragraph can be traced to confirmed resume facts.')).toBeVisible();
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/v1/cover-letter-projects', '/v1/cover-letter-projects?include=options']);
+  });
+
+  it('shows real readiness and enables creation only when all three source requirements are ready', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => json({ projects: [] }))
+      .mockImplementationOnce(() => json({
+        resumeVersions: [{ id: 'resume_1', title: 'Product Resume', version: 4, evidence: [
+          { id: 'fact_1', factText: 'Led a launch', confirmed: true },
+          { id: 'fact_2', factText: 'Improved activation', confirmed: true },
+        ] }],
+        targets: [{ targetId: 'target_1', roleTitle: 'Product Manager', companyName: 'Acme', version: 2 }],
+      }));
+    render(<CoverLetterProjectList />);
+
+    const empty = await screen.findByRole('status', { name: 'No cover letters yet' });
+    expect(within(empty).getByText('Ready to create')).toBeVisible();
+    expect(within(empty).getByRole('link', { name: 'Create a cover letter' })).toHaveAttribute('href', '/workspace/cover-letters/new');
+    expect(within(empty).getByText('Product Resume · version 4')).toBeVisible();
+    expect(within(empty).getByText('2 confirmed facts')).toBeVisible();
+    expect(within(empty).getByText('Product Manager at Acme')).toBeVisible();
+  });
+
+  it('shows job and resume context on existing cover letter cards', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => json({ projects: [{
+      id: 'cover_1', title: 'Acme application', tone: 'professional', lengthCode: 'standard', status: 'draft', version: 2,
+      resumeTitle: 'Product Resume', resumeVersion: 4, roleTitle: 'Product Manager', companyName: 'Acme', updatedAt: '2026-08-10T12:00:00.000Z',
+    }] }));
+    render(<CoverLetterProjectList />);
+
+    const card = await screen.findByRole('article', { name: 'Acme application' });
+    expect(within(card).getByText('Product Manager at Acme')).toBeVisible();
+    expect(within(card).getByText('Product Resume · version 4')).toBeVisible();
+    expect(within(card).getByRole('link', { name: 'Continue editing' })).toHaveAttribute('href', '/workspace/cover-letters/cover_1');
   });
 
   it('lets the user retry a temporary load failure without leaving the workspace', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: { code: 'TEMPORARILY_UNAVAILABLE', message: 'Temporary service issue.' } }), headers: new Headers() })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }), headers: new Headers() });
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ projects: [] }), headers: new Headers() })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ resumeVersions: [], targets: [] }), headers: new Headers() });
     vi.stubGlobal('fetch', fetchMock);
 
     render(<CoverLetterProjectList />);
     expect(await screen.findByRole('heading', { name: 'Cover Letters are unavailable.' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading Cover Letters' }));
     expect(await screen.findByRole('heading', { name: 'No cover letters yet' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

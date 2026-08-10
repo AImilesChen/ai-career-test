@@ -112,6 +112,7 @@ describe('guided resume builder', () => {
     expect(stylesheet).toMatch(/\.resume-build-panel\{position:static/);
     expect(stylesheet).toMatch(/\.resume-taskbar\{position:static/);
     expect(stylesheet).toMatch(/\.resume-taskbar\{[^}]*background:rgba\(255,255,255/);
+    expect(stylesheet).toMatch(/\.resume-taskbar-actions \.btn\{[^}]*min-height:44px/);
   });
 
   it('gives preview secondary emphasis and PDF download the primary action treatment', async () => {

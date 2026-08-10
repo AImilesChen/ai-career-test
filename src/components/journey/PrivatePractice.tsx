@@ -25,10 +25,32 @@ function ErrorState({ error, returnTo }: { error: ApiError; returnTo: string }) 
   return <section className="practice-state" role="alert"><h1>Private practice is unavailable.</h1><p>{journeyErrorMessage(error, 'Private practice could not be loaded.')}</p><Link className="btn btn-secondary" href="/interview-prep">Browse interview preparation</Link></section>;
 }
 
+type MockSession = { id: string; career?: string | null; interviewType: string; difficulty: string; status: 'draft' | 'active' | 'paused' | 'completed'; currentQuestion: number; questionCount: number; version: number; createdAt: string; updatedAt: string };
+type PracticeStage = 'Draft' | 'Answer saved' | 'Reflection saved';
+
+function practiceStage(item: Practice): PracticeStage {
+  if (!item.answer.trim()) return 'Draft';
+  if (!item.reflection.trim()) return 'Answer saved';
+  return 'Reflection saved';
+}
+
 export function PracticeList() {
   const [items, setItems] = useState<Practice[] | null>(null);
+  const [mockSessions, setMockSessions] = useState<MockSession[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const load = useCallback(() => api<{ practices: Practice[] }>('/v1/interview-practices').then((value) => setItems(value.practices)).catch(setError), []);
+  const load = useCallback(async () => {
+    try {
+      const [practiceValue, mockValue] = await Promise.all([
+        api<{ practices: Practice[] }>('/v1/interview-practices'),
+        api<{ sessions: MockSession[] }>('/v1/mock-interviews'),
+      ]);
+      setItems(practiceValue.practices);
+      setMockSessions(mockValue.sessions);
+    } catch (nextError) {
+      setError(nextError as ApiError);
+    }
+  }, []);
   useEffect(() => { void load(); }, [load]);
   async function remove(id: string) {
     if (!confirm('Delete this private practice and its action links?')) return;
@@ -37,14 +59,74 @@ export function PracticeList() {
   }
   if (error && !items) return <main id="main" className="practice-shell"><ErrorState error={error} returnTo="/workspace/interview-practice" /></main>;
   if (!items) return <main id="main" className="practice-shell"><p role="status">Loading interview practice…</p></main>;
+  const staged = items.map((item) => ({ item, stage: practiceStage(item) }));
+  const focusActivities = staged.map(({ item, stage }) => ({
+    kind: 'focused' as const,
+    id: item.id,
+    title: item.questionTitle || 'Interview question',
+    meta: `${item.targetRoleTitle || 'Role not set'} · ${item.questionType ? item.questionType.replace('-', ' ') : 'focused question'}`,
+    updatedAt: item.updatedAt,
+    stage,
+    href: `/workspace/interview-practice/${item.id}`,
+    actionLabel: stage === 'Draft' ? 'Continue draft' : stage === 'Answer saved' ? 'Add reflection' : 'Review answer',
+  }));
+  const mockActivities = mockSessions.map((session) => ({
+    kind: 'mock' as const,
+    id: session.id,
+    title: session.career ? `${session.career} mock interview` : 'Text mock interview',
+    meta: `${session.questionCount} questions · ${session.interviewType.replace('-', ' ')}`,
+    updatedAt: session.updatedAt,
+    stage: session.status === 'completed' ? 'Completed' : session.status === 'paused' ? 'Paused' : session.status === 'active' ? 'In progress' : 'Draft',
+    href: `/workspace/mock-interviews/${session.id}`,
+    actionLabel: session.status === 'completed' ? 'Review interview' : 'Continue interview',
+  }));
+  const activities = [...focusActivities, ...mockActivities].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const continuation = activities.find((activity) => activity.kind === 'focused' ? activity.stage !== 'Reflection saved' : activity.stage !== 'Completed');
+  const recent = showAll ? activities : activities.slice(0, 3);
+  const recommendation = continuation
+    ? continuation.kind === 'mock'
+      ? { title: 'Continue your mock interview', copy: `Return to “${continuation.title}” before starting another session.`, label: continuation.actionLabel, href: continuation.href }
+      : continuation.stage === 'Answer saved'
+        ? { title: 'Reflect on your saved answer', copy: `Add a private reflection to “${continuation.title}” while the example is still fresh.`, label: 'Add reflection', href: continuation.href }
+        : { title: 'Finish your saved draft', copy: `Continue “${continuation.title}” while the example is still fresh.`, label: 'Continue draft', href: continuation.href }
+    : activities.length
+      ? { title: 'Try a complete interview', copy: 'You have no unfinished practice. Test your answers across a 5–8 question text interview.', label: 'Run a mock interview', href: '/workspace/mock-interviews/new' }
+      : { title: 'Start with one focused question', copy: 'Build one specific answer and use the STAR self-check before moving to a complete interview.', label: 'Practice one question', href: '/workspace/interview-practice/new' };
   return <main id="main" className="practice-shell">
-    <header className="practice-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Interview practice</h1><p>Choose one focused question or run a complete text interview.</p></div></header>
-    <section className="practice-grid" aria-label="Practice modes">
-      <article className="practice-card"><span>Focused practice</span><h2>One reviewed question</h2><p>Choose a real interview question, write your answer, and use the STAR self-check.</p><Link className="btn btn-primary" href="/workspace/interview-practice/new">Practice one question</Link></article>
-      <article className="practice-card"><span>5–8 questions</span><h2>Text mock interview</h2><p>Answer a sequence of questions and review rule-based answer-quality feedback.</p><Link className="btn btn-secondary" href="/workspace/mock-interviews/new">Run a mock interview</Link></article>
+    <div className="practice-dashboard-head">
+      <header className="practice-hero"><div><span className="growth-eyebrow">Private workspace</span><h1>Interview practice</h1><p>Choose one focused question or run a complete text interview.</p></div></header>
+      <aside className="practice-summary" aria-label="Practice summary">
+        <span className="growth-eyebrow">Practice summary</span>
+        <dl>
+          <div><dt>Focused answers saved</dt><dd><strong>{items.filter((item) => item.answer.trim()).length}</strong></dd></div>
+          <div><dt>Mock interviews completed</dt><dd><strong>{mockSessions.filter((session) => session.status === 'completed').length}</strong></dd></div>
+          <div><dt>Answers without reflection</dt><dd><strong>{staged.filter(({ stage }) => stage === 'Answer saved').length}</strong></dd></div>
+          <div><dt>Last practice</dt><dd><strong>{activities[0]?.updatedAt.slice(0, 10) || 'No activity yet'}</strong></dd></div>
+        </dl>
+      </aside>
+    </div>
+    {continuation && <section className="practice-continue" aria-labelledby="continue-practice-title">
+      <div><span className="growth-eyebrow">Resume your work</span><h2 id="continue-practice-title">Continue where you left off</h2><p>{continuation.title} · {continuation.meta}</p><span className="practice-status">{continuation.stage}</span></div>
+      <div className="practice-actions"><Link className="btn btn-primary" href={continuation.href}>{continuation.actionLabel}</Link><a className="btn btn-secondary" href="#practice-modes">Start something new</a></div>
+    </section>}
+    <section id="practice-modes" className="practice-mode-section" aria-labelledby="practice-modes-title">
+      <div className="practice-section-head"><div><span className="growth-eyebrow">Start new practice</span><h2 id="practice-modes-title">Choose the practice that fits today.</h2></div></div>
+      <div className="practice-mode-grid">
+        <article className="practice-card practice-mode-card"><span>Focused practice</span><h3>One reviewed question</h3><p>Best when you have limited time or want to strengthen one weak answer.</p><ul><li>Choose one reviewed question</li><li>Write your answer</li><li>Use the STAR self-check</li></ul><Link className="btn btn-primary" href="/workspace/interview-practice/new">Practice one question</Link></article>
+        <article className="practice-card practice-mode-card"><span>5–8 questions</span><h3>Text mock interview</h3><p>Best when you want to test several answers in one structured practice session.</p><ul><li>Answer 5–8 text questions</li><li>Review answer-quality feedback</li><li>See what to practice next</li></ul><Link className="btn btn-secondary" href="/workspace/mock-interviews/new">Run a mock interview</Link></article>
+      </div>
     </section>
-    <nav className="practice-nav"><Link href="/workspace/action-links">Action links</Link><Link href="/interview-prep">Interview preparation guides</Link></nav>
-    {items.length ? <section className="practice-grid" aria-label="Saved question practices">{items.map((item) => <article className="practice-card" key={item.id}><span>{item.questionType ? item.questionType.replace('-', ' ') : 'Question practice'} · Version {item.version}</span><h2>{item.questionTitle || 'Interview question'}</h2><p>{item.targetRoleTitle ? `${item.targetRoleTitle} · ` : ''}Updated {item.updatedAt.slice(0, 10)}</p><div><Link className="btn btn-secondary" href={`/workspace/interview-practice/${item.id}`}>Continue</Link><button className="practice-danger" onClick={() => void remove(item.id)}>Delete</button></div></article>)}</section> : <section className="practice-state" role="status" aria-labelledby="practice-empty-title"><h2 id="practice-empty-title">No saved question practices yet</h2><p>Choose one reviewed question, draft your answer, and use the STAR self-check to spot missing context, action, or results.</p><p>You can save a private reflection and continue later. Use <strong>Practice one question</strong> above to begin.</p></section>}
+    <section className="practice-recommendation" aria-labelledby="practice-recommendation-title"><span className="growth-eyebrow">Recommended next step</span><h2 id="practice-recommendation-title">Recommended next step</h2><h3>{recommendation.title}</h3><p>{recommendation.copy}</p><Link className="btn btn-primary" href={recommendation.href}>{recommendation.label}</Link></section>
+    <section className="practice-recent" aria-labelledby="recent-practice-title">
+      <div className="practice-section-head"><div><span className="growth-eyebrow">Your private workspace</span><h2 id="recent-practice-title">Recent practice</h2></div>{activities.length > 3 && <button className="practice-text-button" type="button" onClick={() => setShowAll((current) => !current)}>{showAll ? 'Show recent only' : 'View all practice'}</button>}</div>
+      {activities.length ? <div className="practice-recent-list">{recent.map((activity) => <article className="practice-recent-card" key={`${activity.kind}-${activity.id}`}><div><span className={`practice-status practice-status-${activity.stage.toLowerCase().replaceAll(' ', '-')}`}>{activity.stage}</span><p>{activity.kind === 'mock' ? 'Mock interview' : 'Focused question'} · {activity.meta}</p><h3>{activity.title}</h3><p>Updated {activity.updatedAt.slice(0, 10)}</p></div><div className="practice-recent-actions"><Link className="btn btn-secondary" href={activity.href}>{activity.actionLabel}</Link>{activity.kind === 'focused' && <details className="practice-more"><summary aria-label="More actions">•••</summary><button className="practice-danger" type="button" onClick={() => void remove(activity.id)}>Delete practice</button></details>}</div></article>)}</div> : <section className="practice-state practice-empty" role="status" aria-labelledby="practice-empty-title"><h2 id="practice-empty-title">No saved practices yet</h2><p>Choose one reviewed question, draft your answer, and use the STAR self-check to spot missing context, action, or results.</p><p>You can save a private reflection and continue later. Use <strong>Practice one question</strong> above to begin.</p></section>}
+    </section>
+    <section className="practice-guides" aria-labelledby="practice-guides-title"><div className="practice-section-head"><div><span className="growth-eyebrow">Prepare before you answer</span><h2 id="practice-guides-title">Interview preparation guides</h2></div><Link href="/interview-prep">Browse all guides</Link></div><div className="practice-guide-grid">
+      <Link href="/interview-prep?type=self-check"><strong>Build a STAR answer</strong><span>Check that your example includes context, action, and a clear result.</span></Link>
+      <Link href="/interview-prep?type=behavioral"><strong>Behavioral questions</strong><span>Choose evidence from your real experience before you start writing.</span></Link>
+      <Link href="/interview-prep?type=situational"><strong>Situational questions</strong><span>Explain how you would reason through a realistic workplace scenario.</span></Link>
+      <Link href="/interview-prep?type=role-specific"><strong>Role-specific preparation</strong><span>Focus your examples on the work and responsibilities of your target role.</span></Link>
+    </div></section>
   </main>;
 }
 

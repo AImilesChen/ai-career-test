@@ -80,7 +80,17 @@ function trapDialogFocus(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 export function GrowthHome() {
+  type PlanDashboard = {
+    plan: PlanSummary;
+    items: PlanItem[];
+    currentLocalDate: string;
+    checkins: CheckinRecord[];
+    reviews: Review[];
+    metrics: { completedItems?: number; eligibleItems?: number; activeDays?: number; eligibleMomentumDays?: number } | null;
+  };
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
+  const [activeDashboard, setActiveDashboard] = useState<PlanDashboard | null>(null);
+  const [dashboardUnavailable, setDashboardUnavailable] = useState(false);
   const [careers, setCareers] = useState<CareerChoice[]>([]);
   const [allowance, setAllowance] = useState<30 | 90>(30);
   const [error, setError] = useState<ApiError | null>(null);
@@ -99,6 +109,19 @@ export function GrowthHome() {
       .catch(setError);
   }, []);
 
+  const activePlan = plans?.find((plan) => plan.status === 'active') || null;
+  const activePlanId = activePlan?.id || null;
+  useEffect(() => {
+    setActiveDashboard(null);
+    if (!activePlanId) { setDashboardUnavailable(false); return; }
+    let current = true;
+    setDashboardUnavailable(false);
+    api<PlanDashboard>(`/v1/growth/plans/${activePlanId}`)
+      .then((value) => { if (current) setActiveDashboard(value); })
+      .catch(() => { if (current) setDashboardUnavailable(true); });
+    return () => { current = false; };
+  }, [activePlanId]);
+
   function requestCreatePlan(event: React.FormEvent) {
     event.preventDefault();
     if (!confirmed || !career) return;
@@ -115,14 +138,22 @@ export function GrowthHome() {
 
   if (error && !plans) return <main id="main" className="growth-shell"><GrowthErrorState error={error} /></main>;
   if (!plans) return <main id="main" className="growth-shell"><GrowthLoading /></main>;
+
+  const dashboardItems = activeDashboard?.items || [];
+  const completedItems = dashboardItems.filter((item) => item.status === 'done').length;
+  const inProgressItems = dashboardItems.filter((item) => item.status === 'in_progress').length;
+  const nextItem = dashboardItems.find((item) => !['done', 'skipped'].includes(item.status));
+  const latestCheckin = activeDashboard?.checkins[0];
+  const planHref = activePlan ? `/growth/plans/${activePlan.id}` : '';
+  const earlierPlans = plans.filter((plan) => plan.id !== activePlan?.id);
+
   return <main id="main" className="growth-shell">
-    <section className="growth-hero">
-      <div><span className="growth-eyebrow">Career Growth</span><h1>Turn one direction into a practical next step.</h1><p>Build a private 30-day or 90-day plan, record progress, and review what you learn. Your original report stays unchanged.</p></div>
-      <div className="growth-hero-actions"><button className="btn btn-primary" disabled={!careers.length} onClick={() => setChoosing(true)}>Choose a direction</button><Link className="btn btn-secondary" href="/workspace">Return to my report</Link></div>
+    <section className="growth-hero growth-home-hero">
+      <div><span className="growth-eyebrow">Career Growth</span><h1>Turn one direction into a practical next step.</h1><p>Build a private 30-day or 90-day plan, take action, and review what you learn. Your original report stays unchanged.</p></div>
+      <div className="growth-hero-actions">{activePlan ? <Link className="btn btn-primary" href={planHref}>Continue active plan</Link> : <button className="btn btn-primary" disabled={!careers.length} onClick={() => setChoosing(true)}>Choose a direction</button>}<Link className="btn btn-secondary" href="/workspace">Return to my report</Link></div>
     </section>
-    <nav className="growth-section-links" aria-label="Career Growth resources"><Link href="/growth/library">Career Library</Link><Link href="/growth/interview-library">Interview Library</Link></nav>
     {created && <section className="growth-success" role="status"><strong>Your private plan is ready to review.</strong><Link href={`/growth/plans/${created.id}`}>Open my plan</Link></section>}
-    {choosing && <section className="growth-panel"><h2>Review your plan before you create it.</h2><form className="growth-form" onSubmit={requestCreatePlan}>
+    {choosing && !activePlan && <section className="growth-panel"><h2>Review your plan before you create it.</h2><form className="growth-form" onSubmit={requestCreatePlan}>
       <label>Career direction<select value={career} onChange={(event) => { setCareer(event.target.value); setConfirmed(false); }}>{careers.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label>
       <fieldset><legend>Choose a plan length</legend><label><input aria-label="30-day plan" type="radio" name="duration" checked={duration === 30} onChange={() => { setDuration(30); setConfirmed(false); }} /> 30-day plan</label>{allowance === 90 && <label><input aria-label="90-day plan" type="radio" name="duration" checked={duration === 90} onChange={() => { setDuration(90); setConfirmed(false); }} /> 90-day plan</label>}</fieldset>
       <label>Cadence<select value={cadence} onChange={(event) => { setCadence(event.target.value); setConfirmed(false); }}><option value="balanced">Balanced</option><option value="focused">Focused</option></select></label>
@@ -130,9 +161,29 @@ export function GrowthHome() {
       <label className="growth-confirm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I reviewed this direction, duration, and cadence.</label>
       <div className="growth-form-actions"><button className="btn btn-primary" disabled={saving || !confirmed || !career}>{saving ? 'Creating…' : 'Create my plan'}</button><button type="button" className="btn btn-secondary" onClick={() => { setChoosing(false); setConfirmed(false); }}>Cancel</button></div>
     </form></section>}
-    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">My plans</span><h2>Your private action plans</h2></div></div>
-      {plans.length ? <div className="growth-card-grid">{plans.map((plan) => <article className="growth-card" key={plan.id}><span className={`growth-status growth-status-${plan.status}`}>{plan.status.replaceAll('_', ' ')}</span><h3>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h3><p>{plan.durationDays}-day plan · {plan.cadence}</p><Link className="growth-text-link" href={`/growth/plans/${plan.id}`}>Open plan <span aria-hidden="true">→</span></Link></article>)}</div> : <p>No plan has been created yet. Start from a career direction included in your Assessment result.</p>}
-    </section>
+
+    {activePlan ? <>
+      <section className="growth-current-plan" role="region" aria-label="Current active plan">
+        <div className="growth-current-plan-intro"><span className="growth-status growth-status-active">Active plan</span><span className="growth-eyebrow">{activePlan.durationDays}-day {activePlan.cadence} plan</span><h2>{activePlan.targetCareerLabel || activePlan.targetCareerId.replaceAll('-', ' ')}</h2>{activeDashboard ? <p>{completedItems} of {dashboardItems.length} actions completed</p> : <p>{dashboardUnavailable ? 'Open your plan to view the latest progress.' : 'Loading your latest progress…'}</p>}<Link className="btn btn-secondary" href={planHref}>Continue plan</Link></div>
+        <div className="growth-current-plan-detail"><span className="growth-eyebrow">Next up</span>{nextItem ? <><h3>{nextItem.title}</h3><p><strong>{nextItem.phase.replaceAll('_', ' ')} phase</strong> · Continue this action or add today’s private check-in.</p></> : activeDashboard ? <><h3>No active action right now</h3><p>Open your plan to review completed actions or choose the next step.</p></> : <><h3>Latest plan details</h3><p>{dashboardUnavailable ? 'Your plan is still available even though its summary could not be loaded.' : 'Loading the next action…'}</p></>}<Link className="growth-text-link" href={`${planHref}#today-check-in`}>Open next action <span aria-hidden="true">→</span></Link></div>
+        <div className="growth-current-plan-detail"><span className="growth-eyebrow">Recent progress</span>{latestCheckin ? <><h3>Latest check-in · {latestCheckin.localDate}</h3><p>{dashboardItems.find((item) => item.id === latestCheckin.itemId)?.title || 'Plan action'} · {latestCheckin.status.replaceAll('_', ' ')}</p></> : activeDashboard ? <><h3>No progress recorded yet</h3><p>Add your first private check-in when you are ready.</p></> : <><h3>Private activity</h3><p>Your latest check-in will appear here.</p></>}<Link className="growth-text-link" href={`${planHref}#today-check-in`}>Record progress <span aria-hidden="true">→</span></Link></div>
+      </section>
+
+      <section className="growth-quick-grid" aria-label="Career Growth quick actions">
+        <article><span className="growth-eyebrow">Today’s check-in</span><h2>Record today’s progress</h2><p>Note what you did, learned, or found difficult without turning the note into a new action.</p><Link className="growth-text-link" href={`${planHref}#today-check-in`}>Add today’s check-in <span aria-hidden="true">→</span></Link></article>
+        <article><span className="growth-eyebrow">Manage actions</span><h2>Choose a practical next step</h2><p>Continue an active action or review the actions already included in your private plan.</p><Link className="growth-text-link" href={`${planHref}#today-check-in`}>View plan actions <span aria-hidden="true">→</span></Link></article>
+        <article><span className="growth-eyebrow">Review progress</span><h2>Learn from the week</h2><p>Review what you completed, what got in the way, and one action to carry forward.</p><Link className="growth-text-link" href={`${planHref}#weekly-review`}>Start a review <span aria-hidden="true">→</span></Link></article>
+      </section>
+
+      {activeDashboard && <section className="growth-snapshot" role="region" aria-label="Your growth snapshot"><div><span className="growth-eyebrow">Your growth snapshot</span><h2>Private activity at a glance</h2></div><dl><div><dt>Actions completed</dt><dd>{completedItems}</dd></div><div><dt>In progress</dt><dd>{inProgressItems}</dd></div><div><dt>Recent check-ins</dt><dd>{activeDashboard.checkins.length}</dd></div><div><dt>{activeDashboard.reviews.length === 1 ? 'Review' : 'Reviews'}</dt><dd>{activeDashboard.reviews.length}</dd></div></dl></section>}
+    </> : <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">My plans</span><h2>Your private action plans</h2><p>Choose a direction from your frozen Assessment result to create your first private plan.</p></div></div>{earlierPlans.length ? <div className="growth-card-grid">{earlierPlans.map((plan) => <article className="growth-card" key={plan.id}><span className={`growth-status growth-status-${plan.status}`}>{plan.status.replaceAll('_', ' ')}</span><h3>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h3><p>{plan.durationDays}-day plan · {plan.cadence}</p><Link className="growth-text-link" href={`/growth/plans/${plan.id}`}>Open plan <span aria-hidden="true">→</span></Link></article>)}</div> : <p>No plan has been created yet. Start from a career direction included in your Assessment result.</p>}</section>}
+
+    {activePlan && earlierPlans.length > 0 && <section className="growth-panel growth-earlier-plans"><div className="growth-section-heading"><div><span className="growth-eyebrow">Earlier plans</span><h2>Review your other private plans</h2></div></div><div className="growth-card-grid">{earlierPlans.map((plan) => <article className="growth-card" key={plan.id}><span className={`growth-status growth-status-${plan.status}`}>{plan.status.replaceAll('_', ' ')}</span><h3>{plan.targetCareerLabel || plan.targetCareerId.replaceAll('-', ' ')}</h3><p>{plan.durationDays}-day plan · {plan.cadence}</p><Link className="growth-text-link" href={`/growth/plans/${plan.id}`}>Open plan <span aria-hidden="true">→</span></Link></article>)}</div></section>}
+
+    <section className="growth-resources" aria-labelledby="growth-resources-title"><div className="growth-section-heading"><div><span className="growth-eyebrow">Career resources</span><h2 id="growth-resources-title">Keep building around your direction</h2><p>Use reviewed resources alongside your private plan.</p></div></div><div className="growth-resource-grid"><article><h3>Explore career paths</h3><p>Understand responsibilities, skills, and entry routes through reviewed career guides.</p><Link className="growth-text-link" href="/growth/library">Open Career Library <span aria-hidden="true">→</span></Link></article><article><h3>Prepare for interviews</h3><p>Explore reviewed interview guidance and continue private practice.</p><Link className="growth-text-link" href="/growth/interview-library">Open Interview Library <span aria-hidden="true">→</span></Link></article></div></section>
+
+    {activePlan && <section className="growth-direction-footer"><div><span className="growth-eyebrow">Considering a different direction?</span><h2>Review your report before deciding what to explore next.</h2><p>Your original report stays unchanged while you work through this plan.</p></div><Link className="btn btn-secondary" href="/workspace">Review my report</Link></section>}
+
     {confirmCreate && <div className="growth-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setConfirmCreate(false); }}><section className="growth-dialog" role="dialog" aria-modal="true" aria-labelledby="growth-create-title" onKeyDown={(event) => { if (event.key === 'Escape' && !saving) setConfirmCreate(false); trapDialogFocus(event); }}><button autoFocus className="growth-dialog-close" aria-label="Close plan confirmation" disabled={saving} onClick={() => setConfirmCreate(false)}>×</button><span className="growth-eyebrow">Private plan</span><h2 id="growth-create-title">Create this private plan?</h2><p>The plan will be visible only in your account. It does not change your assessment, report, or career match.</p><div className="growth-form-actions"><button className="btn btn-primary" disabled={saving} onClick={() => void createPlan()}>{saving ? 'Creating your private plan…' : 'Create plan'}</button><button className="btn btn-secondary" disabled={saving} onClick={() => setConfirmCreate(false)}>Cancel</button></div></section></div>}
   </main>;
 }
@@ -264,7 +315,7 @@ export function GrowthPlan({ planId }: { planId: string }) {
     {error && <div className="growth-inline-error" role="alert">{error.message}</div>}
     <section className="growth-metrics" aria-label="Private progress summary"><article><strong>{completedItemCount} of {items.length}</strong><span>actions completed</span></article><article><strong>{metrics?.activeDays ?? 0} of {metrics?.eligibleMomentumDays ?? 0}</strong><span>days checked in</span></article><p>Plan progress and recent check-in consistency are separate. They are private activity summaries, not credentials or forecasts.</p></section>
     {linksVisible && journeyLinks.length > 0 && <section className="growth-panel" aria-label="Linked private practices"><div className="growth-section-heading"><div><span className="growth-eyebrow">Private references</span><h2>Linked interview practices</h2><p>References only. Private answers and reflections are never shown here.</p></div><button className="btn btn-secondary" onClick={() => setLinksVisible(false)}>Dismiss</button></div><div className="growth-action-list">{journeyLinks.map((link) => <article className="growth-action" key={link.id}><div><strong>{link.label}</strong><p>{link.actionTitle}</p></div><Link className="growth-text-link" href={`/workspace/interview-practice/${link.sourceId}`}>Open private practice</Link></article>)}</div></section>}
-    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Today’s check-in</span><h2>Choose what to work on today</h2><p>Pick any active action. A short update is enough; obstacle and note are optional.</p></div></div>
+    <section id="today-check-in" className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Today’s check-in</span><h2>Choose what to work on today</h2><p>Pick any active action. A short update is enough; obstacle and note are optional.</p></div></div>
       <div className={`growth-today-state ${todayCheckins.length ? 'is-checked' : ''}`} role="status" aria-label="Today’s check-in status"><strong>{todayCheckins.length ? `Checked in today · ${todayCheckins.length} action${todayCheckins.length === 1 ? '' : 's'} updated` : 'Not checked in today'}</strong><span>{todayCheckins.length ? 'You can edit today’s update or check in another active action.' : 'Choose one active action and add a short update.'}</span></div>
       {checkinSaved && <div className="growth-success" role="status" aria-label="Check-in saved"><strong>{checkinSaved}</strong><span>{checkinRefreshNeeded ? ' The save succeeded, but the refreshed list is temporarily unavailable.' : completedToday ? ' You completed an action today. That is real progress.' : ' Your record is now visible below.'}</span></div>}
       <div className="growth-action-list" role="region" aria-label="Actions available today">{openItems.length ? openItems.map((item, index) => { const existing = todayCheckins.find((record) => record.itemId === item.id); const recommended = nextItem?.id === item.id; const coachTask = item.rationaleCode?.startsWith('coach_route_') ? coachTasks[(item.sequence || index + 1) - 1] : undefined; return <article className={`growth-action growth-action-checkin${recommended ? ' growth-action-recommended' : ''}`} key={item.id}><div>{recommended && <span className="growth-recommended-label">Recommended next action</span>}<span className="growth-phase">{item.phase}</span><h3>{item.title}</h3><p>Due {item.dueLocalDate}</p>{coachTask && <div className="growth-action-standard"><p><strong>Done when:</strong> {coachTask.doneWhen}</p><p><strong>If blocked:</strong> {coachTask.alternative}</p></div>}</div><div className="growth-action-controls"><span className={`growth-status growth-status-${item.status}`}>{item.status.replaceAll('_', ' ')}</span><button className={`btn ${recommended ? 'btn-primary' : 'btn-secondary'}`} disabled={plan.status !== 'active' || saving} aria-label={`Check in: ${item.title}`} onClick={(event) => openCheckin(item, event.currentTarget, existing)}>{existing ? 'Edit today' : recommended ? 'Check in this action' : 'Check in'}</button></div></article>; }) : <p>All actions are completed or skipped. Reopen an action below if more work is needed.</p>}</div>
@@ -274,7 +325,7 @@ export function GrowthPlan({ planId }: { planId: string }) {
     <section className="growth-panel growth-history" role="region" aria-label="Check-in history"><div className="growth-section-heading"><div><span className="growth-eyebrow">Private history</span><h2>Review earlier check-ins when you need them</h2><p>{historyCheckins.length ? `${historyCheckins.length} records across ${historyDayCount} days${latestHistoryDate ? ` · latest ${latestHistoryDate}` : ''}.` : 'Your earlier check-ins will appear here after the first day.'}</p></div>{historyCheckins.length > 0 && <button className="btn btn-secondary" aria-expanded={historyOpen} onClick={() => { setHistoryOpen((open) => !open); setHistoryVisible(7); }}>{historyOpen ? 'Collapse history' : 'View history'}</button>}</div>
       {historyOpen && <><div className="growth-history-filters" aria-label="History filters"><label>Time range<select aria-label="History time range" value={historyRange} onChange={(event) => { setHistoryRange(event.target.value as '7' | '30' | 'all'); setHistoryVisible(7); }}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All history</option></select></label><label>Action<select aria-label="History action" value={historyAction} onChange={(event) => { setHistoryAction(event.target.value); setHistoryVisible(7); }}><option value="all">All actions</option>{items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label><label>Status<select aria-label="History status" value={historyStatus} onChange={(event) => { setHistoryStatus(event.target.value); setHistoryVisible(7); }}><option value="all">All statuses</option><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="done">Completed</option><option value="skipped">Skipped</option></select></label></div>{visibleHistory.length ? <div className="growth-record-list">{visibleHistory.map((record) => <article key={record.id}><div><strong>{itemById.get(record.itemId)?.title || 'Plan action'}</strong><small>{record.localDate}</small></div><span className={`growth-status growth-status-${record.status}`}>{record.status.replaceAll('_', ' ')}</span>{record.privateNote && <p>{record.privateNote}</p>}{record.obstacleCode && <p className="muted">Obstacle: {record.obstacleCode}</p>}</article>)}</div> : <p>No check-ins match these filters.</p>}{visibleHistory.length < filteredHistory.length && <button className="btn btn-secondary growth-history-more" onClick={() => setHistoryVisible((count) => count + 10)}>Load more history</button>}</>}
     </section>
-    <section className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Weekly review</span><h2>Review the week without judging it.</h2><p>Notice what you completed, what got in the way, and one action to carry forward.</p></div><button className="btn btn-secondary" disabled={plan.status !== 'active' || !items.length} onClick={() => setReviewOpen(true)}>Start review</button></div>
+    <section id="weekly-review" className="growth-panel"><div className="growth-section-heading"><div><span className="growth-eyebrow">Weekly review</span><h2>Review the week without judging it.</h2><p>Notice what you completed, what got in the way, and one action to carry forward.</p></div><button className="btn btn-secondary" disabled={plan.status !== 'active' || !items.length} onClick={() => setReviewOpen(true)}>Start review</button></div>
       {reviews.map((item) => <article className="growth-review" key={item.id}><strong>Week {item.weekIndex}</strong><p>{item.completedActions}</p></article>)}
       {reviewOpen && <form className="growth-review-form" onSubmit={saveReview}>
         <label>What did you complete this week?<textarea maxLength={500} required value={review.completedActions} onChange={(event) => setReview({ ...review, completedActions: event.target.value, confirmed: false })} /></label>

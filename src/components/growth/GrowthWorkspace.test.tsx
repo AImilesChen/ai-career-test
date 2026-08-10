@@ -61,6 +61,42 @@ describe('Career Growth real API interactions', () => {
     expect(storageSpy).not.toHaveBeenCalled();
   });
 
+  it('turns an existing active plan into a truthful growth workspace with the next action and real summaries', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => response({ allowanceDays: 90, eligibleCareers: [{ id: 'data-analyst', label: 'Data Analyst' }], plans: [planPayload.plan] }))
+      .mockImplementationOnce(() => response({
+        ...planPayload,
+        items: [
+          { ...planPayload.items[0], status: 'done' },
+          { id: 'growth_item_2', title: 'Review two current role descriptions', phase: 'validate', status: 'in_progress', dueLocalDate: '2026-07-04' },
+        ],
+        reviews: [{ id: 'review_1', weekIndex: 1, weekStart: '2026-07-01', completedActions: 'Mapped evidence.', obstacleTags: [], privateReflection: '', nextActionId: 'growth_item_2', version: 1 }],
+        metrics: { actionProgress: 50, momentum: 50, completedItems: 1, eligibleItems: 2, activeDays: 2, eligibleMomentumDays: 3 },
+      }));
+
+    render(<GrowthHome />);
+
+    const continueLink = await screen.findByRole('link', { name: 'Continue active plan' });
+    expect(continueLink).toHaveAttribute('href', '/growth/plans/growth_plan_1');
+    expect(screen.queryByRole('button', { name: 'Choose a direction' })).not.toBeInTheDocument();
+    await screen.findByText('Review two current role descriptions');
+    const currentPlan = screen.getByRole('region', { name: 'Current active plan' });
+    expect(currentPlan).toHaveTextContent('Data Analyst');
+    expect(currentPlan).toHaveTextContent('1 of 2 actions completed');
+    expect(currentPlan).toHaveTextContent('Review two current role descriptions');
+    expect(currentPlan).toHaveTextContent('Latest check-in · 2026-07-03');
+    expect(screen.getByRole('link', { name: 'Add today’s check-in' })).toHaveAttribute('href', '/growth/plans/growth_plan_1#today-check-in');
+    expect(screen.getByRole('link', { name: 'View plan actions' })).toHaveAttribute('href', '/growth/plans/growth_plan_1#today-check-in');
+    expect(screen.getByRole('link', { name: 'Start a review' })).toHaveAttribute('href', '/growth/plans/growth_plan_1#weekly-review');
+    const snapshot = screen.getByRole('region', { name: 'Your growth snapshot' });
+    expect(within(snapshot).getByText('Actions completed').parentElement).toHaveTextContent('Actions completed1');
+    expect(within(snapshot).getByText('In progress').parentElement).toHaveTextContent('In progress1');
+    expect(within(snapshot).getByText('Recent check-ins').parentElement).toHaveTextContent('Recent check-ins2');
+    expect(within(snapshot).getByText('Review').parentElement).toHaveTextContent('Review1');
+    expect(screen.getByRole('link', { name: 'Open Career Library' })).toHaveAttribute('href', '/growth/library');
+    expect(screen.getByRole('link', { name: 'Open Interview Library' })).toHaveAttribute('href', '/growth/interview-library');
+  });
+
   it('shows saved Coach completion standards and fallback actions only for Coach-created plans', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(() => response({

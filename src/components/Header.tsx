@@ -118,6 +118,7 @@ export function Header() {
       key={item.href}
       className="nav-link"
       href={item.href}
+      prefetch={false}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
       onClick={() => trackCareerEvent('navigation_click', { destination: item.href, placement: 'desktop_header' })}
     >
@@ -131,6 +132,7 @@ export function Header() {
       key={item.href}
       className="mobile-nav-link"
       href={item.href}
+      prefetch={false}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
       onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'mobile_menu' }); setOpen(false); }}
     >
@@ -145,7 +147,7 @@ export function Header() {
   return (
     <header className="site-header">
       <div className="shell header-row">
-        <Link className="brand" href="/" aria-label="AI Career Test home">
+        <Link className="brand" href="/" prefetch={false} aria-label="AI Career Test home">
           <span className="brand-mark" aria-hidden="true">AI</span>
           <span>Career Test</span>
         </Link>
@@ -172,7 +174,7 @@ export function Header() {
                 </div>
                 <div className="career-tools-grid">
                   {careerTools.map((item) => (
-                    <Link key={item.href} className="career-tool-link" href={item.href} onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'career_tools_menu' }); setToolsOpen(false); }}>
+                    <Link key={item.href} className="career-tool-link" href={item.href} prefetch={false} onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'career_tools_menu' }); setToolsOpen(false); }}>
                       <span className="career-tool-title">
                         <strong>{item.label}</strong>
                         {item.free && <span className="nav-free-badge">Free</span>}

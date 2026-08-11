@@ -180,7 +180,7 @@ export function SignalNavigator() {
       </div>
 
       <div className="career-orbit-actions">
-        <Link className="career-orbit-text-link" href="/growth">Open Career Growth Workspace <span aria-hidden="true">→</span></Link>
+        <Link className="career-orbit-text-link" href="/growth" prefetch={false}>Open Career Growth Workspace <span aria-hidden="true">→</span></Link>
       </div>
     </div>
   );

@@ -138,7 +138,7 @@ export function ConsentBanner() {
                 Reject non-essential
               </button>
             </div>
-            <Link href="/cookie-policy">Read the Cookie Policy</Link>
+            <Link href="/cookie-policy" prefetch={false}>Read the Cookie Policy</Link>
           </>
         )}
         {managing && (

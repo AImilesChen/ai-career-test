@@ -32,7 +32,7 @@ export function Footer() {
     <footer className="site-footer">
       <div className="shell footer-grid">
         <section className="footer-brand" aria-labelledby="footer-brand-title">
-          <Link className="brand" href="/" id="footer-brand-title" aria-label="AI Career Test home">
+          <Link className="brand" href="/" prefetch={false} id="footer-brand-title" aria-label="AI Career Test home">
             <span className="brand-mark" aria-hidden="true">AI</span>
             <span>Career Test</span>
           </Link>
@@ -41,11 +41,11 @@ export function Footer() {
         </section>
         <nav className="footer-column" aria-label="Product">
           <h2>Explore</h2>
-          {productLinks.map(([name, href]) => <Link key={href} href={href}>{name}</Link>)}
+          {productLinks.map(([name, href]) => <Link key={href} href={href} prefetch={false}>{name}</Link>)}
         </nav>
         <nav className="footer-column" aria-label="Policies">
           <h2>Policies</h2>
-          {policyLinks.map(([name, href]) => <Link key={href} href={href}>{name}</Link>)}
+          {policyLinks.map(([name, href]) => <Link key={href} href={href} prefetch={false}>{name}</Link>)}
         </nav>
         <section className="footer-column" aria-labelledby="footer-support-title">
           <h2 id="footer-support-title">Support</h2>

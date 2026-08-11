@@ -53,7 +53,13 @@ type OrderShape = {
 type CheckoutShape = {
   mode?: string | null;
   payment_status?: string | null;
+  amount_subtotal?: number | null;
   amount_total?: number | null;
+  total_details?: {
+    amount_discount?: number | null;
+    amount_shipping?: number | null;
+    amount_tax?: number | null;
+  } | null;
   currency?: string | null;
   livemode?: boolean;
   metadata?: Record<string, string> | null;
@@ -73,7 +79,15 @@ export function validateCheckoutSettlement(
 ): void {
   if (session.payment_status !== 'paid') fail('stripe_checkout_unpaid');
   if (session.mode !== 'payment') fail('stripe_checkout_mode_mismatch');
-  if (session.amount_total !== order.amount || session.amount_total !== PLAN_AMOUNTS[order.plan]) fail('stripe_checkout_amount_mismatch');
+  const listAmount = PLAN_AMOUNTS[order.plan];
+  if (session.amount_subtotal !== listAmount) fail('stripe_checkout_subtotal_mismatch');
+  const discount = session.total_details?.amount_discount ?? 0;
+  const shipping = session.total_details?.amount_shipping ?? 0;
+  const tax = session.total_details?.amount_tax ?? 0;
+  if (shipping !== 0) fail('stripe_checkout_shipping_mismatch');
+  if (tax !== 0) fail('stripe_checkout_tax_mismatch');
+  if (discount < 0 || discount >= listAmount || session.amount_total !== listAmount - discount) fail('stripe_checkout_amount_mismatch');
+  if (order.amount !== listAmount && order.amount !== session.amount_total) fail('stripe_checkout_amount_mismatch');
   if (session.currency?.toLowerCase() !== order.currency.toLowerCase() || order.currency.toLowerCase() !== PLAN_CURRENCY) fail('stripe_checkout_currency_mismatch');
   if (session.livemode !== stripeModeIsLive(mode)) fail('stripe_checkout_environment_mismatch');
   if (session.metadata?.plan !== order.plan) fail('stripe_checkout_plan_mismatch');

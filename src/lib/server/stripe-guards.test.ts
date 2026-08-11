@@ -12,7 +12,9 @@ const order = {
 const session = {
   mode: 'payment',
   payment_status: 'paid',
+  amount_subtotal: 999,
   amount_total: 999,
+  total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
   currency: 'usd',
   livemode: false,
   metadata: { plan: 'report', assessment_id: 'ast-1' },
@@ -50,10 +52,22 @@ describe('Stripe commercial guards', () => {
     expect(() => validateCheckoutSettlement(order, session, lineItems, 'price_report', 'test')).not.toThrow();
   });
 
+  it('accepts an exact Stripe discount while preserving the configured Price subtotal', () => {
+    expect(() => validateCheckoutSettlement(order, {
+      ...session,
+      amount_total: 100,
+      total_details: { amount_discount: 899, amount_shipping: 0, amount_tax: 0 },
+    }, lineItems, 'price_report', 'test')).not.toThrow();
+  });
+
   it.each([
     ['unpaid', { session: { payment_status: 'unpaid' } }, 'stripe_checkout_unpaid'],
     ['subscription mode', { session: { mode: 'subscription' } }, 'stripe_checkout_mode_mismatch'],
     ['wrong amount', { session: { amount_total: 1999 } }, 'stripe_checkout_amount_mismatch'],
+    ['wrong subtotal', { session: { amount_subtotal: 100 } }, 'stripe_checkout_subtotal_mismatch'],
+    ['unexplained discount', { session: { amount_total: 100 } }, 'stripe_checkout_amount_mismatch'],
+    ['shipping charge', { session: { total_details: { amount_discount: 0, amount_shipping: 100, amount_tax: 0 } } }, 'stripe_checkout_shipping_mismatch'],
+    ['tax charge', { session: { total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 100 } } }, 'stripe_checkout_tax_mismatch'],
     ['wrong currency', { session: { currency: 'eur' } }, 'stripe_checkout_currency_mismatch'],
     ['wrong environment', { session: { livemode: true } }, 'stripe_checkout_environment_mismatch'],
     ['wrong plan metadata', { session: { metadata: { plan: 'resume', assessment_id: 'ast-1' } } }, 'stripe_checkout_plan_mismatch'],

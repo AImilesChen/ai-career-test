@@ -11,6 +11,7 @@ describe('PLAN_AMOUNTS', () => {
     vi.unstubAllGlobals();
     delete process.env.STRIPE_TEST_SECRET_KEY;
     delete process.env.STRIPE_MODE;
+    delete process.env.STRIPE_TEST_PRICE_REPORT;
     delete process.env.STRIPE_TEST_PRICE_REPORT_TO_RESUME_ADDON;
     delete process.env.BASE_URL;
   });
@@ -37,6 +38,23 @@ describe('PLAN_AMOUNTS', () => {
     const body = new URLSearchParams(String(init.body));
     const expiresAt = Number(body.get('expires_at'));
     expect(expiresAt - Math.floor(Date.now() / 1000)).toBe(23 * 60 * 60);
+  });
+
+  it('lets the hosted Checkout collect a promotion code without changing the configured Price', async () => {
+    process.env.STRIPE_TEST_SECRET_KEY=['sk','test','promo'].join('_');
+    process.env.STRIPE_TEST_PRICE_REPORT = 'price-report';
+    const fetcher = vi.fn<typeof fetch>();
+    fetcher.mockImplementation(async (input) => String(input).includes('/v1/prices/')
+      ? Response.json({ id: 'price-report', active: true, type: 'one_time', unit_amount: 999, currency: 'usd', livemode: false })
+      : Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/test' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await createCheckoutSession('report', 'assessment-1');
+
+    const init = fetcher.mock.calls[1][1] as RequestInit;
+    const body = new URLSearchParams(String(init.body));
+    expect(body.get('allow_promotion_codes')).toBe('true');
+    expect(body.get('line_items[0][price]')).toBe('price-report');
   });
 
   it('reuses identical Stripe idempotency headers and expiry parameters after a D1 claim takeover', async () => {

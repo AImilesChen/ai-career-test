@@ -102,9 +102,9 @@ export async function getOrderById(id: string): Promise<Order | null> {
   return mapOrder(row);
 }
 
-export async function bindOrderPayment(checkoutSessionId: string, paymentIntentId: string): Promise<void> {
-  await env().DB.prepare('UPDATE orders SET payment_intent_id = ?, updated_at = ? WHERE checkout_session_id = ? AND payment_intent_id IS NULL')
-    .bind(paymentIntentId, new Date().toISOString(), checkoutSessionId).run();
+export async function bindOrderPayment(checkoutSessionId: string, paymentIntentId: string, settledAmount: number): Promise<void> {
+  await env().DB.prepare('UPDATE orders SET payment_intent_id = COALESCE(payment_intent_id, ?), amount = ?, updated_at = ? WHERE checkout_session_id = ? AND (payment_intent_id IS NULL OR payment_intent_id = ?)')
+    .bind(paymentIntentId, settledAmount, new Date().toISOString(), checkoutSessionId, paymentIntentId).run();
 }
 
 export async function getOrderByPaymentIntentId(paymentIntentId: string): Promise<Order | null> {
@@ -227,6 +227,7 @@ export async function createCheckoutSession(
       'payment_method_types[]': 'card',
       'line_items[0][price]': priceId,
       'line_items[0][quantity]': '1',
+      allow_promotion_codes: 'true',
       success_url: successUrl,
       cancel_url: cancelUrl,
       'metadata[plan]': plan,

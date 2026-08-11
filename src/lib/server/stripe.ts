@@ -80,7 +80,8 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     );
     const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     if (!paymentIntentId) throw new Error('paid_session_missing_payment_relation');
-    await bindOrderPayment(session.id, paymentIntentId);
+    if (typeof session.amount_total !== 'number') throw new Error('paid_session_missing_amount');
+    await bindOrderPayment(session.id, paymentIntentId, session.amount_total);
     if (pendingOrder?.plan === 'report_to_resume_addon') {
       const eligibility = pendingOrder.userId && pendingOrder.assessmentId && pendingOrder.originalOrderId
         ? await getAddonEligibility(pendingOrder.userId, pendingOrder.assessmentId, pendingOrder.originalOrderId)

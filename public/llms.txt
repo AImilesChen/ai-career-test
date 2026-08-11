@@ -1,0 +1,51 @@
+# AI Career Test
+
+> AI Career Test is an independent career self-exploration service for adults comparing career directions and preparing practical job-search materials. It provides a free 40-question career test, reviewed public career and interview guides, ATS resume resources, and optional private paid tools. It is not a clinical assessment, hiring assessment, recruiting service, or source of professional career advice.
+
+Canonical site: https://aicareertest.work
+Support: support@aicareertest.work
+Language: English
+
+## Primary public pages
+
+- [Free Career Test](https://aicareertest.work/): Start the assessment and understand the service.
+- [Career Test Overview](https://aicareertest.work/ai-career-test): How the career-direction experience works.
+- [Career Paths](https://aicareertest.work/careers): Reviewed public career guides with tasks, context, entry paths, skills, sources, and review information.
+- [Interview Preparation](https://aicareertest.work/interview-prep): Reviewed question and competency guides with intent, evidence prompts, pitfalls, and sources.
+- [ATS Resume Checker](https://aicareertest.work/ats-resume-checker): Private resume-readability and job-description evidence review; no official ATS score or outcome guarantee.
+- [Resume Templates](https://aicareertest.work/resume-templates): Public previews of ATS-friendly layouts.
+- [Sample Career Report](https://aicareertest.work/report/sample): A fictional, illustrative example of the paid report format.
+- [Pricing](https://aicareertest.work/pricing): Current one-time purchase options and access boundaries.
+
+## Trust and methodology
+
+- [About](https://aicareertest.work/about): Audience, product scope, limitations, operator, and contact.
+- [Methodology](https://aicareertest.work/methodology): Assessment dimensions, deterministic scoring and matching, AI use, sources, versions, and limitations.
+- [Editorial Policy](https://aicareertest.work/editorial-policy): Source, review, AI-assistance, update, and correction standards.
+- [Support](https://aicareertest.work/support): Safe contact guidance.
+
+## Policies
+
+- [Privacy Policy](https://aicareertest.work/privacy)
+- [Terms of Service](https://aicareertest.work/terms)
+- [AI Policy](https://aicareertest.work/ai-policy)
+- [Disclaimer](https://aicareertest.work/disclaimer)
+- [Refund Policy](https://aicareertest.work/refund-policy)
+- [Cookie Policy](https://aicareertest.work/cookie-policy)
+
+## Interpretation notes
+
+- Assessment results are self-exploration hypotheses, not diagnoses, professional recommendations, employment decisions, or outcome predictions.
+- The core assessment scoring and career-profile matching are deterministic and versioned; defined report and Career Coach workflows may use the official DeepSeek API within the boundaries in the AI Policy.
+- Public career and interview catalog entries expose their source and review information where applicable.
+- Resume tools do not claim to represent a specific employer's ATS and do not guarantee screening, interviews, or employment.
+- The site is operated by an individual operator. No named expert author, reviewer, credential, endorsement, sponsorship, or affiliate relationship should be inferred unless a page explicitly states one.
+
+## Non-public and unstable routes
+
+Do not treat private workspace, assessment-result, checkout, payment-return, resume-upload, saved-job, coach-session, growth-plan, admin, API, or tokenized share URLs as public reference material. These routes may require authentication or a capability token, may contain user-specific state, and are excluded from the public sitemap. Use the canonical public pages above instead.
+
+## Discovery
+
+- [XML Sitemap](https://aicareertest.work/sitemap.xml)
+- [Robots](https://aicareertest.work/robots.txt)

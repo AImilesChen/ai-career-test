@@ -4,13 +4,14 @@ import { FAQ, FAQSchema } from '@/components/FAQ';
 import { ResumeUpload } from '@/components/resume/ResumeUpload';
 import { atsResources } from '@/lib/ats-resources';
 import { siteUrl } from '@/lib/content';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
-export const metadata: Metadata = {
-  title: { absolute: 'Free ATS Resume Checker — Private Resume Review' },
+export const metadata: Metadata = publicPageMetadata({
+  title: 'Free ATS Resume Checker — Private Resume Review',
   description: 'Use a free ATS resume checker to review PDF or DOCX readability, structure, job-description evidence, and traceable resume improvements privately.',
-  alternates: { canonical: '/ats-resume-checker' },
-  openGraph: { title: 'Free ATS Resume Checker — Private Resume Review', description: 'Review resume readability, structure, and job-description evidence without an official ATS score or outcome promise.', url: `${siteUrl}/ats-resume-checker`, type: 'website' },
-};
+  path: '/ats-resume-checker',
+  image: 'ats',
+});
 
 const schema = { '@context': 'https://schema.org', '@type': 'WebApplication', name: 'ATS Resume Checker', applicationCategory: 'BusinessApplication', operatingSystem: 'Web', url: `${siteUrl}/ats-resume-checker`, offers: { '@type': 'Offer', price: '0.00', priceCurrency: 'USD', description: 'One anonymous basic resume scan' } };
 const evidence = [

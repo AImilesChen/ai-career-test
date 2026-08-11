@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Header } from './Header';
 import { Footer } from './Footer';
@@ -60,16 +61,23 @@ function WorkspaceBar({ pathname, workspaceTab }: { pathname: string; workspaceT
   );
 }
 
+function WorkspaceBarWithTab({ pathname }: { pathname: string }) {
+  return <WorkspaceBar pathname={pathname} workspaceTab={useSearchParams().get('tab')} />;
+}
+
+function WorkspaceMobileNavWithTab({ pathname }: { pathname: string }) {
+  return <WorkspaceMobileNav pathname={pathname} workspaceTab={useSearchParams().get('tab')} />;
+}
+
 export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const workspaceTab = useSearchParams().get('tab');
   const mode = routeMode(pathname);
   return (
     <SessionProvider>
-      {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <WorkspaceBar pathname={pathname} workspaceTab={workspaceTab} />}
+      {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <Suspense fallback={<WorkspaceBar pathname={pathname} workspaceTab={null} />}><WorkspaceBarWithTab pathname={pathname} /></Suspense>}
       <div id="route-content">{children}</div>
       {mode === 'public' && <div id="route-footer"><Footer /></div>}
-      {mode === 'workspace' && <WorkspaceMobileNav pathname={pathname} workspaceTab={workspaceTab} />}
+      {mode === 'workspace' && <Suspense fallback={<WorkspaceMobileNav pathname={pathname} workspaceTab={null} />}><WorkspaceMobileNavWithTab pathname={pathname} /></Suspense>}
     </SessionProvider>
   );
 }

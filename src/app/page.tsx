@@ -6,18 +6,14 @@ import { HomepageSections } from '@/components/HomepageSections';
 import { SignalNavigator } from '@/components/SignalNavigator';
 import { TrackedLink } from '@/components/TrackedLink';
 import { careerTestGuides } from '@/lib/career-test-guides';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
-export const metadata: Metadata = {
-  title: { absolute: 'Free Career Test — Explore Your Career Direction' },
+export const metadata: Metadata = publicPageMetadata({
+  title: 'Free Career Test — Explore Your Career Direction',
   description: 'Take a free career test to explore your interests, work style, values, strengths, and practical career directions in about 10 minutes.',
-  alternates: { canonical: '/' },
-  openGraph: {
-    title: 'Free Career Test — Explore Your Career Direction',
-    description: 'Explore explainable career matches and practical next steps from your interests, values, strengths, and work style.',
-    url: '/',
-    type: 'website',
-  },
-};
+  path: '/',
+  image: 'career',
+});
 
 const homeFaq = [
   { q: 'What does the free career test measure?', a: 'It considers RIASEC interests, Big Five personality signals, work values, practical strengths, and AI-era preferences. The result is a structured starting point for exploration, not a professional assessment or a prediction.' },

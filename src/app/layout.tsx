@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import './globals.css';
 import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
@@ -15,9 +14,6 @@ export const metadata: Metadata = {
   title: { default: 'AI Career Test — Discover Your Next Career Path', template: '%s | AI Career Test' },
   description: 'Take a 10-minute career test based on RIASEC, Big Five, work values, and AI-era skills.',
   applicationName: 'AI Career Test',
-  alternates: { canonical: '/' },
-  openGraph: { title: 'AI Career Test', description: 'Explore career directions that fit your signals.', url: siteUrl, siteName: 'AI Career Test', type: 'website' },
-  twitter: { card: 'summary', title: 'AI Career Test', description: 'Explore career directions that fit your signals.' },
   verification: {
     ...(googleVerification ? { google: googleVerification } : {}),
     other: {
@@ -48,7 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <a className="skip" href="#main">Skip to content</a>
-        <Suspense fallback={<div id="route-content">{children}</div>}><RouteChrome>{children}</RouteChrome></Suspense>
+        <RouteChrome>{children}</RouteChrome>
         <ConsentAnalytics />
         <ConsentBanner />
         <script type="application/ld+json">{JSON.stringify([websiteSchema, organizationSchema])}</script>

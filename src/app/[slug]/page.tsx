@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { seoPages } from '@/lib/content';
 import { FAQ, FAQSchema } from '@/components/FAQ';
+import { publicPageMetadata } from '@/lib/seo-metadata';
+import { trustPages } from '@/lib/trust-pages';
 
 type LegalPage = { title: string; desc: string; sections: Array<[string, string]> };
 const LEGAL_EFFECTIVE_DATE = 'Effective August 9, 2026';
@@ -79,11 +81,13 @@ const careerTestFaq = [
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  if (slug === 'ai-career-test') return { title: { absolute: 'AI Career Test — Explainable Career Directions' }, description: 'Explore career directions through interests, personality signals, values, strengths, and practical work preferences.', alternates: { canonical: '/ai-career-test' } };
+  if (slug === 'ai-career-test') return publicPageMetadata({ title: 'AI Career Test — Explainable Career Directions', description: 'Explore career directions through interests, personality signals, values, strengths, and practical work preferences.', path: '/ai-career-test', image: 'career' });
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
-  if (seo) return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: `/${slug}` }, openGraph: { title: seo.title, description: seo.description, url: `/${slug}`, type: 'website' }, twitter: { card: 'summary', title: seo.title, description: seo.description } };
+  if (seo) return publicPageMetadata({ title: seo.title, description: seo.description, path: `/${slug}`, image: 'career' });
+  const trust = trustPages[slug as keyof typeof trustPages];
+  if (trust) return publicPageMetadata({ title: trust.title, description: trust.description, path: `/${slug}`, image: slug === 'methodology' ? 'career' : 'brand', withBrand: slug !== 'about' });
   const page = legal[slug];
-  if (page) return { title: page.title, description: page.desc, alternates: { canonical: `/${slug}` } };
+  if (page) return publicPageMetadata({ title: page.title, description: page.desc, path: `/${slug}`, image: 'brand', withBrand: true });
   return { title: 'Page Not Found', robots: { index: false, follow: false } };
 }
 
@@ -101,6 +105,37 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
     <section className="section"><div className="shell prose"><h2>A practical example</h2><p>{seo.example}</p><h2>Useful next steps</h2><ol>{seo.nextSteps.map((step) => <li key={step}>{step}</li>)}</ol><p><Link href="/careers">Compare reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or use the <Link href="/ats-resume-checker">basic ATS resume scan</Link> when application materials become relevant.</p></div></section>
     <FAQ items={seo.faq} title={`Questions about ${seo.h1}`} /><FAQSchema items={seo.faq} />
   </main>;
+  const trust = trustPages[slug as keyof typeof trustPages];
+  if (trust) return (
+    <main id="main" className="legal-v5-page">
+      <div className="shell legal-v5-shell">
+        <nav className="legal-v5-breadcrumb" aria-label="Breadcrumb">
+          <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">{trust.title}</span>
+        </nav>
+        <article className="legal-v5-article">
+          <header className="legal-v5-header">
+            <p className="eyebrow">{trust.eyebrow}</p>
+            <h1>{trust.title}</h1>
+            <p>{trust.intro}</p>
+            <span>{trust.updated}</span>
+          </header>
+          <div className="legal-v5-sections">
+            {trust.sections.map((section, index) => (
+              <section id={`trust-${index + 1}`} key={section.heading}>
+                <h2><span>{String(index + 1).padStart(2, '0')}</span>{section.heading}</h2>
+                {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+                {section.bullets && <ul>{section.bullets.map((item) => <li key={item}>{item}</li>)}</ul>}
+              </section>
+            ))}
+            <section id="trust-related" className="legal-v5-contact">
+              <h2><span>{String(trust.sections.length + 1).padStart(2, '0')}</span>Related information</h2>
+              <p>Read the <Link href="/ai-policy">AI Policy</Link>, <Link href="/privacy">Privacy Policy</Link>, <Link href="/disclaimer">Disclaimer</Link>, or <Link href="/support">contact support</Link>.</p>
+            </section>
+          </div>
+        </article>
+      </div>
+    </main>
+  );
   const page = legal[slug];
   if (page) return (
     <main id="main" className="legal-v5-page">

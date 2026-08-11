@@ -3,13 +3,15 @@ import { notFound } from 'next/navigation';
 import { PublicCatalogPage } from '@/components/journey/PublicCatalog';
 import { listPublicCatalog } from '@/lib/server/journey-catalog';
 import { JourneyError } from '@/lib/journey-contract';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = {
-  title: { absolute: 'Interview Preparation — Questions, Intent & Evidence' },
+export const metadata: Metadata = publicPageMetadata({
+  title: 'Interview Preparation — Questions, Intent & Evidence',
   description: 'Browse reviewed interview-preparation topics by role, competency, question type, and evidence prompts.',
-  alternates: { canonical: '/interview-prep' },
-};
+  path: '/interview-prep',
+  image: 'interview',
+});
 async function load(input: Record<string, string | undefined>) {
   try { return { state: 'ready' as const, data: await listPublicCatalog('interview', input) }; }
   catch (error) {

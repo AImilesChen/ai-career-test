@@ -6,6 +6,7 @@ import { ContentAnalytics } from '@/components/ContentAnalytics';
 import { TrackedLink } from '@/components/TrackedLink';
 import { atsResources, getAtsResource } from '@/lib/ats-resources';
 import { siteUrl } from '@/lib/content';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
 export function generateStaticParams() {
   return atsResources.map(({ slug }) => ({ slug }));
@@ -15,18 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const resource = getAtsResource((await params).slug);
   if (!resource) return {};
   const canonical = `/resources/ats-resumes/${resource.slug}`;
-  return {
-    title: { absolute: resource.title },
-    description: resource.description,
-    alternates: { canonical },
-    openGraph: {
-      title: resource.title,
-      description: resource.description,
-      url: `${siteUrl}${canonical}`,
-      type: 'article',
-    },
-    twitter: { card: 'summary', title: resource.title, description: resource.description },
-  };
+  return publicPageMetadata({ title: resource.title, description: resource.description, path: canonical, image: 'ats', type: 'article' });
 }
 
 export default async function AtsResourcePage({ params }: { params: Promise<{ slug: string }> }) {

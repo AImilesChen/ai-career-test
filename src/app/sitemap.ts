@@ -23,6 +23,10 @@ async function catalogPaths(): Promise<string[][]> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const basePaths = [
     '', '/ats-resume-checker', ...atsResourcePaths, ...careerTestGuidePaths, '/resume-templates', '/report/sample', '/pricing', ...Object.keys(seoPages),
+    '/about',
+    '/methodology',
+    '/editorial-policy',
+    '/support',
     '/privacy', '/terms', '/cookie-policy', '/refund-policy', '/disclaimer', '/ai-policy',
   ];
   const [careerPaths, interviewPaths] = await catalogPaths();

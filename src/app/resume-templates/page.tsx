@@ -2,12 +2,15 @@ import type { Metadata } from 'next';
 import { AccessBadges } from '@/components/AccessBadges';
 import { ContentAnalytics } from '@/components/ContentAnalytics';
 import { TemplateSelector } from './TemplateSelector';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: 'Resume Templates',
   description: 'Compare twelve ATS-friendly resume layouts with realistic previews before creating private application materials.',
-  alternates: { canonical: '/resume-templates' },
-};
+  path: '/resume-templates',
+  image: 'ats',
+  withBrand: true,
+});
 
 export default function ResumeTemplatesPage() {
   return <main id="main" className="journey-public"><ContentAnalytics contentType="resume_template" />

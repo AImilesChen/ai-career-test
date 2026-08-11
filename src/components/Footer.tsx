@@ -15,6 +15,9 @@ const productLinks = [
 ] as const;
 
 const policyLinks = [
+  ['About', '/about'],
+  ['Methodology', '/methodology'],
+  ['Editorial Policy', '/editorial-policy'],
   ['Privacy', '/privacy'],
   ['Cookie Policy', '/cookie-policy'],
   ['Terms', '/terms'],
@@ -44,11 +47,12 @@ export function Footer() {
           {productLinks.map(([name, href]) => <Link key={href} href={href} prefetch={false}>{name}</Link>)}
         </nav>
         <nav className="footer-column" aria-label="Policies">
-          <h2>Policies</h2>
+          <h2>Trust & policies</h2>
           {policyLinks.map(([name, href]) => <Link key={href} href={href} prefetch={false}>{name}</Link>)}
         </nav>
         <section className="footer-column" aria-labelledby="footer-support-title">
           <h2 id="footer-support-title">Support</h2>
+          <Link href="/support" prefetch={false}>Support center</Link>
           <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>
           <button className="footer-link-button" type="button" onClick={openCookieChoices}>Cookie choices</button>
           <span>One-time purchases only</span>

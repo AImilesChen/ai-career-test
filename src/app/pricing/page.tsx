@@ -2,12 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AnalyticsEvent } from '@/components/AnalyticsEvent';
 import { PricingCards } from '@/components/PricingCards';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: 'Career Toolkit Pricing — Reports and Resume Tools',
   description: 'Compare the free Career Toolkit, the $9.99 Full Career Report, and the $19.99 Resume Direction Pack. One-time prices include tax.',
-  alternates: { canonical: '/pricing' },
-};
+  path: '/pricing',
+  image: 'brand',
+  withBrand: true,
+});
 
 export default async function Pricing({
   searchParams,

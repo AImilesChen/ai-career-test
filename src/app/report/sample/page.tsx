@@ -10,12 +10,15 @@ import {
   sampleRoadmap,
   sampleWorksheets,
 } from '@/lib/sample-report';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: 'Sample Complete Career Report',
   description: 'Read a complete illustrative career report with interests, work style, values, skills, five career matches, and a 30/60/90-day roadmap.',
-  alternates: { canonical: '/report/sample' },
-};
+  path: '/report/sample',
+  image: 'career',
+  withBrand: true,
+});
 
 function MetricBars({ items }: { items: ReadonlyArray<{ label: string; score: number; note?: string }> }) {
   return <div className="sample-report-metrics">

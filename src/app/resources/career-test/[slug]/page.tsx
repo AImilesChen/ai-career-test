@@ -6,6 +6,7 @@ import { FAQ, FAQSchema } from '@/components/FAQ';
 import { TrackedLink } from '@/components/TrackedLink';
 import { careerTestGuides, getCareerTestGuide } from '@/lib/career-test-guides';
 import { siteUrl } from '@/lib/content';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
 export function generateStaticParams() {
   return careerTestGuides.map(({ slug }) => ({ slug }));
@@ -15,18 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) return {};
   const canonical = `/resources/career-test/${guide.slug}`;
-  return {
-    title: { absolute: guide.title },
-    description: guide.description,
-    alternates: { canonical },
-    openGraph: {
-      title: guide.title,
-      description: guide.description,
-      url: `${siteUrl}${canonical}`,
-      type: 'article',
-    },
-    twitter: { card: 'summary', title: guide.title, description: guide.description },
-  };
+  return publicPageMetadata({ title: guide.title, description: guide.description, path: canonical, image: 'career', type: 'article' });
 }
 
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {

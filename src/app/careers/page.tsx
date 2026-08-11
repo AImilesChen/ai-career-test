@@ -3,13 +3,15 @@ import { notFound } from 'next/navigation';
 import { PublicCatalogPage } from '@/components/journey/PublicCatalog';
 import { listPublicCatalog } from '@/lib/server/journey-catalog';
 import { JourneyError } from '@/lib/journey-contract';
+import { publicPageMetadata } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = {
-  title: { absolute: 'Explore Career Paths — Tasks, Skills & Entry Routes' },
+export const metadata: Metadata = publicPageMetadata({
+  title: 'Explore Career Paths — Tasks, Skills & Entry Routes',
   description: 'Browse reviewed career paths by career family, skills, work context, and entry considerations.',
-  alternates: { canonical: '/careers' },
-};
+  path: '/careers',
+  image: 'career',
+});
 async function load(input: Record<string, string | undefined>) {
   try { return { state: 'ready' as const, data: await listPublicCatalog('career', input) }; }
   catch (error) {

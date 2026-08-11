@@ -3,6 +3,7 @@ import { AccessBadges } from '@/components/AccessBadges';
 import { ContentAnalytics } from '@/components/ContentAnalytics';
 import { TemplateSelector } from './TemplateSelector';
 import { publicPageMetadata } from '@/lib/seo-metadata';
+import { collectionPageSchema, serializeStructuredData } from '@/lib/structured-data';
 
 export const metadata: Metadata = publicPageMetadata({
   title: 'Resume Templates',
@@ -13,7 +14,27 @@ export const metadata: Metadata = publicPageMetadata({
 });
 
 export default function ResumeTemplatesPage() {
+  const schema = collectionPageSchema({
+    name: 'Resume Templates',
+    description: 'Compare twelve ATS-friendly resume layouts with realistic previews before creating private application materials.',
+    path: '/resume-templates',
+    items: [
+      'Modern Professional',
+      'Classic Business',
+      'Minimal Elegant',
+      'Executive',
+      'Tech Compact',
+      'Career Switcher',
+      'Graduate',
+      'Contemporary Clean',
+      'Sales Impact',
+      'Project Portfolio',
+      'Academic Research',
+      'Compact Focus',
+    ].map((name) => ({ name })),
+  });
   return <main id="main" className="journey-public"><ContentAnalytics contentType="resume_template" />
+    <script type="application/ld+json">{serializeStructuredData(schema)}</script>
     <section className="journey-public-hero template-library-hero"><div className="shell">
       <p className="eyebrow">Career Toolkit</p>
       <h1 className="journey-title">Compare 12 ATS-friendly resume layouts.</h1>

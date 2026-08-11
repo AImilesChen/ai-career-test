@@ -1,4 +1,5 @@
 import { faq } from '@/lib/content';
+import { serializeStructuredData } from '@/lib/structured-data';
 
 export type FAQItem = { q: string; a: string };
 
@@ -8,5 +9,5 @@ export function FAQ({ items = faq, title = 'What to know before you start' }: { 
 
 export function FAQSchema({ items = faq }: { items?: readonly FAQItem[] }) {
   const data = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: items.map((item) => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })) };
-  return <script type="application/ld+json">{JSON.stringify(data)}</script>;
+  return <script type="application/ld+json">{serializeStructuredData(data)}</script>;
 }

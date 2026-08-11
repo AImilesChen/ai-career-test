@@ -7,6 +7,7 @@ import { SignalNavigator } from '@/components/SignalNavigator';
 import { TrackedLink } from '@/components/TrackedLink';
 import { careerTestGuides } from '@/lib/career-test-guides';
 import { publicPageMetadata } from '@/lib/seo-metadata';
+import { serializeStructuredData, webApplicationSchema } from '@/lib/structured-data';
 
 export const metadata: Metadata = publicPageMetadata({
   title: 'Free Career Test — Explore Your Career Direction',
@@ -23,8 +24,15 @@ const homeFaq = [
 ] as const;
 
 export default function Home() {
+  const applicationSchema = webApplicationSchema({
+    name: 'Free Career Test',
+    description: 'A free 40-question career self-exploration tool covering interests, work style, values, strengths, and practical career directions.',
+    path: '/',
+    offer: { price: '0.00', priceCurrency: 'USD', description: 'Free 40-question assessment and starter result' },
+  });
   return (
     <main id="main" className="public-v5-home">
+      <script type="application/ld+json">{serializeStructuredData(applicationSchema)}</script>
       <section className="section public-v5-hero">
         <div className="shell public-v5-hero-grid">
           <div className="public-v5-hero-copy">

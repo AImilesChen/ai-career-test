@@ -11,6 +11,7 @@ import {
   sampleWorksheets,
 } from '@/lib/sample-report';
 import { publicPageMetadata } from '@/lib/seo-metadata';
+import { articlePageSchema, serializeStructuredData } from '@/lib/structured-data';
 
 export const metadata: Metadata = publicPageMetadata({
   title: 'Sample Complete Career Report',
@@ -49,7 +50,14 @@ function ReportSection({ index, id, title, children, className = '' }: {
 }
 
 export default function SampleReportPage() {
+  const schema = articlePageSchema({
+    type: 'Report',
+    headline: 'Sample Complete Career Report',
+    description: 'A complete illustrative career report with interests, work style, values, skills, five career matches, and a 30/60/90-day roadmap.',
+    path: '/report/sample',
+  });
   return <main id="main" className="sample-report-page">
+    <script type="application/ld+json">{serializeStructuredData(schema)}</script>
     <section className="sample-report-hero">
       <div className="shell sample-report-hero-grid">
         <div>

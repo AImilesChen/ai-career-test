@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { AnalyticsEvent } from '@/components/AnalyticsEvent';
 import { PricingCards } from '@/components/PricingCards';
 import { publicPageMetadata } from '@/lib/seo-metadata';
+import { pageSchema, serializeStructuredData } from '@/lib/structured-data';
 
 export const metadata: Metadata = publicPageMetadata({
   title: 'Career Toolkit Pricing — Reports and Resume Tools',
@@ -18,8 +19,15 @@ export default async function Pricing({
   searchParams: Promise<{ assessment_id?: string }>;
 }) {
   const query = await searchParams;
+  const schema = pageSchema({
+    type: 'WebPage',
+    name: 'Career Toolkit Pricing',
+    description: 'Compare the free Career Toolkit and optional one-time paid reports and resume tools.',
+    path: '/pricing',
+  });
   return (
     <main id="main" className="public-v5-pricing-page">
+      <script type="application/ld+json">{serializeStructuredData(schema)}</script>
       <AnalyticsEvent name="pricing_view" />
       <section className="section public-v5-pricing-hero">
         <div className="shell">

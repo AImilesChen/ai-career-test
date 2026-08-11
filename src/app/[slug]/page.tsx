@@ -5,6 +5,7 @@ import { seoPages } from '@/lib/content';
 import { FAQ, FAQSchema } from '@/components/FAQ';
 import { publicPageMetadata } from '@/lib/seo-metadata';
 import { trustPages } from '@/lib/trust-pages';
+import { breadcrumbSchema, pageSchema, serializeStructuredData } from '@/lib/structured-data';
 
 type LegalPage = { title: string; desc: string; sections: Array<[string, string]> };
 const LEGAL_EFFECTIVE_DATE = 'Effective August 9, 2026';
@@ -94,12 +95,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function SlugPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   if (slug === 'ai-career-test') return <main id="main">
+    <script type="application/ld+json">{serializeStructuredData(pageSchema({ type: 'WebPage', name: 'AI Career Test for Explainable Directions', description: 'Explore career directions through interests, personality signals, values, strengths, and practical work preferences.', path: '/ai-career-test' }))}</script>
     <section className="section"><div className="shell prose"><p className="eyebrow">Structured self-exploration</p><h1>AI Career Test for Explainable Directions</h1><p className="muted page-intro">Organize interests, work values, personality signals, strengths, and work-style preferences into directions you can investigate—not a diagnosis or prediction.</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
     <section className="section"><div className="shell prose"><h2>What the result can explain</h2><p>Your free result connects answer patterns to starter career matches and names the signals behind them. It can help you form better research questions; it cannot know your complete history, local labor market, qualifications, health, finances, or personal constraints.</p><h2>How to compare a direction</h2><p>Review the daily work, skill expectations, entry paths, and trade-offs against your real experience. Keep directions that deserve investigation and reject those whose work does not fit your needs.</p><h2>A practical example</h2><p>If analytical problem-solving and structured work both appear strongly, data-oriented directions may surface. Treat that as a prompt to compare real tasks and requirements—not proof that one role is right for you.</p><p><Link href="/careers">Compare reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or use the <Link href="/ats-resume-checker">basic ATS resume scan</Link> when application materials become relevant.</p></div></section>
     <FAQ items={careerTestFaq} title="Questions about the AI career test" /><FAQSchema items={careerTestFaq} />
   </main>;
   const seo = seoPages[`/${slug}` as keyof typeof seoPages];
   if (seo) return <main id="main">
+    <script type="application/ld+json">{serializeStructuredData(pageSchema({ type: 'WebPage', name: seo.h1, description: seo.description, path: `/${slug}` }))}</script>
     <section className="section"><div className="shell prose"><p className="eyebrow">AI Career Test</p><h1>{seo.h1}</h1><h2>{seo.headline}</h2><p className="muted page-intro">{seo.sub}</p><Link className="btn btn-primary" href="/test">Start Free Career Test</Link></div></section>
     <section className="section"><div className="shell prose">{seo.sections.map((section) => <section key={section.heading}><h2>{section.heading}</h2><p>{section.body}</p></section>)}</div></section>
     <section className="section"><div className="shell prose"><h2>A practical example</h2><p>{seo.example}</p><h2>Useful next steps</h2><ol>{seo.nextSteps.map((step) => <li key={step}>{step}</li>)}</ol><p><Link href="/careers">Compare reviewed career paths</Link>, inspect the <Link href="/report/sample">sample report</Link>, or use the <Link href="/ats-resume-checker">basic ATS resume scan</Link> when application materials become relevant.</p></div></section>
@@ -108,6 +111,10 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
   const trust = trustPages[slug as keyof typeof trustPages];
   if (trust) return (
     <main id="main" className="legal-v5-page">
+      <script type="application/ld+json">{serializeStructuredData([
+        pageSchema({ type: slug === 'about' ? 'AboutPage' : 'WebPage', name: trust.title, description: trust.description, path: `/${slug}` }),
+        breadcrumbSchema([{ name: 'Home', path: '/' }, { name: trust.title, path: `/${slug}` }]),
+      ])}</script>
       <div className="shell legal-v5-shell">
         <nav className="legal-v5-breadcrumb" aria-label="Breadcrumb">
           <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">{trust.title}</span>
@@ -139,6 +146,10 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
   const page = legal[slug];
   if (page) return (
     <main id="main" className="legal-v5-page">
+      <script type="application/ld+json">{serializeStructuredData([
+        pageSchema({ type: 'WebPage', name: page.title, description: page.desc, path: `/${slug}` }),
+        breadcrumbSchema([{ name: 'Home', path: '/' }, { name: page.title, path: `/${slug}` }]),
+      ])}</script>
       <div className="shell legal-v5-shell">
         <nav className="legal-v5-breadcrumb" aria-label="Breadcrumb">
           <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">{page.title}</span>

@@ -3,9 +3,9 @@ import { AccessBadges } from '@/components/AccessBadges';
 import { CatalogSearchSelect } from '@/components/journey/CatalogSearchSelect';
 import { ContentAnalytics } from '@/components/ContentAnalytics';
 import { TrackedLink } from '@/components/TrackedLink';
-import { siteUrl } from '@/lib/content';
 import { INTERVIEW_COMPETENCY_OPTIONS, INTERVIEW_ROLE_OPTIONS } from '@/lib/interview-filter-options';
 import type { CatalogFilters } from '@/lib/journey-catalog';
+import { articlePageSchema, breadcrumbSchema, collectionPageSchema, serializeStructuredData } from '@/lib/structured-data';
 
 type Item = Record<string, unknown>;
 
@@ -45,7 +45,21 @@ function catalogPageHref(kind: 'career' | 'interview', filters: CatalogFilters, 
 
 export function PublicCatalogPage({ kind, items, filters = emptyFilters, page = 1, hasNext = false }: { kind: 'career' | 'interview'; items: Item[]; filters?: CatalogFilters; page?: number; hasNext?: boolean }) {
   const career = kind === 'career';
+  const base = career ? '/careers' : '/interview-prep';
+  const collectionSchema = collectionPageSchema({
+    name: career ? 'Explore Career Paths' : 'Interview Preparation Library',
+    description: career
+      ? 'Browse reviewed career paths by career family, skills, work context, and entry considerations.'
+      : 'Browse reviewed interview-preparation topics by role, competency, question type, and evidence prompts.',
+    path: base,
+    items: items.map((item) => ({
+      name: String(item.title),
+      description: String(item.summary || ''),
+      path: `${base}/${String(item.slug)}`,
+    })),
+  });
   return <main className="journey-public">
+    <script type="application/ld+json">{serializeStructuredData(collectionSchema)}</script>
     <section className="journey-public-hero">
       <div className="shell">
         <p className="eyebrow">Career Journey</p>
@@ -121,15 +135,24 @@ export function PublicCatalogDetail({ kind, entry, sources, reviews = [], relati
     ['Evidence prompts', asList(entry.evidence_prompts_json)],
     ['Common pitfalls', asList(entry.pitfalls_json)],
   ];
-  const schema = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      { '@type': career ? 'DefinedTerm' : 'Article', name: String(entry.title), description: summary, url: `${siteUrl}${base}/${slug}`, datePublished: entry.published_at, dateModified: entry.reviewed_at, citation: sources.map((source) => source.source_url) },
-      { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: career ? 'Careers' : 'Interview Prep', item: `${siteUrl}${base}` }, { '@type': 'ListItem', position: 2, name: String(entry.title), item: `${siteUrl}${base}/${slug}` }] },
-    ],
-  };
+  const canonicalPath = `${base}/${slug}`;
+  const schema = [
+    articlePageSchema({
+      headline: String(entry.title),
+      description: summary,
+      path: canonicalPath,
+      datePublished: asText(entry.published_at) || undefined,
+      dateModified: asText(entry.reviewed_at) || undefined,
+      citations: sources.map((source) => asText(source.source_url)).filter(Boolean),
+      ...(career ? { about: { name: String(entry.title), path: canonicalPath } } : {}),
+    }),
+    breadcrumbSchema([
+      { name: career ? 'Careers' : 'Interview Prep', path: base },
+      { name: String(entry.title), path: canonicalPath },
+    ]),
+  ];
   return <main className="journey-public"><ContentAnalytics contentType={career ? 'career' : 'interview'} /><article className="shell journey-detail">
-    <script type="application/ld+json">{JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>
+    <script type="application/ld+json">{serializeStructuredData(schema)}</script>
     <nav aria-label="Breadcrumb"><Link href={base}>Back to {career ? 'careers' : 'interview preparation'}</Link></nav>
     <p className="eyebrow">Reviewed public guide</p><h1 className="journey-title">{String(entry.title)}</h1>
     <p className="journey-lead">{summary}</p>

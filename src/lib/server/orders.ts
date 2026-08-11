@@ -227,7 +227,6 @@ export async function createCheckoutSession(
       'payment_method_types[]': 'card',
       'line_items[0][price]': priceId,
       'line_items[0][quantity]': '1',
-      allow_promotion_codes: 'true',
       success_url: successUrl,
       cancel_url: cancelUrl,
       'metadata[plan]': plan,

@@ -40,7 +40,7 @@ describe('PLAN_AMOUNTS', () => {
     expect(expiresAt - Math.floor(Date.now() / 1000)).toBe(23 * 60 * 60);
   });
 
-  it('lets the hosted Checkout collect a promotion code without changing the configured Price', async () => {
+  it('keeps hosted Checkout at the configured Price without exposing a promotion-code entry', async () => {
     process.env.STRIPE_TEST_SECRET_KEY=['sk','test','promo'].join('_');
     process.env.STRIPE_TEST_PRICE_REPORT = 'price-report';
     const fetcher = vi.fn<typeof fetch>();
@@ -53,7 +53,7 @@ describe('PLAN_AMOUNTS', () => {
 
     const init = fetcher.mock.calls[1][1] as RequestInit;
     const body = new URLSearchParams(String(init.body));
-    expect(body.get('allow_promotion_codes')).toBe('true');
+    expect(body.has('allow_promotion_codes')).toBe(false);
     expect(body.get('line_items[0][price]')).toBe('price-report');
   });
 

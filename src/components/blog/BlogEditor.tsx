@@ -13,6 +13,10 @@ export function BlogEditor({ id }: { id?: string }) {
   const [post, setPost] = useState<EditorPost | null>(id ? null : {});
   const [message, setMessage] = useState(id ? 'Loading article…' : '');
   const [saving, setSaving] = useState(false);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverKey, setCoverKey] = useState('');
+  const [coverAlt, setCoverAlt] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -21,7 +25,12 @@ export function BlogEditor({ id }: { id?: string }) {
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body?.error?.message || 'Article could not be loaded.');
-        if (active) { setPost(body.post); setMessage(''); }
+        if (active) {
+          setPost(body.post);
+          setCoverKey(typeof body.post?.cover_image_key === 'string' ? body.post.cover_image_key : '');
+          setCoverAlt(typeof body.post?.cover_image_alt === 'string' ? body.post.cover_image_alt : '');
+          setMessage('');
+        }
       })
       .catch((error) => { if (active) setMessage(error instanceof Error ? error.message : 'Article could not be loaded.'); });
     return () => { active = false; };
@@ -45,12 +54,40 @@ export function BlogEditor({ id }: { id?: string }) {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body?.error?.message || 'Draft was not saved.');
-      if (id) setPost((current) => ({ ...current, ...input, version: body.version }));
-      setMessage('Draft saved.');
+      if (id) {
+        setPost((current) => ({ ...current, ...input, version: body.version }));
+        setMessage('Draft saved.');
+      } else {
+        window.location.assign(`/admin/blog/posts/${body.id}/edit`);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Draft was not saved.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadCover() {
+    if (!coverFile || uploading) return;
+    setUploading(true);
+    setMessage('Uploading cover…');
+    try {
+      const form = new FormData();
+      form.set('file', coverFile);
+      form.set('alt_text', coverAlt);
+      const response = await fetch('/v1/admin/blog/media', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken(), 'Idempotency-Key': crypto.randomUUID() },
+        body: form,
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body?.error?.message || 'Cover could not be uploaded.');
+      setCoverKey(String(body.object_key || ''));
+      setMessage('Cover uploaded. Save the draft to attach it.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Cover could not be uploaded.');
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -76,8 +113,11 @@ export function BlogEditor({ id }: { id?: string }) {
             <label>Category<select name="category_id" defaultValue={value('category_id') || BLOG_CATEGORIES[0].id}>{BLOG_CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label>Author name<input name="author_name" defaultValue={value('author_name')} /></label>
             <label>Author bio<textarea name="author_bio" defaultValue={value('author_bio')} /></label>
-            <label>Cover object key<input name="cover_image_key" placeholder="blog/yyyy/mm/asset_id" defaultValue={value('cover_image_key')} /></label>
-            <label>Cover alt<input name="cover_image_alt" defaultValue={value('cover_image_alt')} /></label>
+            <label>Cover image<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => setCoverFile(event.target.files?.[0] || null)} /></label>
+            <button className="btn btn-secondary" type="button" disabled={!coverFile || uploading} onClick={uploadCover}>{uploading ? 'Uploading…' : 'Upload cover'}</button>
+            <input name="cover_image_key" type="hidden" value={coverKey} />
+            {coverKey ? <p className="muted">Cover uploaded and ready to save.</p> : null}
+            <label>Cover alt<input name="cover_image_alt" value={coverAlt} onChange={(event) => setCoverAlt(event.target.value)} /></label>
           </section>
           <section className="blog-admin-card">
             <h2>Search fields</h2>

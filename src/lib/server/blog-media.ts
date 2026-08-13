@@ -45,7 +45,7 @@ export async function uploadBlogMedia(request: Request): Promise<Response> {
         await env().BLOG_BUCKET.delete(key).catch(() => undefined);
         throw error;
       }
-      return blogPrivateHeaders(Response.json({ id: assetId, url: `/v1/blog/media/${key.slice(5)}`, mime_type: file.type, byte_size: file.size }, { status: 201 }));
+      return blogPrivateHeaders(Response.json({ id: assetId, object_key: key, url: `/v1/blog/media/${key.slice(5)}`, mime_type: file.type, byte_size: file.size }, { status: 201 }));
     }, requestHashInput.buffer);
   } catch (error) {
     const value = error instanceof BlogAccessError ? error : new BlogAccessError(503, 'BLOG_UNAVAILABLE', 'Blog operation unavailable.');

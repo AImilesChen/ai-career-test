@@ -43,6 +43,15 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText(/cannot create a claim/i)).toBeInTheDocument();
   });
 
+  it('shows one unified four-scan Pack allowance without role or rescan counters', async () => {
+    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'scan_ready', fileName: 'resume.pdf', usage: { atsScans: 2, atsScanLimit: 4 } });
+    render(<ResumeScanView scanId="scan-1" />);
+    expect(await screen.findByText('ATS scans used')).toBeInTheDocument();
+    expect(screen.getByText('2 / 4')).toBeInTheDocument();
+    expect(screen.queryByText(/role \/ JD slot/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/re-scans/i)).not.toBeInTheDocument();
+  });
+
   it('starts DeepSeek tailoring from the empty state and shows validated AI suggestions', async () => {
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } });
     mocked.startTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, suggestions: [{ id: 'suggest-1', title: 'Source: Reduced latency', sourceText: 'Reduced latency by 35%.', proposedText: 'Improved service performance, reducing latency by 35%.', rationale: 'Clarifies impact. Evidence and factual-claim checks passed.', resumeSpanIds: ['span-1'], jdRequirementIds: ['performance'], decision: 'proposed' }], usage: { tailoring: 1 } });

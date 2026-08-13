@@ -46,14 +46,14 @@ describe('resume API contract', () => {
       id: 'scan-1', status: 'jd_mapped_result',
       diagnostic: { score: 74, issues: [{ code: 'missing_experience', severity: 'warning', message: 'Add Experience.' }], requirements: [{ id: 'req-1', term: 'analytics' }] },
       evidence: [{ id: 'ev-1', requirementId: 'req-1', resumeSpanIds: ['span-2'], state: 'supported', rationale: 'Found.' }],
-      usage: { anonymousScans: { used: 1, limit: 1 }, roleSlots: { used: 1, limit: 1 }, tailoring: { used: 1, limit: 3 }, rescans: { used: 0, limit: 3 }, exports: { used: 4, limit: 5 }, entitlementStatus: 'active' },
+      usage: { anonymousScans: { used: 1, limit: 1 }, atsScans: { used: 2, limit: 4 }, roleSlots: { used: 1, limit: 1 }, rescans: { used: 1, limit: 3 }, tailoring: { used: 1, limit: 3 }, exports: { used: 4, limit: 5 }, entitlementStatus: 'active' },
       lineage: { scanId: 'scan-1', documentId: 'doc-1' },
     }));
     await expect(api.getScan('scan-1')).resolves.toMatchObject({
       diagnosticScore: 74, jobDescriptionStatus: 'AVAILABLE',
       issues: [{ id: 'missing_experience', priority: 'high', title: 'Missing experience', detail: 'Add Experience.' }],
       evidence: [{ id: 'ev-1', label: 'analytics', jdRequirementId: 'req-1' }],
-      usage: { anonymousScans: 1, anonymousScanLimit: 1, roleSlots: 1, roleSlotLimit: 1, tailoring: 1, tailoringLimit: 3, rescans: 0, rescanLimit: 3, exports: 4, exportLimit: 5 },
+      usage: { anonymousScans: 1, anonymousScanLimit: 1, atsScans: 2, atsScanLimit: 4, roleSlots: 1, roleSlotLimit: 1, rescans: 1, rescanLimit: 3, tailoring: 1, tailoringLimit: 3, exports: 4, exportLimit: 5 },
     });
   });
 

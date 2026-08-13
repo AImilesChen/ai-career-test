@@ -65,7 +65,7 @@ describe('CheckoutPreview return state', () => {
 
     expect(await screen.findAllByText('Upgrade to Resume Direction Pack — $10')).toHaveLength(2);
     expect(screen.getByText(/total across both purchases stays \$19\.99/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 role\/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 complete ATS scans, 3 tailoring uses, and 5 ATS exports/i)).toBeInTheDocument();
     expect(screen.getByText(/does not add another report or another Career Coach quota/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Upgrade to Resume Direction Pack — $10' }));
     await waitFor(() => expect(createCheckout).toHaveBeenCalledWith(

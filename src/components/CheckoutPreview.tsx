@@ -223,9 +223,9 @@ export function CheckoutPreview({
             <p className="eyebrow">Included access</p>
             <h2 id="included-access-title">What your upgrade adds</h2>
             <ul>
-              <li>1 role/JD slot</li>
+              <li>4 complete ATS scans</li>
               <li>3 resume tailoring uses</li>
-              <li>3 ATS re-scans</li>
+
               <li>5 ATS PDF exports</li>
               <li>90-day Career Growth plan with private application, interview, and Negotiation Planner tools</li>
             </ul>
@@ -281,7 +281,7 @@ export function CheckoutPreview({
             <div>
               <p className="eyebrow">Optional next step</p>
               <h2>Upgrade to Resume Direction Pack — $10</h2>
-              <p className="muted">Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports to this assessment within 30 days. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
+              <p className="muted">Add 4 complete ATS scans, 3 tailoring uses, and 5 ATS exports to this assessment within 30 days. Each scan can use a different resume and an optional job description. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
             </div>
             <button className="btn btn-secondary" type="button" disabled={state === 'loading'} onClick={addResumeDirection}>Upgrade to Resume Direction Pack — $10</button>
           </section>
@@ -310,7 +310,7 @@ export function CheckoutPreview({
         {addonEligible && (
           <div className="notice">
             <strong>Upgrade to Resume Direction Pack — $10</strong>
-            <p>Add 1 role/JD slot, 3 tailoring uses, 3 re-scans, and 5 ATS exports to this assessment within 30 days. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
+            <p>Add 4 complete ATS scans, 3 tailoring uses, and 5 ATS exports to this assessment within 30 days. Each scan can use a different resume and an optional job description. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>
             <button className="btn btn-secondary" disabled={state === 'loading'} onClick={addResumeDirection}>Upgrade to Resume Direction Pack — $10</button>
           </div>
         )}

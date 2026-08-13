@@ -12,12 +12,13 @@ vi.mock('./session', async () => {
 });
 
 import { env } from './env';
-import { claimAnonymousResumeResources, consumeResumeScanAllowance, createScan, releaseResumeScanAllowance, withResumeScanAllowance } from './resume';
+import { claimAnonymousResumeResources, consumeResumeScanAllowance, createScan, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
 
 type Ledger = {
   subject_key: string;
   anonymous_scans_used: number;
   role_slots_used: number;
+  ats_scans_used: number;
   tailoring_used: number;
   rescans_used: number;
   exports_used: number;
@@ -34,9 +35,9 @@ function fakeDb(initial: Ledger, failCompensation = false, failUsageRead = false
           return {
             async run() {
               if (sql.startsWith('INSERT INTO resume_usage_ledger')) return { meta: { changes: 0 } };
-              const increment = sql.match(/SET (anonymous_scans_used|role_slots_used) = \1 \+ 1/);
+              const increment = sql.match(/SET (anonymous_scans_used|ats_scans_used) = \1 \+ 1/);
               if (increment) {
-                const field = increment[1] as 'anonymous_scans_used' | 'role_slots_used';
+                const field = increment[1] as 'anonymous_scans_used' | 'ats_scans_used';
                 const limit = Number(values[2]);
                 const entitled = !sql.includes("entitlement_status = 'active'") || row.entitlement_status === 'active';
                 if (row[field] < limit && entitled) {
@@ -45,10 +46,10 @@ function fakeDb(initial: Ledger, failCompensation = false, failUsageRead = false
                 }
                 return { meta: { changes: 0 } };
               }
-              const decrement = sql.match(/SET (anonymous_scans_used|role_slots_used) = \1 - 1/);
+              const decrement = sql.match(/SET (anonymous_scans_used|ats_scans_used) = \1 - 1/);
               if (decrement) {
                 if (failCompensation) throw new Error('compensation unavailable');
-                const field = decrement[1] as 'anonymous_scans_used' | 'role_slots_used';
+                const field = decrement[1] as 'anonymous_scans_used' | 'ats_scans_used';
                 if (row[field] <= 0) return { meta: { changes: 0 } };
                 row[field] -= 1;
                 return { meta: { changes: 1 } };
@@ -58,7 +59,7 @@ function fakeDb(initial: Ledger, failCompensation = false, failUsageRead = false
             async first() {
               if (sql.startsWith('SELECT entitlement_status')) return { entitlement_status: row.entitlement_status };
               if (sql.startsWith('SELECT * FROM resume_usage_ledger')) {
-                if (failUsageRead && (row.anonymous_scans_used > 0 || row.role_slots_used > 0)) throw new Error('usage read unavailable');
+                if (failUsageRead && (row.anonymous_scans_used > 0 || row.ats_scans_used > 0)) throw new Error('usage read unavailable');
                 return { ...row };
               }
               if (sql.startsWith('SELECT user_id FROM sessions')) return null;
@@ -80,7 +81,7 @@ const session: Session = {
 
 function ledger(entitlement_status: Ledger['entitlement_status']): Ledger {
   return {
-    subject_key: 'session:session-1', anonymous_scans_used: 0, role_slots_used: 0,
+    subject_key: 'session:session-1', anonymous_scans_used: 0, role_slots_used: 0, ats_scans_used: 0,
     tailoring_used: 0, rescans_used: 0, exports_used: 0, entitlement_status,
   };
 }
@@ -133,13 +134,14 @@ function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
     CREATE TABLE sessions(id TEXT PRIMARY KEY, user_id TEXT, expires_at INTEGER NOT NULL);
     CREATE TABLE resume_documents(id TEXT PRIMARY KEY, owner_session_id TEXT, owner_user_id TEXT, status TEXT, parsed_text TEXT, sha256 TEXT, updated_at TEXT);
     CREATE TABLE analyses(id TEXT PRIMARY KEY, document_id TEXT, owner_session_id TEXT, owner_user_id TEXT, status TEXT, diagnostic_json TEXT, rules_version TEXT, source_checksum TEXT, requires_pack INTEGER, delete_at TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE versions(id TEXT PRIMARY KEY, analysis_id TEXT, content_text TEXT, status TEXT, updated_at TEXT);
     CREATE TABLE job_descriptions(id TEXT PRIMARY KEY, scan_id TEXT, encrypted_text TEXT, normalized_hash TEXT, requirements_json TEXT, delete_at TEXT, created_at TEXT);
     CREATE TABLE evidence_mappings(id TEXT PRIMARY KEY, analysis_id TEXT, jd_requirement_id TEXT, resume_span_ids TEXT, state TEXT, rationale TEXT, created_at TEXT);
     CREATE TABLE orders(id TEXT PRIMARY KEY, plan TEXT, session_id TEXT, user_id TEXT, entitlement TEXT, updated_at TEXT);
-    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL);
+    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE resume_idempotency_keys(scope TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, lease_token TEXT, PRIMARY KEY(scope, key));
     INSERT INTO sessions VALUES ('session-1', NULL, 2000000000);
-    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z');
+    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z', 0);
     ${seedSql}
   `]);
   return { DB: new ClaimSqliteDb(file), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -153,7 +155,7 @@ describe('resume scan allowance rollback', () => {
 
   it.each([
     ['anonymous', 'none', false, 'anonymous_scans_used'],
-    ['paid Pack', 'active', true, 'role_slots_used'],
+    ['paid Pack', 'active', true, 'ats_scans_used'],
   ] as const)('restores the correct %s counter after downstream persistence fails', async (_name, entitlement, paid, field) => {
     const DB = fakeDb(ledger(entitlement));
     vi.mocked(env).mockReturnValue({ DB } as never);
@@ -166,7 +168,7 @@ describe('resume scan allowance rollback', () => {
     })).rejects.toBe(persistenceFailure);
 
     expect(DB.row[field]).toBe(0);
-    expect(DB.row[field === 'role_slots_used' ? 'anonymous_scans_used' : 'role_slots_used']).toBe(0);
+    expect(DB.row[field === 'ats_scans_used' ? 'anonymous_scans_used' : 'ats_scans_used']).toBe(0);
   });
 
   it('preserves the triggering persistence error when compensation also fails', async () => {
@@ -280,6 +282,44 @@ describe('resume scan allowance rollback', () => {
     }
   });
 
+  it('reuses a lease-fenced rescan debit after a crash, recovery, and replay', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb(`
+      UPDATE resume_usage_ledger SET anonymous_scans_used=0, ats_scans_used=0, entitlement_status='active';
+      INSERT INTO analyses (id,owner_session_id,owner_user_id,status,created_at,updated_at) VALUES ('scan-1','session-1',NULL,'ready','2026-07-23T11:00:00.000Z','2026-07-23T11:00:00.000Z');
+      INSERT INTO versions VALUES ('version-1','scan-1','Built reliable APIs and led platform delivery.','version_ready','2026-07-23T11:00:00.000Z');
+    `);
+    const request = () => new Request('https://example.com/api/resume/versions/version-1/rescan', {
+      method: 'POST', headers: { origin: 'https://example.com', 'sec-fetch-site': 'same-origin', 'idempotency-key': 'rescan-key-123' }, body: '{}',
+    });
+    const originalBatch = DB.batch.bind(DB);
+    let crashOnce = true;
+    DB.batch = async (statements: unknown[]) => {
+      const sql = (statements as ClaimSqliteStatement[]).map((statement) => statement.sql).join('\n');
+      if (crashOnce && sql.includes("UPDATE versions SET status = 'rescanned'")) {
+        crashOnce = false;
+        throw new Error('worker crashed before finalization');
+      }
+      return originalBatch(statements);
+    };
+    try {
+      vi.mocked(env).mockReturnValue({ DB, BASE_URL: 'https://example.com' } as never);
+      vi.mocked(getSession).mockResolvedValue(session);
+      await expect(rescanVersion(request(), 'version-1')).rejects.toThrow('worker crashed before finalization');
+      expect(DB.query('SELECT ats_scans_used FROM resume_usage_ledger')).toEqual([{ ats_scans_used: 1 }]);
+      expect(DB.query('SELECT status,response_json FROM resume_idempotency_keys')).toEqual([{ status: 104, response_json: null }]);
+
+      vi.setSystemTime(new Date('2026-07-23T12:06:00.000Z'));
+      const recovered = await rescanVersion(request(), 'version-1');
+      const replay = await rescanVersion(request(), 'version-1');
+      expect(replay).toEqual(recovered);
+      expect(DB.query('SELECT ats_scans_used FROM resume_usage_ledger')).toEqual([{ ats_scans_used: 1 }]);
+      expect(DB.query('SELECT status,response_json IS NOT NULL AS finalized FROM resume_idempotency_keys')).toEqual([{ status: 200, finalized: 1 }]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('guards anonymous claim SQL and child inserts against concurrent ownership changes', () => {
     const source = readFileSync(`${process.cwd()}/src/lib/server/resume.ts`, 'utf8');
     expect(source).toContain('resume_claim_in_progress');
@@ -320,17 +360,33 @@ describe('resume scan allowance rollback', () => {
     }
   });
 
+  it('merges legacy role and rescan audit counters before deleting the session ledger', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb(`
+      UPDATE resume_usage_ledger SET role_slots_used=2, rescans_used=3;
+      INSERT INTO resume_usage_ledger VALUES ('user:user-1',0,4,0,5,0,'none','2026-07-23T11:00:00.000Z',0);
+    `);
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await claimAnonymousResumeResources(session, 'user-1');
+      expect(DB.query('SELECT subject_key,role_slots_used,rescans_used FROM resume_usage_ledger'))
+        .toEqual([{ subject_key: 'user:user-1', role_slots_used: 6, rescans_used: 8 }]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('cancels only a stale paid reservation while preserving prior anonymous usage', async () => {
     vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
     const { DB, cleanup } = claimDb(`
-      UPDATE resume_usage_ledger SET role_slots_used = 1, entitlement_status = 'active';
+      UPDATE resume_usage_ledger SET ats_scans_used = 1, entitlement_status = 'active';
       INSERT INTO resume_idempotency_keys VALUES ('session:session-1:scan','key-1','hash',103,NULL,'2026-07-23T11:50:00.000Z','2026-07-23T11:50:00.000Z','lease-1');
     `);
     try {
       vi.mocked(env).mockReturnValue({ DB } as never);
       await expect(claimAnonymousResumeResources(session, 'user-1')).resolves.toBeUndefined();
-      expect(DB.query('SELECT anonymous_scans_used, role_slots_used FROM resume_usage_ledger')).toEqual([
-        { anonymous_scans_used: 1, role_slots_used: 0 },
+      expect(DB.query('SELECT anonymous_scans_used, ats_scans_used FROM resume_usage_ledger')).toEqual([
+        { anonymous_scans_used: 1, ats_scans_used: 0 },
       ]);
     } finally {
       cleanup();

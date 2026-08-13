@@ -16,8 +16,8 @@ const plans = [
   },
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
-    desc: 'Move from career clarity to application-ready materials for one role direction after activating the included 90-day Career Growth plan.',
-    features: ['Everything in Full Career Report', 'Full HTML/PDF career report', '5 structured Career Coach sessions', 'Job Feed for matched career directions', 'Resume Builder from scratch', '12 selectable ATS-friendly layouts built from 7 core templates', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 1 role / JD slot · 3 tailoring uses · 3 re-scans · 5 ATS exports'],
+    desc: 'Move from career clarity to application-ready materials across the opportunities you choose after activating the included 90-day Career Growth plan.',
+    features: ['Everything in Full Career Report', 'Full HTML/PDF career report', '5 structured Career Coach sessions', 'Job Feed for matched career directions', 'Resume Builder from scratch', '12 selectable ATS-friendly layouts built from 7 core templates', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 4 complete ATS scans · 3 tailoring uses · 5 ATS exports'],
     cta: 'Get the Resume Direction Pack', featured: false, badge: 'For active job search',
   },
 ] as const;

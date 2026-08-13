@@ -8,6 +8,7 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 describe('resume backend safety contract', () => {
   const migration = read('migrations/0004_resume_canonical.sql');
   const recoveryMigration = read('migrations/0005_resume_release_recovery.sql');
+  const unifiedScanMigration = read('migrations/0027_resume_pack_unified_scans.sql');
   const service = read('src/lib/server/resume.ts');
 
   it('uses additive persistence for every PRD resume entity and audit/idempotency controls', () => {
@@ -95,19 +96,18 @@ describe('resume backend safety contract', () => {
     expect(worker).toContain('env.RESUME_BUCKET.delete');
     expect(worker).toContain('FROM resume_object_deletions');
   });
-  it('enforces the authoritative one-role/JD Pack allowance server-side and in the client contract', () => {
+  it('enforces four flexible Pack ATS scans without a role/JD lock', () => {
     const legal = read('src/app/[slug]/page.tsx');
     const pricing = read('src/components/PricingCards.tsx');
-    expect(legal).toContain('one Pack role/JD slot');
-    expect(legal).not.toContain('five Pack role/JD slots');
-    expect(pricing).toContain('1 role / JD slot');
-    expect(pricing).not.toContain('5 role / JD slots');
-    expect(service).toContain('roleSlots: { used: Math.min(1, Number(row.role_slots_used || 0)), limit: 1 }');
-    expect(service).toContain('const limit = 1;');
-    expect(service).toContain("MIN(1, resume_usage_ledger.role_slots_used + excluded.role_slots_used)");
-    expect(read('docs/resume-api-contract.v2.2.json')).toContain('"roleSlots": 1');
-    expect(read('docs/stage07-ui-remediation-run281-preflight.md')).not.toMatch(/five role\/JD slots/i);
-    expect(read('docs/stage07-ui-remediation-run281-gap-regression-matrix.md')).not.toMatch(/five role\/JD slots/i);
+    expect(legal).not.toContain('one Pack role/JD slot');
+    expect(pricing).toContain('4 complete ATS scans');
+    expect(pricing).not.toMatch(/role\s*\/\s*JD slot/i);
+    expect(service).toContain('atsScans: { used: atsScansUsed, limit: 4 }');
+    expect(service).toContain("const field = paid ? 'ats_scans_used' : 'anonymous_scans_used';");
+    expect(service).toContain('const limit = paid ? 4 : 1;');
+    expect(read('docs/resume-api-contract.v2.2.json')).toContain('"atsScans": 4');
+    expect(unifiedScanMigration).toContain('MIN(4, role_slots_used + rescans_used)');
+    expect(unifiedScanMigration).not.toMatch(/DROP\s+COLUMN/i);
   });
   it('checks renderer availability before debiting export quota', () => {
     const exportStart = service.indexOf('export async function createExport');

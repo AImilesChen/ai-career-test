@@ -16,11 +16,11 @@ type NavigationItem = {
 
 const primaryNavigation: NavigationItem[] = [
   { label: 'Free Career Test', href: '/#how-it-works', match: '/' },
-  { label: 'Explore Careers', href: '/careers', match: '/careers', free: true },
-  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', free: true },
 ];
 
-const careerTools: NavigationItem[] = [
+const careerResources: NavigationItem[] = [
+  { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Discover career paths.', free: true },
+  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Practice for interviews.', free: true },
   { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Compare 12 layouts built from 7 core templates for free.', free: true },
   { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', free: true },
   { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.' },
@@ -32,10 +32,10 @@ const careerTools: NavigationItem[] = [
 const freeResources: NavigationItem[] = [
   { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Browse reviewed career paths and entry routes.', free: true },
   { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Read reviewed interview questions and guidance.', free: true },
-  ...careerTools.slice(0, 2),
+  ...careerResources.slice(2, 4),
 ];
 
-const privateTools = careerTools.slice(2);
+const privateTools = careerResources.slice(4);
 
 export function Header() {
   const [open, setOpen] = useState(false);
@@ -111,7 +111,7 @@ export function Header() {
   }, []);
 
   const active = (match: string) => match === '/' ? pathname === '/' : pathname.startsWith(match);
-  const toolsActive = careerTools.some((item) => active(item.match));
+  const toolsActive = careerResources.some((item) => active(item.match));
 
   const desktopLink = (item: NavigationItem) => (
     <Link
@@ -163,17 +163,17 @@ export function Header() {
               aria-current={toolsActive ? 'page' : undefined}
               onClick={() => setToolsOpen((current) => !current)}
             >
-              <span>Career Tools</span>
+              <span>Career Resources</span>
               <span className="nav-chevron" aria-hidden="true">⌄</span>
             </button>
             {toolsOpen && (
-              <nav id="career-tools-popover" className="career-tools-popover" aria-label="Career tools">
+              <nav id="career-tools-popover" className="career-tools-popover" aria-label="Career resources">
                 <div className="career-tools-heading">
-                  <strong>Career Tools</strong>
+                  <strong>Career Resources</strong>
                   <span>See what is available before you sign in.</span>
                 </div>
                 <div className="career-tools-grid">
-                  {careerTools.map((item) => (
+                  {careerResources.map((item) => (
                     <Link key={item.href} className="career-tool-link" href={item.href} prefetch={false} onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'career_tools_menu' }); setToolsOpen(false); }}>
                       <span className="career-tool-title">
                         <strong>{item.label}</strong>

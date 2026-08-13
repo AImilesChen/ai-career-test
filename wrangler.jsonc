@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "minify": true,
   "vars": {
+    "BLOG_ENABLED": "true",
     "GROWTH_ENABLED": "true",
     "STRIPE_MODE": "live",
     "NEXT_PUBLIC_GROWTH_ENABLED": "true",

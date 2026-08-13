@@ -10,12 +10,16 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const result = await getPublicPost((await params).slug);
   if (!result.post) return { title: 'Article unavailable', robots: { index: false, follow: false } };
   const post = result.post;
+  const ogTitle = post.og_title || post.seo_title;
+  const ogDescription = post.og_description || post.meta_description;
+  const ogImage = post.og_image_url || post.cover_image_url;
   return {
-    title: post.seo_title,
+    title: { absolute: post.seo_title },
     description: post.meta_description,
     alternates: { canonical: `/blog/${post.slug}` },
-    openGraph: { type: 'article', title: post.seo_title, description: post.meta_description, images: [post.cover_image_url], publishedTime: post.published_at, modifiedTime: post.updated_at },
-    twitter: { card: 'summary_large_image', title: post.seo_title, description: post.meta_description, images: [post.cover_image_url] },
+    robots: { index: true, follow: true },
+    openGraph: { type: 'article', url: `/blog/${post.slug}`, title: ogTitle, description: ogDescription, images: [ogImage], publishedTime: post.published_at, modifiedTime: post.updated_at },
+    twitter: { card: 'summary_large_image', title: ogTitle, description: ogDescription, images: [ogImage] },
   };
 }
 
@@ -23,25 +27,33 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const result = await getPublicPost((await params).slug);
   if (result.status !== 200 || !result.post) notFound();
   const post = result.post;
-  const schema = {
+  const articleSchema = {
     '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title,
     description: post.meta_description, image: post.cover_image_url, datePublished: post.published_at,
     dateModified: post.updated_at, author: { '@type': 'Person', name: post.author_name },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: 'https://aicareertest.work' },
     mainEntityOfPage: `https://aicareertest.work/blog/${post.slug}`,
   };
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://aicareertest.work/' },
+      { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://aicareertest.work/blog' },
+      { '@type': 'ListItem', position: 3, name: post.title, item: `https://aicareertest.work/blog/${post.slug}` },
+    ],
+  };
 
   return (
     <main id="main" className="blog-article-page">
       <div className="shell blog-article-shell">
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, '\\u003c') }} />
-        <nav className="blog-breadcrumb" aria-label="Breadcrumb"><Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/blog">Blog</Link><span aria-hidden="true">/</span><span>{post.category.name}</span></nav>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([articleSchema, breadcrumbSchema]).replace(/</g, '\\u003c') }} />
+        <nav className="blog-breadcrumb" aria-label="Breadcrumb"><Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/blog">Blog</Link><span aria-hidden="true">/</span><span>{post.title}</span></nav>
         <article className="blog-article">
           <header className="blog-article-header">
             <p className="eyebrow">{post.category.name}</p>
             <h1>{post.title}</h1>
             <p className="blog-standfirst">{post.excerpt}</p>
-            <p className="blog-byline">By {post.author_name} · {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</p>
+            <p className="blog-byline">By {post.author_name} · Published {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}{post.updated_at !== post.published_at && <> · Updated {new Date(post.updated_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</>}</p>
             <Image className="blog-cover" src={post.cover_image_url} alt={post.cover_image_alt} width={1200} height={675} unoptimized priority />
           </header>
           <div className="blog-prose" dangerouslySetInnerHTML={{ __html: post.content_html || '' }} />

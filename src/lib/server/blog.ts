@@ -2,7 +2,7 @@ import { BLOG_CATEGORIES, isBlogEnabled, publicPostAvailability } from '@/lib/bl
 import { env } from './env';
 
 export class BlogError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
-export type PublicBlogPost = { id: string; title: string; slug: string; excerpt: string; content_html?: string; category: { id: string; name: string; slug: string }; author_name: string; author_bio: string | null; cover_image_url: string; cover_image_alt: string; seo_title: string; meta_description: string; published_at: string; updated_at: string; disclaimer: string | null; sources: unknown[] };
+export type PublicBlogPost = { id: string; title: string; slug: string; excerpt: string; content_html?: string; category: { id: string; name: string; slug: string }; author_name: string; author_bio: string | null; cover_image_url: string; cover_image_alt: string; seo_title: string; meta_description: string; og_title: string | null; og_description: string | null; og_image_url: string | null; published_at: string; updated_at: string; disclaimer: string | null; sources: unknown[] };
 const parse = <T>(value: unknown, fallback: T): T => { try { return JSON.parse(String(value)) as T; } catch { return fallback; } };
 export function blogEnabled(): boolean { return isBlogEnabled(env().BLOG_ENABLED); }
 export function publicMediaUrl(key: string): string { return `/v1/blog/media/${key.replace(/^blog\//, '')}`; }
@@ -14,6 +14,9 @@ function publicDto(row: Record<string, unknown>, includeContent = false): Public
     category: { id: String(source.category_id), name: String(row.category_name), slug: String(row.category_slug) },
     author_name: String(source.author_name), author_bio: source.author_bio ? String(source.author_bio) : null,
     cover_image_url: publicMediaUrl(String(source.cover_image_key)), cover_image_alt: String(source.cover_image_alt), seo_title: String(source.seo_title), meta_description: String(source.meta_description),
+    og_title: source.og_title ? String(source.og_title) : null,
+    og_description: source.og_description ? String(source.og_description) : null,
+    og_image_url: source.og_image_key ? publicMediaUrl(String(source.og_image_key)) : null,
     published_at: String(row.published_at), updated_at: String(source.updated_at || row.updated_at), disclaimer: source.disclaimer ? String(source.disclaimer) : null, sources: parse(source.sources_json, []),
   };
 }

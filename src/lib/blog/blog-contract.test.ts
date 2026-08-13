@@ -70,4 +70,16 @@ describe('Blog stage 4 frozen contract', () => {
     expect(wrangler).toContain('"*/5 * * * *"');
     expect(wrangler).toContain('"BLOG_BUCKET"');
   });
+
+  it('keeps published article metadata and structured data aligned with the SEO contract', () => {
+    const page = readFileSync('src/app/blog/[slug]/page.tsx', 'utf8');
+    const publicReader = readFileSync('src/lib/server/blog.ts', 'utf8');
+    expect(page).toContain("title: { absolute: post.seo_title }");
+    expect(page).toContain("url: `/blog/${post.slug}`");
+    expect(page).toContain("'@type': 'BreadcrumbList'");
+    expect(page).toContain('JSON.stringify([articleSchema, breadcrumbSchema])');
+    expect(page).toContain('Updated {new Date(post.updated_at)');
+    expect(publicReader).toContain('og_title: source.og_title');
+    expect(publicReader).toContain('og_image_url: source.og_image_key');
+  });
 });

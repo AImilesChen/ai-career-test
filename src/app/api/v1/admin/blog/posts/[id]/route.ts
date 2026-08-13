@@ -1,0 +1,1 @@
+import { adminGet, adminPatch } from '@/lib/server/blog-admin'; export const dynamic='force-dynamic'; type C={params:Promise<{id:string}>}; export async function GET(r:Request,c:C){return adminGet(r,(await c.params).id)} export async function PATCH(r:Request,c:C){return adminPatch(r,(await c.params).id)}

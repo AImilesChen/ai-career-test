@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicCatalogEntry, isPublicCatalogEnabled } from "@/lib/server/journey-catalog";
 import type { CatalogKind } from "@/lib/journey-catalog";
+import { getPublicPost } from "@/lib/server/blog";
+import { blogRoles } from "@/lib/server/blog-auth";
+import { isBlogEnabled } from "@/lib/blog/contract";
+import { env } from "@/lib/server/env";
+import { getSession } from "@/lib/server/session";
 
 
 const PUBLIC_CATALOG_DETAIL = /^\/(careers|interview-prep)\/([a-z0-9][a-z0-9-]{0,79})$/;
+const PUBLIC_BLOG_DETAIL = /^\/blog\/([a-z0-9][a-z0-9-]{0,99})$/;
 
 function catalogDetail(pathname: string): { kind: CatalogKind; slug: string; basePath: string } | null {
   const match = PUBLIC_CATALOG_DETAIL.exec(pathname);
@@ -53,6 +59,32 @@ async function catalogReplacementResponse(request: NextRequest): Promise<Respons
   }
 }
 
+async function blogAvailabilityResponse(request: NextRequest): Promise<Response | null> {
+  const match = PUBLIC_BLOG_DETAIL.exec(request.nextUrl.pathname);
+  if (!match) return null;
+  try {
+    const result = await getPublicPost(match[1]);
+    if (result.status === 410) return goneResponse();
+    if (result.status === 404) return notFoundResponse();
+  } catch {
+    // Blog read failures must not interfere with unrelated site middleware.
+  }
+  return null;
+}
+
+async function blogAdminAccessResponse(request: NextRequest): Promise<Response | null> {
+  if (!request.nextUrl.pathname.startsWith('/admin/blog')) return null;
+  if (!isBlogEnabled(env().BLOG_ENABLED)) return notFoundResponse();
+  try {
+    const session = await getSession(request);
+    if (!session?.userId) return notFoundResponse();
+    if (!(await blogRoles(session.userId)).length) return notFoundResponse();
+    return null;
+  } catch {
+    return notFoundResponse();
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const forwardedProto = request.headers.get("x-forwarded-proto");
   const hostname = request.nextUrl.hostname;
@@ -65,6 +97,9 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(secureUrl, 308);
   }
 
+  const blogAdminAccess = await blogAdminAccessResponse(request);
+  if (blogAdminAccess) return blogAdminAccess;
+
   const catalogListKind: CatalogKind | null = request.nextUrl.pathname === "/careers"
     ? "career"
     : request.nextUrl.pathname === "/interview-prep"
@@ -72,7 +107,7 @@ export async function middleware(request: NextRequest) {
       : null;
   if (catalogListKind && !isPublicCatalogEnabled(catalogListKind)) return notFoundResponse();
 
-  const adminRoute = request.nextUrl.pathname === '/admin' || request.nextUrl.pathname.startsWith('/api/v1/admin/');
+  const adminRoute = request.nextUrl.pathname === '/admin' || request.nextUrl.pathname.startsWith('/api/v1/admin/') || request.nextUrl.pathname.startsWith('/admin/blog') || request.nextUrl.pathname.startsWith('/v1/admin/blog');
   const privatePracticeWorkspace = request.nextUrl.pathname.startsWith('/workspace/interview-practice');
   const actionLinksWorkspace = request.nextUrl.pathname.startsWith('/workspace/action-links');
   const resumeBuilderWorkspace = request.nextUrl.pathname.startsWith('/workspace/resumes');
@@ -83,11 +118,13 @@ export async function middleware(request: NextRequest) {
   if (adminRoute || privatePracticeWorkspace || actionLinksWorkspace || resumeBuilderWorkspace || coverLetterWorkspace || mockInterviewWorkspace || negotiationWorkspace) {
     const response = NextResponse.next();
     response.headers.set('cache-control', 'private, no-store');
-    response.headers.set('x-robots-tag', 'noindex, nofollow');
+    response.headers.set('x-robots-tag', adminRoute && request.nextUrl.pathname.includes('/blog') ? 'noindex, nofollow, noarchive' : 'noindex, nofollow');
     response.headers.set('referrer-policy', 'no-referrer');
     return response;
   }
 
+  const blogAvailability = await blogAvailabilityResponse(request);
+  if (blogAvailability) return blogAvailability;
   const replacement = await catalogReplacementResponse(request);
   return replacement || NextResponse.next();
 }

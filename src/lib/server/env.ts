@@ -10,6 +10,9 @@ export interface CloudflareEnv {
   // Private resume sources and exports; never configured for public access.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   RESUME_BUCKET?: any;
+  // Public Blog media is isolated from reports and private user assets.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  BLOG_BUCKET?: any;
   // OpenNext static asset binding, used for licensed resume font payloads.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ASSETS?: any;
@@ -39,6 +42,9 @@ export interface CloudflareEnv {
   RESEND_FROM?: string;
   // Comma-separated immutable user IDs. Admin access fails closed when empty.
   ADMIN_USER_IDS?: string;
+  // Blog authorization is independent from full-site admin and fails closed.
+  BLOG_ENABLED?: string;
+  BLOG_ADMIN_USER_IDS?: string;
 
   // Worker meta
   APP_ENV?: 'development' | 'production';

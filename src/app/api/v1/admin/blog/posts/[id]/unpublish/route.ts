@@ -1,0 +1,1 @@
+import { transition } from '@/lib/server/blog-admin'; export const dynamic='force-dynamic'; export async function POST(r:Request,{params}:{params:Promise<{id:string}>}){return transition(r,(await params).id,'unpublished')}

@@ -21,7 +21,7 @@
   "workers_dev": true,
   "preview_urls": true,
   "triggers": {
-    "crons": ["17 3 * * *"]
+    "crons": ["17 3 * * *", "*/5 * * * *"]
   },
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "routes": [
@@ -42,6 +42,10 @@
     {
       "binding": "RESUME_BUCKET",
       "bucket_name": "ai-career-test-resume-private"
+    },
+    {
+      "binding": "BLOG_BUCKET",
+      "bucket_name": "ai-career-test-blog"
     }
   ]
 }

@@ -1,0 +1,3 @@
+import { getPublicPost } from '@/lib/server/blog';
+export const dynamic = 'force-dynamic';
+export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) { const { slug } = await params; try { const result = await getPublicPost(slug); if (result.status !== 200) return Response.json({ error: { code: result.status === 410 ? 'POST_UNPUBLISHED' : 'POST_NOT_FOUND' } }, { status: result.status, headers: { 'X-Robots-Tag': 'noindex, nofollow' } }); return Response.json({ post: result.post }); } catch { return Response.json({ error: { code: 'BLOG_UNAVAILABLE' } }, { status: 503 }); } }

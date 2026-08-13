@@ -1,0 +1,46 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "AI Career Test Blog API", "version": "1.0.0" },
+  "servers": [{ "url": "https://aicareertest.work" }],
+  "paths": {
+    "/v1/blog/categories": { "get": { "responses": { "200": { "description": "Fixed categories" }, "404": { "description": "Blog disabled" } } } },
+    "/v1/blog/posts": { "get": { "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/Category" }], "responses": { "200": { "description": "Published posts only" }, "404": { "description": "Invalid page/category or disabled" } } } },
+    "/v1/blog/posts/{slug}": { "get": { "parameters": [{ "$ref": "#/components/parameters/Slug" }], "responses": { "200": { "description": "Published revision" }, "404": { "description": "Never public" }, "410": { "description": "Unpublished" } } } },
+    "/v1/admin/blog/posts": {
+      "get": { "security": [{ "cookieSession": [] }], "responses": { "200": { "description": "Authorized list" }, "401": { "$ref": "#/components/responses/Auth" }, "403": { "$ref": "#/components/responses/Forbidden" } } },
+      "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "./schemas/blog-post-input.schema.json" } } } }, "responses": { "201": { "description": "Draft created" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/v1/admin/blog/posts/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": { "security": [{ "cookieSession": [] }], "responses": { "200": { "description": "Authorized post" }, "404": { "description": "Not found" } } },
+      "patch": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "./schemas/blog-post-input.schema.json" } } } }, "responses": { "200": { "description": "Working revision updated" }, "409": { "$ref": "#/components/responses/Conflict" } } }
+    },
+    "/v1/admin/blog/posts/{id}/{action}": { "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Csrf" }], "responses": { "200": { "description": "State transition or original replay" }, "409": { "$ref": "#/components/responses/Conflict" }, "422": { "description": "Publish gate failed" } } } },
+    "/v1/admin/blog/posts/{id}/revisions": { "get": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }], "responses": { "200": { "description": "Revision metadata" }, "403": { "$ref": "#/components/responses/Forbidden" } } } },
+    "/v1/admin/blog/posts/{id}/revisions/{revision_id}/restore": { "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/RevisionId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Csrf" }], "responses": { "200": { "description": "New working draft" }, "403": { "$ref": "#/components/responses/Forbidden" }, "409": { "$ref": "#/components/responses/Conflict" } } } },
+    "/v1/admin/blog/media": { "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "multipart/form-data": { "schema": { "type": "object", "required": ["file"], "properties": { "file": { "type": "string", "format": "binary" }, "alt_text": { "type": "string", "maxLength": 160 } } } } } }, "responses": { "201": { "description": "Blog R2 media created" }, "409": { "$ref": "#/components/responses/Conflict" }, "413": { "description": "Media exceeds 5 MB" } } } },
+    "/v1/admin/blog/access": {
+      "get": { "security": [{ "cookieSession": [] }], "responses": { "200": { "description": "Role assignments" }, "403": { "$ref": "#/components/responses/Forbidden" } } },
+      "put": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["user_id", "roles"], "properties": { "user_id": { "type": "string" }, "roles": { "type": "array", "uniqueItems": true, "items": { "enum": ["editor", "publisher", "admin"] } } } } } } }, "responses": { "200": { "description": "Immediate role replacement" }, "404": { "description": "User has not signed in" }, "409": { "description": "Cannot revoke final effective Admin" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": { "cookieSession": { "type": "apiKey", "in": "cookie", "name": "__aict_session" } },
+    "parameters": {
+      "Page": { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+      "Category": { "name": "category", "in": "query", "schema": { "type": "string" } },
+      "Slug": { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } },
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "RevisionId": { "name": "revision_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "Action": { "name": "action", "in": "path", "required": true, "schema": { "enum": ["submit", "schedule", "publish", "unpublish", "archive", "draft"] } },
+      "IfMatch": { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 120 } },
+      "Csrf": { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }
+    },
+    "responses": {
+      "Auth": { "description": "Authentication required" },
+      "Forbidden": { "description": "Blog role required" },
+      "Conflict": { "description": "State, version, or idempotency conflict" }
+    }
+  }
+}

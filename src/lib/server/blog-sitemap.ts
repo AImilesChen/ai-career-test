@@ -1,0 +1,2 @@
+import { env } from './env';
+export async function listSitemapBlogPosts():Promise<Array<{path:string;lastModified:Date}>>{const rows=await env().DB.prepare("SELECT slug,updated_at FROM blog_posts WHERE status='published' AND published_revision_id IS NOT NULL AND published_at<=? ORDER BY published_at DESC,id DESC").bind(new Date().toISOString()).all();return (rows.results||[]).map((row:Record<string,unknown>)=>({path:`/blog/${row.slug}`,lastModified:new Date(String(row.updated_at))}));}

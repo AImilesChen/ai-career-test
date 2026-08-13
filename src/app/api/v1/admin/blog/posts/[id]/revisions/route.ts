@@ -1,0 +1,1 @@
+import { revisions } from '@/lib/server/blog-admin'; export const dynamic='force-dynamic'; export async function GET(r:Request,{params}:{params:Promise<{id:string}>}){return revisions(r,(await params).id)}

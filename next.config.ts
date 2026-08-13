@@ -99,6 +99,8 @@ const nextConfig: NextConfig = {
       { source: '/v1/public/careers/:id', destination: '/api/v1/public/careers/:id' },
       { source: '/v1/public/interview-prep', destination: '/api/v1/public/interview-prep' },
       { source: '/v1/public/interview-prep/:id', destination: '/api/v1/public/interview-prep/:id' },
+      { source: '/v1/blog/:path*', destination: '/api/v1/blog/:path*' },
+      { source: '/v1/admin/blog/:path*', destination: '/api/v1/admin/blog/:path*' },
       { source: '/v1/report-jobs/:id/retry', destination: '/api/v1/report-jobs/:id/retry' },
       { source: '/v1/webhooks/stripe', destination: '/api/v1/webhooks/stripe' },
       { source: '/v1/health/integrations', destination: '/api/v1/health/integrations' },

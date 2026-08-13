@@ -1,6 +1,7 @@
 // Thin entrypoint around the generated OpenNext worker. Run `npm run cf:build`
 // before Wrangler so `.open-next/worker.js` exists.
 import { auditEntitlementConsistency, cleanupGrowthData, cleanupResumeBuilderData, processRefundOutboxBatch } from './worker-jobs.ts';
+import { processBlogSchedules } from './blog-worker-jobs.ts';
 import nextWorker, {
   BucketCachePurge,
   DOQueueHandler,
@@ -53,7 +54,13 @@ async function cleanupExpiredData(env, now = new Date()) {
 
 const worker = {
   fetch: nextWorker.fetch.bind(nextWorker),
-  scheduled(_controller, env, ctx) {
+  scheduled(controller, env, ctx) {
+    // Blog's five-minute branch is isolated from the frozen 03:17 maintenance branch.
+    if (controller.cron === '*/5 * * * *') {
+      ctx.waitUntil(processBlogSchedules(env));
+      return;
+    }
+    if (controller.cron !== '17 3 * * *') return;
     ctx.waitUntil(Promise.all([
       cleanupExpiredData(env),
       cleanupGrowthData(env),

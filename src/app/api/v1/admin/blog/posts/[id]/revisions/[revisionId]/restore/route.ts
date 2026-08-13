@@ -1,0 +1,1 @@
+import { restore } from '@/lib/server/blog-admin'; export const dynamic='force-dynamic'; export async function POST(r:Request,{params}:{params:Promise<{id:string;revisionId:string}>}){const p=await params;return restore(r,p.id,p.revisionId)}

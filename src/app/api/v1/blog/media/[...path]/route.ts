@@ -1,0 +1,4 @@
+import { env } from '@/lib/server/env';
+import { isBlogEnabled } from '@/lib/blog/contract';
+export const dynamic = 'force-dynamic';
+export async function GET(_request: Request, { params }: { params: Promise<{ path: string[] }> }) { if (!isBlogEnabled(env().BLOG_ENABLED)) return new Response('Not Found',{status:404}); const key=`blog/${(await params).path.join('/')}`; if (!/^blog\/\d{4}\/\d{2}\/[A-Za-z0-9_-]{6,80}$/.test(key)) return new Response('Not Found',{status:404}); const object=await env().BLOG_BUCKET?.get(key); if (!object) return new Response('Not Found',{status:404}); const headers=new Headers(); object.writeHttpMetadata?.(headers); headers.set('Cache-Control','public, max-age=86400'); headers.set('X-Content-Type-Options','nosniff'); return new Response(object.body,{headers}); }

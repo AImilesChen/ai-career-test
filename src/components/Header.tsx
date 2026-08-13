@@ -187,6 +187,7 @@ export function Header() {
             )}
           </div>
           {desktopLink({ label: 'Pricing', href: '/pricing', match: '/pricing' })}
+          {desktopLink({ label: 'Blog', href: '/blog', match: '/blog' })}
         </nav>
         <div className="desktop header-actions">
           <AuthControls />
@@ -224,6 +225,7 @@ export function Header() {
               <section className="mobile-nav-section" aria-labelledby="mobile-plans-heading">
                 <h2 id="mobile-plans-heading">PLANS</h2>
                 {mobileLink({ label: 'Pricing', href: '/pricing', match: '/pricing', description: 'Compare the Free, Full Report, and Resume Direction options.' })}
+                {mobileLink({ label: 'Blog', href: '/blog', match: '/blog', description: 'Read practical, evidence-led career guidance.' })}
               </section>
               <div className="mobile-auth"><AuthControls /></div>
             </div>

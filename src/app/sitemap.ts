@@ -4,6 +4,9 @@ import { careerTestGuidePaths } from '@/lib/career-test-guides';
 import { seoPages, siteUrl } from '@/lib/content';
 import { mergePublicCatalogPaths } from '@/lib/sitemap-contract';
 import { isPublicCatalogEnabled, listSitemapCatalogSlugs } from '@/lib/server/journey-catalog';
+import { isBlogEnabled } from '@/lib/blog/contract';
+import { env } from '@/lib/server/env';
+import { listSitemapBlogPosts } from '@/lib/server/blog-sitemap';
 
 // Catalog visibility and launch readiness are runtime Cloudflare/D1 state.
 // Prevent the sitemap from freezing build-time flags into production.
@@ -31,10 +34,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
   const [careerPaths, interviewPaths] = await catalogPaths();
   const paths = mergePublicCatalogPaths(basePaths, careerPaths, interviewPaths);
-  return paths.map((path) => ({
+  const base = paths.map((path) => ({
     url: `${siteUrl}${path}`,
     lastModified: new Date(path.startsWith('/resources/') ? '2026-08-08' : '2026-07-31'),
-    changeFrequency: path === '' ? 'weekly' : 'monthly',
+    changeFrequency: (path === '' ? 'weekly' : 'monthly') as 'weekly' | 'monthly',
     priority: path === '' ? 1 : path === '/ats-resume-checker' || path.startsWith('/report') || path === '/pricing' ? 0.8 : path.startsWith('/resources/') ? 0.75 : 0.7,
   }));
+  if (!isBlogEnabled(env().BLOG_ENABLED)) return base;
+  try {
+    const posts = await listSitemapBlogPosts();
+    return [...base, { url: `${siteUrl}/blog`, lastModified: new Date(), changeFrequency: 'weekly' as const, priority: 0.75 }, ...posts.map((post) => ({ url: `${siteUrl}${post.path}`, lastModified: post.lastModified, changeFrequency: 'monthly' as const, priority: 0.7 }))];
+  } catch { return base; }
 }

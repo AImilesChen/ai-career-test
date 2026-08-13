@@ -1,0 +1,3 @@
+import { BlogError, listPublicPosts } from '@/lib/server/blog';
+export const dynamic = 'force-dynamic';
+export async function GET(request: Request) { try { const url = new URL(request.url); for (const key of url.searchParams.keys()) if (!['page','category'].includes(key)) throw new BlogError(400,'INVALID_QUERY','Only page and category are allowed.'); const page = Number(url.searchParams.get('page') || 1); return Response.json(await listPublicPosts(page, url.searchParams.get('category') || undefined)); } catch (e) { const x = e instanceof BlogError ? e : new BlogError(503,'BLOG_UNAVAILABLE','Blog unavailable.'); return Response.json({ error: { code: x.code, message: x.message } }, { status: x.status }); } }

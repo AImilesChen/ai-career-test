@@ -12,4 +12,9 @@ describe('resume tailoring review readability contract', () => {
     expect(css).toMatch(/\.resume-v5-provenance\{[^}]*font-size:13px;[^}]*line-height:1\.55/);
     expect(css).toMatch(/\.resume-v5-tailor-rail \.resume-v5-panel p[^}]*\{[^}]*font-size:14px/);
   });
+
+  it('keeps the generation recovery primary action visually primary', () => {
+    expect(css).toMatch(/\.resume-v5-generation-error \.btn-primary\{[^}]*background:var\(--teal2\);[^}]*border:1px solid var\(--teal2\);[^}]*color:#fff;[^}]*text-decoration:none/);
+    expect(css).toMatch(/\.resume-v5-generation-error \.btn-secondary\{[^}]*background:transparent;[^}]*border:0;[^}]*color:#7b1915;[^}]*text-decoration:underline/);
+  });
 });

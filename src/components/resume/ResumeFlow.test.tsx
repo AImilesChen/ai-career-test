@@ -120,6 +120,7 @@ describe('resume frontend contract states', () => {
     expect(history).toHaveTextContent('Pending1');
     expect(screen.getByText('Suggestion 1 of 2')).toBeInTheDocument();
     expect(screen.getByText('Suggestion 2 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Recommended rewrites', level: 1 })).toBeInTheDocument();
     const matched = screen.getByRole('region', { name: 'Matched job requirements' });
     expect(matched).toHaveTextContent('analytics');
     expect(matched).toHaveTextContent('performance');

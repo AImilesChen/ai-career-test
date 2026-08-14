@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
+import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
 import { unzipSync, strFromU8 } from 'fflate';
 import { testResumeFontLoader } from '../../test/helpers/resume-font-loader';
 
@@ -22,6 +22,37 @@ describe('deterministic private resume pipeline', () => {
     for (const suggestion of suggestions) expect(resume).toContain(suggestion.sourceText);
     const version = renderAcceptedVersion(resume, suggestions.map((s, i) => ({ ...s, id: `s${i}`, decision: i === 0 ? 'accepted' : 'rejected' })));
     expect(version).toContain(suggestions[0].proposedText);
+  });
+
+  it('turns noisy missing keywords into at most three actionable requirement groups', () => {
+    const gaps = buildActionableEvidenceGaps([
+      'user', 'career', 'clear', 'ai-powered', 'business', 'communicate', 'define', 'deliver', 'discovery', 'engagement', 'identify',
+    ].map((label, index) => ({ id: `req-${index}`, label, state: 'missing_evidence' as const })));
+    expect(gaps.map((gap) => gap.label)).toEqual([
+      'AI product definition and delivery',
+      'User discovery and engagement',
+      'Business communication and stakeholder outcomes',
+    ]);
+    expect(gaps).toHaveLength(3);
+    expect(gaps.flatMap((gap) => [gap.label, gap.rationale]).join(' ')).not.toMatch(/evidence for [“\"]?(user|career|clear)[”\"]?/i);
+    expect(gaps.every((gap) => gap.rationale.startsWith('If this reflects your experience'))).toBe(true);
+  });
+
+  it('recognizes standalone AI in a job description before building an AI gap', () => {
+    const mapped = mapEvidence('Product manager who launched workflow tools.', 'Lead AI product discovery and delivery.');
+    expect(mapped.requirements.map((requirement) => requirement.term)).toContain('ai');
+    const missing = mapped.evidence.filter((item) => item.state === 'missing_evidence' || item.state === 'ambiguous').map((item) => ({
+      id: item.requirementId,
+      label: mapped.requirements.find((requirement) => requirement.id === item.requirementId)?.term || '',
+      state: item.state as 'missing_evidence' | 'ambiguous',
+    }));
+    expect(buildActionableEvidenceGaps(missing).map((gap) => gap.label)).toContain('AI product definition and delivery');
+  });
+
+  it('does not invent an AI requirement from generic product delivery words', () => {
+    const gaps = buildActionableEvidenceGaps(['product', 'launch', 'deliver'].map((label, index) => ({ id: `generic-${index}`, label, state: 'missing_evidence' as const })));
+    expect(gaps.map((gap) => gap.label)).not.toContain('AI product definition and delivery');
+    expect(gaps.every((gap) => !gap.label.startsWith('AI '))).toBe(true);
   });
 
   it('creates honest PDF and DOCX files containing resume text', async () => {

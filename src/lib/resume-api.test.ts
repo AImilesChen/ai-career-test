@@ -76,15 +76,16 @@ describe('resume API contract', () => {
     }));
   });
 
-  it('maps user-facing matched requirements and evidence gaps from the tailoring response', async () => {
+  it('maps the persistent needs-more-detail outcome and its user-facing evidence gaps', async () => {
     const api = createResumeApiClient('https://app.example', async () => Response.json({
-      id: 'tailor:scan-1', scanId: 'scan-1', status: 'not_started', suggestions: [],
+      id: 'tailor:scan-1', scanId: 'scan-1', status: 'not_started', outcome: 'needs_more_detail', suggestions: [],
       matchedRequirements: [{ id: 'req-0', label: 'cross-functional collaboration', rationale: 'The source resume supports this requirement.' }],
-      evidenceGaps: [{ id: 'req-1', label: 'team leadership', state: 'missing_evidence', rationale: 'No supporting resume passage was found.' }],
+      evidenceGaps: [{ id: 'gap-leadership', label: 'Team leadership experience and outcomes', state: 'missing_evidence', rationale: 'If this reflects your experience, add the project or situation, what you did, and the outcome.' }],
     }));
     await expect(api.getTailoring('scan-1')).resolves.toMatchObject({
+      outcome: 'needs_more_detail',
       matchedRequirements: [{ id: 'req-0', label: 'cross-functional collaboration', rationale: 'The source resume supports this requirement.' }],
-      evidenceGaps: [{ id: 'req-1', label: 'team leadership', state: 'missing_evidence', rationale: 'No supporting resume passage was found.' }],
+      evidenceGaps: [{ id: 'gap-leadership', label: 'Team leadership experience and outcomes', state: 'missing_evidence' }],
     });
   });
 

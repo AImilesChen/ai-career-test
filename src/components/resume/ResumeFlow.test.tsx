@@ -62,23 +62,42 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText('Improved service performance, reducing latency by 35%.')).toBeInTheDocument();
   });
 
-  it('shows a neutral, actionable no-improvement state without implying a system failure', async () => {
+  it('shows a persistent, actionable no-improvement state without implying a system failure', async () => {
     mocked.getTailoring
       .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } })
-      .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 }, evidenceGaps: [{ id: 'req-leadership', label: 'team leadership', state: 'missing_evidence', rationale: 'No supported leadership evidence was found in the resume.' }] });
-    mocked.startTailoring.mockRejectedValue(new ApiError('No safe source-backed suggestions were returned. Your allowance was not used.', 422, 'resume_ai_no_safe_suggestions'));
+      .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', outcome: 'needs_more_detail', suggestions: [], context: { fileName: 'resume.pdf' }, inputs: { resume: 'ready', jobDescription: 'ready' }, usage: { tailoring: 0 }, evidenceGaps: [
+        { id: 'gap-ai-delivery', label: 'AI product definition and delivery', state: 'missing_evidence', rationale: 'If this reflects your experience, add the AI product or feature, your responsibility, and the outcome.' },
+        { id: 'gap-user-discovery', label: 'User discovery and engagement', state: 'missing_evidence', rationale: 'If this reflects your experience, add who you learned from, what you discovered, and what changed.' },
+      ] });
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('The comparison completed without a validated rewrite. Your allowance was not used.', 409, 'resume_ai_outcome_recorded'));
     render(<TailoringReview scanId="scan-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
     const outcome = await screen.findByRole('status');
-    expect(outcome).toHaveTextContent(/no supported rewrite was ready/i);
-    expect(outcome).toHaveTextContent(/allowance was not used/i);
+    expect(screen.getByRole('heading', { name: /we need a little more detail to tailor your resume/i })).toBeInTheDocument();
+    expect(outcome).toHaveTextContent(/no credit used · 3 credits remaining/i);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /evidence gaps to consider/i })).toHaveTextContent('team leadership');
-    expect(screen.getByRole('region', { name: /evidence gaps to consider/i })).toHaveTextContent(/if you have this experience/i);
+    const gaps = screen.getByRole('region', { name: /help us tailor your resume/i });
+    expect(gaps).toHaveTextContent('AI product definition and delivery');
+    expect(gaps).toHaveTextContent('User discovery and engagement');
+    expect(gaps).toHaveTextContent(/only add experience that is true/i);
+    expect(screen.getByRole('button', { name: /edit target job description/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /use an updated resume/i })).toHaveAttribute('href', '/ats-resume-checker#resume-upload');
+    expect(screen.queryByRole('region', { name: /tailoring readiness/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: /tailoring steps/i })).not.toBeInTheDocument();
+  });
+
+  it('restores an already-matched result without offering a meaningless rerun', async () => {
+    mocked.getTailoring.mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', outcome: 'already_matched', suggestions: [], context: { fileName: 'resume.pdf' }, inputs: { resume: 'ready', jobDescription: 'ready' }, usage: { tailoring: 0 }, matchedRequirements: [
+      { id: 'req-1', label: 'Product delivery', rationale: 'Supported by the source resume.' },
+    ], evidenceGaps: [] });
+    render(<TailoringReview scanId="scan-1" />);
+    expect(await screen.findByRole('heading', { name: /your resume already matches this role well/i })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/no credit used · 3 credits remaining/i);
+    expect(screen.queryByRole('button', { name: /generate ai suggestions|try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: /tailoring steps/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /review resume evidence/i })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1');
-    expect(screen.queryByRole('button', { name: /edit job description/i })).not.toBeInTheDocument();
   });
 
   it('disables acceptance when provenance spans are absent', async () => {

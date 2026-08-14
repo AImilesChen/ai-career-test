@@ -14,7 +14,7 @@ export type TailoringSuggestion = { id: string; title: string; sourceText: strin
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
 export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
 export type TailoringMatchedRequirement = { id: string; label: string; rationale: string };
-export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; matchedRequirements?: TailoringMatchedRequirement[]; evidenceGaps?: TailoringEvidenceGap[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
+export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; outcome?: 'needs_more_detail' | 'already_matched'; suggestions: TailoringSuggestion[]; matchedRequirements?: TailoringMatchedRequirement[]; evidenceGaps?: TailoringEvidenceGap[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
 export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'; versionId: string; acceptedCount: number };
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
@@ -134,7 +134,8 @@ function mapTailoring(value: unknown): TailoringSet {
     if (typeof row.id !== 'string' || typeof row.label !== 'string' || typeof row.rationale !== 'string' || !['missing_evidence', 'ambiguous'].includes(state)) return [];
     return [{ id: row.id, label: row.label, state: state as 'missing_evidence' | 'ambiguous', rationale: row.rationale }];
   }) : undefined;
-  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, matchedRequirements, evidenceGaps, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
+  const outcome = value.outcome === 'needs_more_detail' || value.outcome === 'already_matched' ? value.outcome : undefined;
+  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], outcome, suggestions, matchedRequirements, evidenceGaps, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
 }
 function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   assertId(value);

@@ -10,6 +10,7 @@ describe('resume backend safety contract', () => {
   const recoveryMigration = read('migrations/0005_resume_release_recovery.sql');
   const unifiedScanMigration = read('migrations/0027_resume_pack_unified_scans.sql');
   const service = read('src/lib/server/resume.ts');
+  const tailoringOutcome = read('src/lib/server/resume-tailoring-outcome.ts');
 
   it('uses additive persistence for every PRD resume entity and audit/idempotency controls', () => {
     for (const table of ['resume_documents', 'parse_jobs', 'job_descriptions', 'analyses', 'evidence_mappings', 'suggestions', 'versions', 'exports', 'resume_usage_ledger', 'deletion_jobs', 'resume_idempotency_keys', 'resume_audit_logs']) {
@@ -21,7 +22,10 @@ describe('resume backend safety contract', () => {
     expect(service).toContain('generateResumeTailoringSuggestions');
     expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v2'");
     expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
-    expect(service).toContain('resume_ai_no_safe_suggestions');
+    expect(service).toContain('const outcome = noRewriteOutcomeFor(evidenceGaps.length)');
+    expect(tailoringOutcome).toContain("'$.tailoringOutcome'");
+    expect(tailoringOutcome).toContain('EXISTS (');
+    expect(tailoringOutcome).toContain('WHERE scan_id = ? AND normalized_hash = ?');
     expect(service).toContain('single-generation:${id}');
     expect(service).toContain('resume:tailor-generation:${id}');
     expect(service.indexOf('const preflightUsage = await usageRow(session)')).toBeLessThan(service.indexOf('generated = await generateResumeTailoringSuggestions'));

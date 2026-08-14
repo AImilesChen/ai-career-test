@@ -10,11 +10,12 @@ export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence'
 export interface Requirement { id: string; term: string; }
 export interface Evidence { requirementId: string; spanIds: string[]; state: EvidenceState; rationale: string; }
 export interface PipelineSuggestion { sourceSpanIds: string[]; requirementIds: string[]; sourceText: string; proposedText: string; rationale: string; }
+export interface ActionableEvidenceGap { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string; }
 
 const MAX_PARSED_CHARS = 250_000;
 const STOP = new Set(['about','after','also','and','are','but','for','from','have','into','need','our','that','the','their','this','with','will','you','your','experience','years','work','role']);
 const normalize = (value: string) => value.replace(/\r/g, '').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-const words = (value: string): string[] => value.toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || [];
+const words = (value: string): string[] => value.toLowerCase().match(/\bai\b|[a-z][a-z0-9+#.-]{2,}/g) || [];
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 export async function extractPdfText(bytes: Uint8Array): Promise<{ text: string; pageCount: number }> {
@@ -68,6 +69,38 @@ export function mapEvidence(resume: string, jd: string): { requirements: Require
     return { requirementId: requirement.id, spanIds: spans.map(({ i }) => `span-${i + 1}`), state: spans.length ? 'supported' as const : 'missing_evidence' as const, rationale: spans.length ? `The source resume explicitly contains “${requirement.term}”.` : `The source resume does not contain evidence for “${requirement.term}”.` };
   });
   return { requirements, evidence };
+}
+
+const ACTIONABLE_GAP_GROUPS = [
+  { id: 'ai-product-delivery', label: 'AI product definition and delivery', anchorTerms: ['ai', 'ai-powered', 'artificial intelligence'], terms: ['ai', 'ai-powered', 'artificial intelligence', 'product', 'define', 'deliver', 'launch'], rationale: 'If this reflects your experience, add the AI product or feature, your responsibility, and the outcome.' },
+  { id: 'user-discovery', label: 'User discovery and engagement', terms: ['user', 'customer', 'discovery', 'research', 'engagement', 'retention'], rationale: 'If this reflects your experience, add who you learned from, what you discovered, and what changed.' },
+  { id: 'business-communication', label: 'Business communication and stakeholder outcomes', terms: ['business', 'communicate', 'communication', 'stakeholder', 'collaboration', 'cross-functional', 'align'], rationale: 'If this reflects your experience, add the stakeholders, what you aligned or communicated, and the outcome.' },
+] as const;
+const NON_ACTIONABLE_GAP_TERMS = new Set(['career', 'clear', 'identify', 'strong', 'excellent', 'ability', 'skills', 'responsible']);
+const titleCase = (value: string) => value.replace(/\b\w/g, (letter) => letter.toUpperCase());
+const includesTerm = (label: string, term: string) => label === term || label.includes(`${term} `) || label.includes(` ${term}`);
+
+export function buildActionableEvidenceGaps(gaps: Array<{ id: string; label: string; state: 'missing_evidence' | 'ambiguous' }>): ActionableEvidenceGap[] {
+  const normalized = gaps.map((gap) => ({ ...gap, key: gap.label.trim().toLowerCase() })).filter((gap) => gap.key);
+  const used = new Set<string>();
+  const grouped: ActionableEvidenceGap[] = [];
+  for (const group of ACTIONABLE_GAP_GROUPS) {
+    const anchored = !('anchorTerms' in group) || group.anchorTerms.some((term) => normalized.some((gap) => includesTerm(gap.key, term)));
+    if (!anchored) continue;
+    const matches = normalized.filter((gap) => !used.has(gap.id) && group.terms.some((term) => includesTerm(gap.key, term)));
+    if (!matches.length) continue;
+    matches.forEach((gap) => used.add(gap.id));
+    grouped.push({ id: `gap-${group.id}`, label: group.label, state: matches.some((gap) => gap.state === 'missing_evidence') ? 'missing_evidence' : 'ambiguous', rationale: group.rationale });
+  }
+  for (const gap of normalized) {
+    if (grouped.length >= 3) break;
+    if (used.has(gap.id) || NON_ACTIONABLE_GAP_TERMS.has(gap.key)) continue;
+    const wordCount = gap.key.split(/\s+/).length;
+    const label = wordCount <= 2 ? `${titleCase(gap.key)} experience and outcomes` : titleCase(gap.key);
+    if (grouped.some((item) => item.label.toLowerCase() === label.toLowerCase())) continue;
+    grouped.push({ id: `gap-${gap.id}`, label, state: gap.state, rationale: 'If this reflects your experience, add the project or situation, what you did, and the outcome.' });
+  }
+  return grouped.slice(0, 3);
 }
 
 export function proposeTailoring(resume: string, jd: string): PipelineSuggestion[] {

@@ -132,6 +132,8 @@ describe('resume backend safety contract', () => {
     expect(recovery).toContain("'scan_state_changed'");
     expect(recovery).toContain("NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)");
     expect(recovery).toContain('UPDATE job_descriptions SET encrypted_text = ?');
+    expect(recovery).toContain('targetChanged: false');
+    expect(recovery).toContain('targetChanged: true');
     expect(recovery).toContain('DELETE FROM evidence_mappings WHERE analysis_id = ?');
     expect(recovery).toContain("status = 'jd_mapped_result'");
     expect(recovery).not.toContain('withResumeScanAllowance');

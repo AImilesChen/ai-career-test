@@ -419,7 +419,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
     const now = nowIso();
     const [ownerSql, ownerId] = ownerWhere(session);
     if (existing) {
-      if (existing.normalized_hash === normalizedHash) return getTailoring(request, id);
+      if (existing.normalized_hash === normalizedHash) return { ...(await getTailoring(request, id)), targetChanged: false };
       await assertLeaseOwner();
       const replaced = await db().batch([
         env().DB.prepare('DELETE FROM evidence_mappings WHERE analysis_id = ? AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)').bind(id, id),
@@ -434,7 +434,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
       ]);
       if (!replaced[1]?.meta?.changes) throw safeError('The target changed or suggestions were generated before it could be replaced.', 409, 'scan_state_changed');
       await assertLeaseOwner();
-      return getTailoring(request, id);
+      return { ...(await getTailoring(request, id)), targetChanged: true };
     }
     const persisted = await db().batch([
       env().DB.prepare(`INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ? AND status <> 'deleted' AND ${ownerSql}) AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND entitlement_status = 'active') AND NOT EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ?)`)
@@ -449,7 +449,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
       if (winner?.normalized_hash !== normalizedHash) throw safeError('This scan changed before the job description could be saved. Reload and review the current target.', 409, 'scan_state_changed');
     }
     await assertLeaseOwner();
-    return getTailoring(request, id);
+    return { ...(await getTailoring(request, id)), targetChanged: true };
   });
 }
 

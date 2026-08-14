@@ -62,6 +62,97 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText('Improved service performance, reducing latency by 35%.')).toBeInTheDocument();
   });
 
+  it('names an invalid provider response and gives a truthful no-use retry state', async () => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('AI tailoring is temporarily unavailable. Your allowance was not used.', 503, 'resume_ai_invalid_response'));
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('DeepSeek returned an unusable response');
+    expect(alert).toHaveTextContent('No suggestions were saved');
+    expect(alert).toHaveTextContent('No use deducted · 3 of 3 remaining');
+    expect(alert).toHaveTextContent('It is safe to try generation again');
+    expect(within(alert).getByRole('button', { name: /try generation again/i })).toBeEnabled();
+    expect(within(alert).getByRole('button', { name: /edit target job description/i })).toBeEnabled();
+    expect(screen.queryByText('What you get')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: /tailoring steps/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not confirm the final generation status/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['network_error', 'The connection was interrupted'],
+    ['timeout', 'The generation request timed out'],
+    ['idempotency_in_progress', 'Generation is still processing'],
+    ['invalid_response', 'The service returned an invalid response'],
+  ])('does not infer a safe retry for unresolved %s failures', async (code, title) => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('Original request error.', code === 'idempotency_in_progress' ? 409 : 0, code));
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent('Usage could not be confirmed');
+    expect(alert).toHaveTextContent('Do not retry until the latest status is confirmed');
+    expect(within(alert).queryByRole('button', { name: /try generation again/i })).not.toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: /check latest status/i })).toBeEnabled();
+  });
+
+  it('keeps an unresolved failure protected when the latest state is still not started', async () => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('The request timed out.', 0, 'timeout'));
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /check latest status/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The generation request timed out');
+    expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /try generation again/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps an unresolved failure protected when editing is cancelled', async () => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('The request timed out.', 0, 'timeout'));
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /edit target job description/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /cancel/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The generation request timed out');
+    expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /try generation again/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps an unresolved failure protected when the saved target is unchanged', async () => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('The request timed out.', 0, 'timeout'));
+    mocked.addJobDescription.mockResolvedValueOnce({ ...ready, targetChanged: false });
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /edit target job description/i }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /target job description/i }), { target: { value: 'The same saved job description' } });
+    fireEvent.click(screen.getByRole('button', { name: /save job description/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The generation request timed out');
+    expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
+  });
+
+  it('unlocks generation only after the server confirms the target changed', async () => {
+    const ready = { id: 'tailor-1', scanId: 'scan-1', status: 'not_started' as const, suggestions: [], inputs: { resume: 'ready' as const, jobDescription: 'ready' as const }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } };
+    mocked.getTailoring.mockResolvedValue(ready);
+    mocked.startTailoring.mockRejectedValueOnce(new ApiError('The request timed out.', 0, 'timeout'));
+    mocked.addJobDescription.mockResolvedValueOnce({ ...ready, targetChanged: true });
+    render(<TailoringReview scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /edit target job description/i }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /target job description/i }), { target: { value: 'A different target job description' } });
+    fireEvent.click(screen.getByRole('button', { name: /save job description/i }));
+    expect(await screen.findByRole('button', { name: /generate ai suggestions/i })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows a persistent, actionable no-improvement state without implying a system failure', async () => {
     mocked.getTailoring
       .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } })

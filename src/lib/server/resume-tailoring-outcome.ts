@@ -1,5 +1,5 @@
 export type TailoringOutcome = 'needs_more_detail' | 'already_matched';
-export const TAILORING_POLICY_VERSION = 'deepseek-v4-pro-grounded-v3';
+export const TAILORING_POLICY_VERSION = 'deepseek-v4-pro-grounded-v4';
 
 export const RECORD_TAILORING_OUTCOME_SQL = `
 UPDATE analyses
@@ -36,8 +36,4 @@ export function tailoringStatusFor(hasReadyResult: boolean, outcome: TailoringOu
   if (hasReadyResult) return 'ready';
   if (outcome) return 'not_started';
   return tailoringUsed >= 3 ? 'quota_exhausted' : 'not_started';
-}
-
-export function noRewriteOutcomeFor(unsupportedRequirementCount: number): TailoringOutcome {
-  return unsupportedRequirementCount > 0 ? 'needs_more_detail' : 'already_matched';
 }

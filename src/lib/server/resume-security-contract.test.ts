@@ -22,9 +22,9 @@ describe('resume backend safety contract', () => {
     expect(service).toContain('generateResumeTailoringSuggestions');
     expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?");
     expect(service).toContain('TAILORING_POLICY_VERSION');
-    expect(tailoringOutcome).toContain("deepseek-v4-pro-grounded-v3");
+    expect(tailoringOutcome).toContain("deepseek-v4-pro-grounded-v4");
     expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
-    expect(service).toContain('const outcome = noRewriteOutcomeFor(evidenceGaps.length)');
+    expect(service).toContain("'resume_ai_no_safe_suggestions'");
     expect(tailoringOutcome).toContain("'$.tailoringOutcome'");
     expect(tailoringOutcome).toContain('EXISTS (');
     expect(tailoringOutcome).toContain('WHERE scan_id = ? AND normalized_hash = ?');

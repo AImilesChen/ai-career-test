@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
+import { RECORD_TAILORING_OUTCOME_SQL, TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
 
 function database() {
   const db = new DatabaseSync(':memory:');
@@ -58,10 +58,5 @@ describe('durable tailoring no-rewrite outcomes', () => {
     expect(tailoringStatusFor(false, 'needs_more_detail', 3)).toBe('not_started');
     expect(tailoringStatusFor(false, undefined, 3)).toBe('quota_exhausted');
     expect(tailoringStatusFor(true, undefined, 3)).toBe('ready');
-  });
-
-  it('does not claim already matched when unsupported requirements were filtered from display cards', () => {
-    expect(noRewriteOutcomeFor(1)).toBe('needs_more_detail');
-    expect(noRewriteOutcomeFor(0)).toBe('already_matched');
   });
 });

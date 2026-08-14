@@ -59,25 +59,25 @@ describe('resume frontend contract states', () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 0 } });
     mocked.startTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', suggestions: [{ id: 'suggest-1', title: 'Source', sourceText: 'Built analytics workflows.', proposedText: 'Improved analytics workflows.', rationale: 'Clearer wording.', resumeSpanIds: ['span-1'], jdRequirementIds: ['analytics'], decision: 'proposed' }], usage: { tailoring: 1 } });
     render(<ResumeScanView scanId="scan-1" />);
-    const action = await screen.findByRole('button', { name: /generate tailored suggestions · 3 remaining/i });
+    const action = await screen.findByRole('button', { name: /generate tailored resume · 3 remaining/i });
     expect(screen.queryByRole('link', { name: /start tailoring/i })).not.toBeInTheDocument();
     fireEvent.click(action);
     await waitFor(() => expect(mocked.startTailoring).toHaveBeenCalledWith('scan-1', expect.any(String)));
     expect(push).toHaveBeenCalledWith('/ats-resume-checker/scan/scan-1/tailor');
   });
 
-  it('keeps the ATS result visible when tailoring completes without a safe rewrite', async () => {
+  it('keeps the ATS result visible and offers a bounded retry when no validated draft is generated', async () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 0 }, evidence: [] });
-    mocked.startTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', outcome: 'needs_more_detail', suggestions: [], usage: { tailoring: 0 } });
+    mocked.startTailoring.mockRejectedValue(new ApiError('We could not generate a validated draft. Your allowance was not used.', 503, 'resume_ai_no_safe_suggestions'));
     render(<ResumeScanView scanId="scan-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /generate tailored suggestions/i }));
-    const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent('No source-backed rewrites were generated');
-    expect(status).toHaveTextContent('No tailoring use was deducted');
+    fireEvent.click(await screen.findByRole('button', { name: /generate tailored resume/i }));
+    const status = await screen.findByRole('alert');
+    expect(status).toHaveTextContent('We couldn’t generate a validated draft');
+    expect(status).toHaveTextContent('No use deducted');
     expect(screen.getByRole('heading', { name: /requirements and source support/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /upload updated resume/i })).toHaveAttribute('href', '/ats-resume-checker');
-    expect(screen.queryByRole('link', { name: /review scan results/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /edit job description/i })).toBeEnabled();
+    expect(screen.queryByRole('link', { name: /upload updated resume/i })).not.toBeInTheDocument();
+    expect(within(status).getByRole('button', { name: /try generation again/i })).toBeEnabled();
+    expect(within(status).getByRole('button', { name: /edit job description/i })).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
     expect(screen.queryByText(/improve experience and outcomes|build experience and outcomes|using experience and outcomes/i)).not.toBeInTheDocument();
   });
@@ -87,7 +87,7 @@ describe('resume frontend contract states', () => {
     mocked.startTailoring.mockRejectedValueOnce(new ApiError('The request timed out.', 0, 'timeout'));
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } });
     render(<ResumeScanView scanId="scan-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /generate tailored suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /generate tailored resume/i }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The generation request timed out');
     expect(alert).toHaveTextContent('Usage could not be confirmed');
@@ -132,7 +132,7 @@ describe('resume frontend contract states', () => {
     expect(status).toHaveTextContent('Your resume already supports this target well');
     expect(within(status).getByRole('link', { name: /review evidence map/i })).toHaveAttribute('href', '#resume-evidence-map');
     expect(within(status).queryByRole('link', { name: /upload updated resume/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /generate tailored suggestions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate tailored resume/i })).not.toBeInTheDocument();
   });
 
   it('restores saved suggestions as a review action instead of offering another generation', async () => {
@@ -151,7 +151,7 @@ describe('resume frontend contract states', () => {
     render(<ResumeScanView scanId="scan-1" />);
     expect(await screen.findByRole('status')).toHaveTextContent('No tailoring uses remain');
     expect(screen.getByText('3 / 3')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /generate tailored suggestions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate tailored resume/i })).not.toBeInTheDocument();
   });
 
   it('continues generation after a missing-JD save timeout when canonical state confirms the JD was saved', async () => {
@@ -174,7 +174,7 @@ describe('resume frontend contract states', () => {
     mocked.startTailoring.mockRejectedValueOnce(new ApiError('Comparison completed.', 409, 'resume_ai_outcome_recorded'));
     mocked.getTailoring.mockRejectedValue(new ApiError('Refresh failed.', 0, 'network_error'));
     render(<ResumeScanView scanId="scan-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /generate tailored suggestions/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /generate tailored resume/i }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('No use deducted');
     expect(within(alert).getByRole('button', { name: /check latest status/i })).toBeEnabled();
@@ -335,7 +335,7 @@ describe('resume frontend contract states', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accept change' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'accepted' })).toBeInTheDocument());
     expect(screen.getByText('Led product')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review version' })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1/versions/version-2');
+    expect(screen.getByRole('link', { name: 'Create tailored resume' })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1/versions/version-2');
   });
 
   it('makes review progress, exact evidence, allowance rules and privacy details readable', async () => {

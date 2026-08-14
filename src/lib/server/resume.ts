@@ -6,7 +6,7 @@ import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
 import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
 import { generateResumeTailoringSuggestions } from './resume-tailoring-provider';
 import { DELETE_STALE_TAILORING_GENERATION_REPLAY_SQL } from './resume-tailoring-replay';
-import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
+import { TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
 
 const RETENTION_DAYS = 30;
 const EXPORT_TTL_MINUTES = 10;
@@ -583,13 +583,7 @@ export async function tailor(request: Request, id: string): Promise<Row> {
     }
     await assertLeaseOwner();
     if (!generated.length) {
-      const requirementLabels = await requirementLabelsFor(id);
-      const { evidenceGaps } = await requirementResultsFor(id, requirementLabels);
-      const outcome = noRewriteOutcomeFor(evidenceGaps.length);
-      const outcomeSaved = await db().prepare(RECORD_TAILORING_OUTCOME_SQL)
-        .bind(outcome, jd.normalized_hash, TAILORING_POLICY_VERSION, nowIso(), id, id, jd.normalized_hash, id, id).run();
-      if (!outcomeSaved.meta?.changes) throw safeError('The target changed while suggestions were being generated. Your allowance was not used.', 409, 'scan_state_changed');
-      throw safeError('The comparison completed without a validated rewrite. Your allowance was not used.', 409, 'resume_ai_outcome_recorded');
+      throw safeError('We could not generate a validated draft. Your allowance was not used.', 503, 'resume_ai_no_safe_suggestions');
     }
     const mapped = mapEvidence(String(source.parsed_text), String(jd.encrypted_text));
     const requirementIdsByTerm = new Map(mapped.requirements.map((requirement) => [requirement.term, requirement.id]));

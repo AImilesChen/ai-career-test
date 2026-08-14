@@ -17,4 +17,10 @@ describe('resume tailoring review readability contract', () => {
     expect(css).toMatch(/\.resume-v5-generation-error \.btn-primary\{[^}]*background:var\(--teal2\);[^}]*border:1px solid var\(--teal2\);[^}]*color:#fff;[^}]*text-decoration:none/);
     expect(css).toMatch(/\.resume-v5-generation-error \.btn-secondary\{[^}]*background:transparent;[^}]*border:0;[^}]*color:#7b1915;[^}]*text-decoration:underline/);
   });
+
+  it('keeps the mobile version template rail within the 390px viewport', () => {
+    const mobile = css.slice(css.indexOf('@media(max-width:600px)'));
+    expect(mobile).toContain('.resume-v5-template-list{grid-template-columns:1fr}');
+    expect(mobile).not.toContain('.resume-v5-template-list{grid-template-columns:repeat(3,1fr)}');
+  });
 });

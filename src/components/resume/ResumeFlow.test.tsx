@@ -63,18 +63,22 @@ describe('resume frontend contract states', () => {
   });
 
   it('shows a neutral, actionable no-improvement state without implying a system failure', async () => {
-    mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } });
+    mocked.getTailoring
+      .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } })
+      .mockResolvedValueOnce({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 }, evidenceGaps: [{ id: 'req-leadership', label: 'team leadership', state: 'missing_evidence', rationale: 'No supported leadership evidence was found in the resume.' }] });
     mocked.startTailoring.mockRejectedValue(new ApiError('No safe source-backed suggestions were returned. Your allowance was not used.', 422, 'resume_ai_no_safe_suggestions'));
     render(<TailoringReview scanId="scan-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
     const outcome = await screen.findByRole('status');
-    expect(outcome).toHaveTextContent(/no safe improvements were found/i);
+    expect(outcome).toHaveTextContent(/no supported rewrite was ready/i);
     expect(outcome).toHaveTextContent(/allowance was not used/i);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /try again/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /evidence gaps to consider/i })).toHaveTextContent('team leadership');
+    expect(screen.getByRole('region', { name: /evidence gaps to consider/i })).toHaveTextContent(/if you have this experience/i);
     expect(screen.getByRole('link', { name: /review resume evidence/i })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1');
-    fireEvent.click(screen.getByRole('button', { name: /edit job description/i }));
-    expect(screen.getByRole('textbox', { name: 'Target job description' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit job description/i })).not.toBeInTheDocument();
   });
 
   it('disables acceptance when provenance spans are absent', async () => {
@@ -116,6 +120,9 @@ describe('resume frontend contract states', () => {
     expect(history).toHaveTextContent('Pending1');
     expect(screen.getByText('Suggestion 1 of 2')).toBeInTheDocument();
     expect(screen.getByText('Suggestion 2 of 2')).toBeInTheDocument();
+    const matched = screen.getByRole('region', { name: 'Matched job requirements' });
+    expect(matched).toHaveTextContent('analytics');
+    expect(matched).toHaveTextContent('performance');
     const reviewedDetails = screen.getByText('Accepted change · View details').closest('details');
     expect(reviewedDetails).not.toHaveAttribute('open');
     expect(screen.getAllByRole('link', { name: 'Source Reference' })[0]).toHaveAttribute('href', '#evidence-span-16');

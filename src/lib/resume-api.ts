@@ -12,7 +12,9 @@ export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsSc
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
-export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
+export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
+export type TailoringMatchedRequirement = { id: string; label: string; rationale: string };
+export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; matchedRequirements?: TailoringMatchedRequirement[]; evidenceGaps?: TailoringEvidenceGap[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
 export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'; versionId: string; acceptedCount: number };
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
@@ -120,7 +122,19 @@ function mapTailoring(value: unknown): TailoringSet {
     ? { resume: inputsRow.resume as 'ready' | 'missing', jobDescription: inputsRow.jobDescription as 'ready' | 'missing' }
     : undefined;
   const contextRow = value.context && typeof value.context === 'object' ? value.context as JsonRecord : undefined;
-  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
+  const matchedRequirements = Array.isArray(value.matchedRequirements) ? value.matchedRequirements.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as JsonRecord;
+    return typeof row.id === 'string' && typeof row.label === 'string' && typeof row.rationale === 'string' ? [{ id: row.id, label: row.label, rationale: row.rationale }] : [];
+  }) : undefined;
+  const evidenceGaps = Array.isArray(value.evidenceGaps) ? value.evidenceGaps.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as JsonRecord;
+    const state = String(row.state);
+    if (typeof row.id !== 'string' || typeof row.label !== 'string' || typeof row.rationale !== 'string' || !['missing_evidence', 'ambiguous'].includes(state)) return [];
+    return [{ id: row.id, label: row.label, state: state as 'missing_evidence' | 'ambiguous', rationale: row.rationale }];
+  }) : undefined;
+  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, matchedRequirements, evidenceGaps, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
 }
 function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   assertId(value);

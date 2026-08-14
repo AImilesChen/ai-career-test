@@ -76,6 +76,18 @@ describe('resume API contract', () => {
     }));
   });
 
+  it('maps user-facing matched requirements and evidence gaps from the tailoring response', async () => {
+    const api = createResumeApiClient('https://app.example', async () => Response.json({
+      id: 'tailor:scan-1', scanId: 'scan-1', status: 'not_started', suggestions: [],
+      matchedRequirements: [{ id: 'req-0', label: 'cross-functional collaboration', rationale: 'The source resume supports this requirement.' }],
+      evidenceGaps: [{ id: 'req-1', label: 'team leadership', state: 'missing_evidence', rationale: 'No supporting resume passage was found.' }],
+    }));
+    await expect(api.getTailoring('scan-1')).resolves.toMatchObject({
+      matchedRequirements: [{ id: 'req-0', label: 'cross-functional collaboration', rationale: 'The source resume supports this requirement.' }],
+      evidenceGaps: [{ id: 'req-1', label: 'team leadership', state: 'missing_evidence', rationale: 'No supporting resume passage was found.' }],
+    });
+  });
+
   it('sends only accept or reject decisions to the canonical suggestion endpoint', async () => {
     const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json({ id: 's-1', decision: JSON.parse(String(init?.body)).decision === 'accept' ? 'accepted' : 'rejected', versionId: 'ver-2', acceptedCount: 1 }));
     const api = createResumeApiClient('https://app.example', fetcher);

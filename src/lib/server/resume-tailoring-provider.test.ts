@@ -39,7 +39,8 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(body.response_format).toEqual({ type: 'json_object' });
     expect(String(request.body)).not.toContain('ada@example.com');
     expect(String(request.body)).not.toContain('555 123 4567');
-    expect(String(request.body)).toContain('may use only tokens that already appear verbatim');
+    expect(String(request.body)).toContain('preserve every factual claim');
+    expect(String(request.body)).toContain('only when the source span already supports the same fact');
   });
 
   it('rejects fabricated metrics, unsupported leadership and unsafe markup', () => {
@@ -65,6 +66,41 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: span!.id, proposedText: '  led development of a self-service analytics workspace used by 12,000+ monthly active users!  ', rationale: 'Formatting only.', requirementTerms: ['analytics', 'user'] }])).toEqual([]);
   });
 
+  it('allows ATS-friendly wording changes when the underlying collaboration fact is already supported', () => {
+    const input = buildResumeTailoringInput('Experience\nWorked with engineering and design teams on product launches.', 'Seeking cross-functional collaboration with engineering and design.');
+    const span = input.sourceSpans.find((item) => item.text.includes('engineering and design'));
+    expect(span).toBeDefined();
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span!.id,
+      proposedText: 'Collaborated cross-functionally with engineering and design teams on product launches.',
+      rationale: 'Uses ATS-friendly collaboration wording without changing the supported work.',
+      requirementTerms: ['cross', 'functional', 'collaboration'],
+    }])).toHaveLength(1);
+  });
+
+  it('does not infer collaboration merely from the generic verb worked', () => {
+    const input = buildResumeTailoringInput('Experience\nWorked on reliable API services.', 'Seeking API collaboration experience.');
+    const span = input.sourceSpans.find((item) => item.text.includes('Worked on'))!;
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span.id,
+      proposedText: 'Collaborated cross-functionally on reliable API services.',
+      rationale: 'Adds target collaboration wording.',
+      requirementTerms: ['collaboration', 'api'],
+    }])).toEqual([]);
+  });
+
+  it('still rejects an unsupported target skill even when it appears in the job description', () => {
+    const input = buildResumeTailoringInput('Experience\nBuilt reliable TypeScript services.', 'Seeking TypeScript and Kubernetes experience.');
+    const span = input.sourceSpans.find((item) => item.text.includes('TypeScript'));
+    expect(span).toBeDefined();
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span!.id,
+      proposedText: 'Built reliable TypeScript and Kubernetes services.',
+      rationale: 'Adds a target skill.',
+      requirementTerms: ['typescript', 'kubernetes'],
+    }])).toEqual([]);
+  });
+
   it('performs one controlled validation retry and accepts a grounded second response', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }))
@@ -73,6 +109,19 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     const retryBody = JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body));
     expect(retryBody.messages.some((message: { content?: string }) => message.content?.includes('single validation retry'))).toBe(true);
+  });
+
+  it('gives the validation retry candidate-specific rejection feedback instead of blindly repeating the request', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Revolutionized reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: ['typescript'] }] }) } }] }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
+    await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toHaveLength(1);
+    const retryBody = JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body));
+    const retryPrompt = retryBody.messages.map((message: { content?: string }) => message.content || '').join('\n');
+    expect(retryPrompt).toContain('candidate-specific validation feedback');
+    expect(retryPrompt).toContain('unsupported_token');
+    expect(retryPrompt).toContain('revolutionized');
+    expect(retryPrompt).toContain('span-6');
   });
 
   it('stops after one controlled retry and records rejection reasons without source content', async () => {

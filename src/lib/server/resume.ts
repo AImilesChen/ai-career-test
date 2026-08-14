@@ -510,6 +510,18 @@ async function requirementLabelsFor(scanId: string): Promise<Map<string, string>
     return new Map(requirements.flatMap((requirement) => typeof requirement.id === 'string' && typeof requirement.term === 'string' ? [[requirement.id, requirement.term] as const] : []));
   } catch { return new Map(); }
 }
+async function requirementResultsFor(scanId: string, requirementLabels: Map<string, string>): Promise<{ matchedRequirements: Row[]; evidenceGaps: Row[] }> {
+  const result = await db().prepare("SELECT id, jd_requirement_id, state, rationale FROM evidence_mappings WHERE analysis_id = ? AND state IN ('supported', 'missing_evidence', 'ambiguous') ORDER BY created_at").bind(scanId).all<Row>();
+  const toResult = (row: Row) => ({
+    id: String(row.jd_requirement_id || row.id),
+    label: requirementLabels.get(String(row.jd_requirement_id)) || String(row.jd_requirement_id),
+    rationale: String(row.rationale || 'No supporting resume evidence was found.'),
+  });
+  return {
+    matchedRequirements: result.results.filter((row) => row.state === 'supported').map(toResult),
+    evidenceGaps: result.results.filter((row) => row.state === 'missing_evidence' || row.state === 'ambiguous').map((row) => ({ ...toResult(row), state: row.state })),
+  };
+}
 export async function getTailoring(request: Request, id: string): Promise<Row> {
   const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
@@ -518,11 +530,12 @@ export async function getTailoring(request: Request, id: string): Promise<Row> {
   const version = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at DESC LIMIT 1').bind(id).first<Row>();
   const aiGenerated = suggestions.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
   const requirementLabels = await requirementLabelsFor(id);
+  const { matchedRequirements, evidenceGaps } = await requirementResultsFor(id, requirementLabels);
   const source = await db().prepare('SELECT original_name, parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
   const jd = await db().prepare('SELECT id FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
   const currentUsage = await usageRow(session);
   const status = suggestions.results.length || version ? 'ready' : Number(currentUsage.tailoring_used || 0) >= 3 ? 'quota_exhausted' : 'not_started';
-  return { id: `tailor:${id}`, scanId: id, status, suggestions: suggestions.results.map((row) => suggestionDto(row, requirementLabels)), versionId: version?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), inputs: { resume: source?.parsed_text ? 'ready' : 'missing', jobDescription: jd ? 'ready' : 'missing' }, context: { fileName: source?.original_name || null }, usage: quotaDto(currentUsage), lineage: { scanId: id, versionId: version?.id || null } };
+  return { id: `tailor:${id}`, scanId: id, status, suggestions: suggestions.results.map((row) => suggestionDto(row, requirementLabels)), matchedRequirements, evidenceGaps, versionId: version?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), inputs: { resume: source?.parsed_text ? 'ready' : 'missing', jobDescription: jd ? 'ready' : 'missing' }, context: { fileName: source?.original_name || null }, usage: quotaDto(currentUsage), lineage: { scanId: id, versionId: version?.id || null } };
 }
 
 export async function tailor(request: Request, id: string): Promise<Row> {
@@ -543,7 +556,8 @@ export async function tailor(request: Request, id: string): Promise<Row> {
     if (existing.results.length || existingVersion) {
       const aiGenerated = existing.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
       const requirementLabels = await requirementLabelsFor(id);
-      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: existing.results.map((row) => suggestionDto(row, requirementLabels)), versionId: existingVersion?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: existingVersion?.id || null } };
+      const { matchedRequirements, evidenceGaps } = await requirementResultsFor(id, requirementLabels);
+      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: existing.results.map((row) => suggestionDto(row, requirementLabels)), matchedRequirements, evidenceGaps, versionId: existingVersion?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, versionId: existingVersion?.id || null } };
     }
     const preflightUsage = await usageRow(session);
     if (Number(preflightUsage.tailoring_used || 0) >= 3) {
@@ -590,7 +604,8 @@ export async function tailor(request: Request, id: string): Promise<Row> {
     ]);
     if (persisted.some((result) => !result.meta?.changes)) throw safeError('The target or allowance changed while suggestions were being generated. Your allowance was not used.', 409, 'scan_state_changed');
     const quota = quotaDto(await usageRow(session));
-    return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
+    const requirementResults = await requirementResultsFor(id, new Map(mapped.requirements.map((requirement) => [requirement.id, requirement.term])));
+    return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), ...requirementResults, versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
   });
 }
 

@@ -20,6 +20,9 @@ type ProviderSuggestion = {
   requirementTerms?: unknown;
 };
 
+type RejectionReason = 'invalid_shape' | 'unsafe_markup' | 'unsupported_number' | 'unchanged' | 'unsupported_escalation' | 'unsupported_protected_claim' | 'unsupported_token' | 'unsupported_requirement';
+type ValidationResult = { accepted: ResumeTailoringSuggestion[]; rejectionReasons: Partial<Record<RejectionReason, number>> };
+
 const SECTION_HEADINGS = new Set(['experience', 'work experience', 'employment', 'education', 'skills', 'summary', 'profile', 'projects', 'certifications']);
 const REQUIREMENT_STOP_WORDS = new Set(['about', 'after', 'also', 'and', 'are', 'for', 'from', 'have', 'into', 'need', 'our', 'that', 'the', 'this', 'with', 'years', 'you', 'your']);
 const ESCALATION_CLAIMS = ['led', 'lead', 'mentored', 'mentoring', 'managed', 'owned', 'oversaw', 'increased', 'grew', 'generated', 'saved', 'launched', 'directed', 'supervised', 'spearheaded', 'founded'];
@@ -82,31 +85,33 @@ function containsUnsafeMarkup(text: string): boolean {
   return /<\/?[a-z][^>]*>|\[[^\]]+\]\([^)]*\)|https?:\/\//i.test(text);
 }
 
-export function validateResumeTailoringSuggestions(input: ResumeTailoringInput, raw: ProviderSuggestion[]): ResumeTailoringSuggestion[] {
+function validateResumeTailoringSuggestionsWithDiagnostics(input: ResumeTailoringInput, raw: ProviderSuggestion[]): ValidationResult {
   const spanById = new Map(input.sourceSpans.map((span) => [span.id, span]));
   const allowedRequirements = new Set(input.requirements);
   const seen = new Set<string>();
   const accepted: ResumeTailoringSuggestion[] = [];
+  const rejectionReasons: Partial<Record<RejectionReason, number>> = {};
+  const reject = (reason: RejectionReason) => { rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1; };
 
   for (const candidate of raw.slice(0, 8)) {
     const sourceSpanId = typeof candidate.sourceSpanId === 'string' ? candidate.sourceSpanId : '';
     const source = spanById.get(sourceSpanId);
     const proposedText = typeof candidate.proposedText === 'string' ? candidate.proposedText.trim() : '';
     const rationale = typeof candidate.rationale === 'string' ? candidate.rationale.trim() : '';
-    if (!source || seen.has(sourceSpanId) || !proposedText || proposedText.length > 700 || !rationale || rationale.length > 360) continue;
-    if (containsUnsafeMarkup(proposedText) || containsUnsafeMarkup(rationale)) continue;
+    if (!source || seen.has(sourceSpanId) || !proposedText || proposedText.length > 700 || !rationale || rationale.length > 360) { reject('invalid_shape'); continue; }
+    if (containsUnsafeMarkup(proposedText) || containsUnsafeMarkup(rationale)) { reject('unsafe_markup'); continue; }
 
     const sourceNumbers = new Set(numbers(source.text));
-    if (numbers(proposedText).some((number) => !sourceNumbers.has(number))) continue;
+    if (numbers(proposedText).some((number) => !sourceNumbers.has(number))) { reject('unsupported_number'); continue; }
     const sourceLower = source.text.toLowerCase();
     const proposedLower = proposedText.toLowerCase();
-    if (proposedLower === sourceLower) continue;
-    if (ESCALATION_CLAIMS.some((claim) => proposedLower.includes(claim) && !sourceLower.includes(claim))) continue;
+    if (proposedLower === sourceLower) { reject('unchanged'); continue; }
+    if (ESCALATION_CLAIMS.some((claim) => proposedLower.includes(claim) && !sourceLower.includes(claim))) { reject('unsupported_escalation'); continue; }
     const sourceTokens = new Set(tokens(sourceLower));
     const proposedTokens = new Set(tokens(proposedLower));
-    if ([...PROTECTED_CLAIM_TOKENS].some((term) => proposedTokens.has(term) && !sourceTokens.has(term))) continue;
-    if ([...proposedTokens].some((term) => !sourceTokens.has(term) && !SAFE_REWRITE_TOKENS.has(term))) continue;
-    if (input.requirements.some((term) => proposedTokens.has(term) && !sourceTokens.has(term))) continue;
+    if ([...PROTECTED_CLAIM_TOKENS].some((term) => proposedTokens.has(term) && !sourceTokens.has(term))) { reject('unsupported_protected_claim'); continue; }
+    if ([...proposedTokens].some((term) => !sourceTokens.has(term) && !SAFE_REWRITE_TOKENS.has(term))) { reject('unsupported_token'); continue; }
+    if (input.requirements.some((term) => proposedTokens.has(term) && !sourceTokens.has(term))) { reject('unsupported_requirement'); continue; }
 
     const requirementTerms = Array.isArray(candidate.requirementTerms)
       ? candidate.requirementTerms.filter((term): term is string => typeof term === 'string' && allowedRequirements.has(term.toLowerCase())).map((term) => term.toLowerCase()).slice(0, 6)
@@ -114,7 +119,11 @@ export function validateResumeTailoringSuggestions(input: ResumeTailoringInput, 
     seen.add(sourceSpanId);
     accepted.push({ sourceSpanId, sourceText: source.text, proposedText, rationale, requirementTerms });
   }
-  return accepted;
+  return { accepted, rejectionReasons };
+}
+
+export function validateResumeTailoringSuggestions(input: ResumeTailoringInput, raw: ProviderSuggestion[]): ResumeTailoringSuggestion[] {
+  return validateResumeTailoringSuggestionsWithDiagnostics(input, raw).accepted;
 }
 
 function parseProviderContent(content: unknown): ProviderSuggestion[] {
@@ -133,7 +142,7 @@ export async function generateResumeTailoringSuggestions(
   const input = buildResumeTailoringInput(resumeText, jobDescription);
   if (!input.sourceSpans.length || !input.requirements.length) return [];
   const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
-  const prompt = [
+  const basePrompt = [
     'Return strict JSON with this shape: {"suggestions":[{"sourceSpanId":"span-1","proposedText":"...","rationale":"...","requirementTerms":["..."]}]}.',
     'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
     'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
@@ -141,24 +150,46 @@ export async function generateResumeTailoringSuggestions(
     'Do not output markdown or HTML. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');
-  const body = { ...buildDeepSeekChatRequest(model, prompt), max_tokens: 2400, temperature: 0.2, response_format: { type: 'json_object' as const } };
+  const aggregateReasons: Partial<Record<RejectionReason, number>> = {};
+  let providerSuggestionCount = 0;
 
-  let response: Response;
-  try {
-    response = await fetcher(`${apiBase}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new Error('resume_ai_provider_unavailable');
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const retryInstruction = attempt === 2
+      ? '\nThis is the single validation retry. The previous response produced no accepted suggestions. Return at most 4 minimal rewrites. Copy every factual token from the cited source span exactly; only reorder existing tokens, remove weak filler, or add the listed neutral rewrite tokens. Do not add target terms absent from that source span.'
+      : '';
+    const body = { ...buildDeepSeekChatRequest(model, `${basePrompt}${retryInstruction}`), max_tokens: 2400, temperature: 0.2, response_format: { type: 'json_object' as const } };
+    let response: Response;
+    try {
+      response = await fetcher(`${apiBase}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new Error('resume_ai_provider_unavailable');
+    }
+    if (!response.ok) throw new Error('resume_ai_provider_unavailable');
+    try {
+      const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
+      const raw = parseProviderContent(payload.choices?.[0]?.message?.content);
+      providerSuggestionCount += raw.length;
+      const result = validateResumeTailoringSuggestionsWithDiagnostics(input, raw);
+      for (const [reason, count] of Object.entries(result.rejectionReasons)) {
+        aggregateReasons[reason as RejectionReason] = (aggregateReasons[reason as RejectionReason] || 0) + Number(count);
+      }
+      if (result.accepted.length) return result.accepted;
+    } catch {
+      throw new Error('resume_ai_invalid_response');
+    }
   }
-  if (!response.ok) throw new Error('resume_ai_provider_unavailable');
-  try {
-    const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
-    return validateResumeTailoringSuggestions(input, parseProviderContent(payload.choices?.[0]?.message?.content));
-  } catch {
-    throw new Error('resume_ai_invalid_response');
-  }
+  console.info('resume_tailoring_generation', {
+    outcome: 'no_safe_suggestions',
+    category: providerSuggestionCount ? 'validation_rejected' : 'provider_empty',
+    attempts: 2,
+    providerSuggestionCount,
+    acceptedSuggestionCount: 0,
+    rejectionReasons: aggregateReasons,
+  });
+  return [];
 }

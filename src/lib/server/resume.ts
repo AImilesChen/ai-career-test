@@ -403,8 +403,11 @@ export async function addJobDescription(request: Request, id: string): Promise<R
   await requireActivePack(session);
   return withIdempotency(`${subject(session)}:scan:${id}:job-description`, request.headers.get('Idempotency-Key'), JSON.stringify({ jobDescription }), async (assertLeaseOwner) => {
     await assertLeaseOwner();
-    const existing = await db().prepare('SELECT id FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
-    if (existing) throw safeError('This scan already has a job description.', 409, 'job_description_exists');
+    const existing = await db().prepare('SELECT id, normalized_hash FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
+    if (existing) {
+      const generated = await db().prepare('SELECT id FROM suggestions WHERE analysis_id = ? LIMIT 1').bind(id).first<Row>();
+      if (generated) throw safeError('The target cannot be replaced after suggestions have been generated.', 409, 'tailoring_already_generated');
+    }
     const source = await db().prepare('SELECT parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
     if (!source?.parsed_text) throw safeError('The parsed resume is no longer available.', 409, 'resume_source_missing');
     const mapped = mapEvidence(String(source.parsed_text), jobDescription);
@@ -413,6 +416,22 @@ export async function addJobDescription(request: Request, id: string): Promise<R
     const jdId = generateId('jd');
     const now = nowIso();
     const [ownerSql, ownerId] = ownerWhere(session);
+    if (existing) {
+      if (existing.normalized_hash === normalizedHash) return getTailoring(request, id);
+      await assertLeaseOwner();
+      const replaced = await db().batch([
+        env().DB.prepare('DELETE FROM evidence_mappings WHERE analysis_id = ? AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)').bind(id, id),
+        env().DB.prepare('UPDATE job_descriptions SET encrypted_text = ?, normalized_hash = ?, requirements_json = ? WHERE id = ? AND scan_id = ? AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)')
+          .bind(jobDescription, normalizedHash, JSON.stringify(mapped.requirements), existing.id, id, id),
+        ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)')
+          .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, existing.id, normalizedHash, id)),
+        env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
+          .bind(JSON.stringify(diagnostic), now, id, existing.id, normalizedHash, id),
+      ]);
+      if (!replaced[1]?.meta?.changes) throw safeError('The target changed or suggestions were generated before it could be replaced.', 409, 'scan_state_changed');
+      await assertLeaseOwner();
+      return getTailoring(request, id);
+    }
     const persisted = await db().batch([
       env().DB.prepare(`INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ? AND status <> 'deleted' AND ${ownerSql}) AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND entitlement_status = 'active') AND NOT EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ?)`)
         .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now, id, ownerId, subject(session), id),
@@ -513,7 +532,7 @@ export async function tailor(request: Request, id: string): Promise<Row> {
   await requireActivePack(session);
   const callerKey = request.headers.get('Idempotency-Key');
   if (!callerKey || callerKey.length < 8 || callerKey.length > 255) throw safeError('Idempotency-Key header required.', 400, 'idempotency_key_required');
-  return withIdempotency(`resume:tailor-generation:${id}`, `single-generation:${id}`, '{}', async (assertLeaseOwner) => {
+  return withIdempotency(`resume:tailor-generation:${id}`, `single-generation:${id}`, '{}', async (assertLeaseOwner, lease) => {
     await assertLeaseOwner();
     const existing = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
     const existingVersion = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at LIMIT 1').bind(id).first<Row>();
@@ -527,7 +546,7 @@ export async function tailor(request: Request, id: string): Promise<Row> {
       return { id: `tailor:${id}`, scanId: id, status: 'quota_exhausted', suggestions: [], versionId: null, usage: quotaDto(preflightUsage), lineage: { scanId: id, versionId: null } };
     }
     const source = await db().prepare('SELECT d.parsed_text FROM resume_documents d WHERE d.id = ?').bind(scan.document_id).first<Row>();
-    const jd = await db().prepare('SELECT encrypted_text FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
+    const jd = await db().prepare('SELECT id, encrypted_text, normalized_hash FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
     if (!source?.parsed_text || !jd?.encrypted_text) throw safeError('A parsed resume and job description are required.', 409, 'tailoring_source_missing');
     let generated;
     try {
@@ -551,22 +570,23 @@ export async function tailor(request: Request, id: string): Promise<Row> {
       proposedText: proposal.proposedText,
       rationale: `${proposal.rationale} Evidence and factual-claim checks passed.`,
     }));
-    const quota = await consume(session, 'tailoring_used', 3);
-    try {
-      const now = nowIso();
-      const versionId = generateId('ver');
-      const contentHash = await sha256(new TextEncoder().encode(String(source.parsed_text)));
-      await db().batch([
-        ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1', ?)")
-          .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, now)),
-        env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'version_ready', ?, ?)")
-          .bind(versionId, id, contentHash, source.parsed_text, now, now),
-      ]);
-      return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
-    } catch (error) {
-      await db().prepare('UPDATE resume_usage_ledger SET tailoring_used = MAX(0, tailoring_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
-      throw error;
-    }
+    const now = nowIso();
+    const versionId = generateId('ver');
+    const contentHash = await sha256(new TextEncoder().encode(String(source.parsed_text)));
+    const reservationStatus = 105;
+    const persisted = await db().batch([
+      env().DB.prepare("UPDATE resume_idempotency_keys SET status = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS NULL AND response_json IS NULL AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND tailoring_used < 3 AND entitlement_status = 'active') AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?)")
+        .bind(reservationStatus, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, subject(session), jd.id, id, jd.normalized_hash),
+      env().DB.prepare("UPDATE resume_usage_ledger SET tailoring_used = tailoring_used + 1, updated_at = ? WHERE subject_key = ? AND tailoring_used < 3 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
+        .bind(now, subject(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
+      ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1', ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
+        .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)),
+      env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) SELECT ?, ?, ?, ?, 0, 'version_ready', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
+        .bind(versionId, id, contentHash, source.parsed_text, now, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
+    ]);
+    if (persisted.some((result) => !result.meta?.changes)) throw safeError('The target or allowance changed while suggestions were being generated. Your allowance was not used.', 409, 'scan_state_changed');
+    const quota = quotaDto(await usageRow(session));
+    return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
   });
 }
 

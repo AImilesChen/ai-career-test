@@ -62,13 +62,19 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText('Improved service performance, reducing latency by 35%.')).toBeInTheDocument();
   });
 
-  it('keeps a provider validation error visible and retryable from the empty tailoring state', async () => {
+  it('shows a neutral, actionable no-improvement state without implying a system failure', async () => {
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], usage: { tailoring: 0 } });
     mocked.startTailoring.mockRejectedValue(new ApiError('No safe source-backed suggestions were returned. Your allowance was not used.', 422, 'resume_ai_no_safe_suggestions'));
     render(<TailoringReview scanId="scan-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /generate ai suggestions/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/allowance was not used/i);
-    expect(screen.getByRole('button', { name: /generate ai suggestions/i })).toBeEnabled();
+    const outcome = await screen.findByRole('status');
+    expect(outcome).toHaveTextContent(/no safe improvements were found/i);
+    expect(outcome).toHaveTextContent(/allowance was not used/i);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeEnabled();
+    expect(screen.getByRole('link', { name: /review resume evidence/i })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1');
+    fireEvent.click(screen.getByRole('button', { name: /edit job description/i }));
+    expect(screen.getByRole('textbox', { name: 'Target job description' })).toBeInTheDocument();
   });
 
   it('disables acceptance when provenance spans are absent', async () => {

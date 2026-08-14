@@ -19,13 +19,13 @@ describe('resume backend safety contract', () => {
   it('keeps resume parsing and exports local while delegating only tailoring to the guarded DeepSeek module', () => {
     expect(service).not.toMatch(/openrouter|openai|fetch\s*\(/i);
     expect(service).toContain('generateResumeTailoringSuggestions');
-    expect(service).toContain("policy_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1'");
+    expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1'");
     expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
     expect(service).toContain('resume_ai_no_safe_suggestions');
     expect(service).toContain('single-generation:${id}');
     expect(service).toContain('resume:tailor-generation:${id}');
     expect(service.indexOf('const preflightUsage = await usageRow(session)')).toBeLessThan(service.indexOf('generated = await generateResumeTailoringSuggestions'));
-    expect(service.indexOf('generated = await generateResumeTailoringSuggestions')).toBeLessThan(service.indexOf("consume(session, 'tailoring_used'"));
+    expect(service.indexOf('generated = await generateResumeTailoringSuggestions')).toBeLessThan(service.indexOf('tailoring_used = tailoring_used + 1'));
     expect(service).toContain('extractPdfText');
     expect(service).toContain('extractDocxText');
     expect(service).toContain('buildPdf');
@@ -115,7 +115,7 @@ describe('resume backend safety contract', () => {
     expect(exportService.indexOf("const bytes = format === 'pdf'"))
       .toBeLessThan(exportService.indexOf("await consume(session, 'exports_used'"));
   });
-  it('adds a missing JD to the owned scan without spending another scan or tailoring use', () => {
+  it('adds or replaces the JD on an ungenerated owned scan without spending another scan or tailoring use', () => {
     const start = service.indexOf('export async function addJobDescription');
     const end = service.indexOf('export async function deleteScan', start);
     const recovery = service.slice(start, end);
@@ -126,10 +126,23 @@ describe('resume backend safety contract', () => {
     expect(recovery).toContain("entitlement_status = 'active'");
     expect(recovery).toContain("winner?.normalized_hash !== normalizedHash");
     expect(recovery).toContain("'scan_state_changed'");
+    expect(recovery).toContain("NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)");
+    expect(recovery).toContain('UPDATE job_descriptions SET encrypted_text = ?');
+    expect(recovery).toContain('DELETE FROM evidence_mappings WHERE analysis_id = ?');
     expect(recovery).toContain("status = 'jd_mapped_result'");
     expect(recovery).not.toContain('withResumeScanAllowance');
     expect(recovery).not.toContain("consume(session, 'tailoring_used'");
     expect(read('src/app/v1/resume/scans/[id]/route.ts')).toContain('export async function PATCH');
     expect(read('src/app/api/v1/resume/scans/[id]/route.ts')).toContain('GET, PATCH, DELETE');
+  });
+  it('does not persist or charge generated suggestions when the target changes during the provider call', () => {
+    expect(service).toContain("SELECT id, encrypted_text, normalized_hash FROM job_descriptions WHERE scan_id = ?");
+    expect(service).toContain("WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?)");
+    expect(service).toContain("if (persisted.some((result) => !result.meta?.changes))");
+    expect(service).toContain("tailoring_used = tailoring_used + 1");
+    expect(service).toContain("const reservationStatus = 105");
+    expect(service).toContain("lease_token = ? AND status = ? AND response_json IS NULL");
+    expect(service.indexOf("tailoring_used = tailoring_used + 1")).toBeLessThan(service.indexOf("INSERT INTO suggestions (id, analysis_id"));
+    expect(service).not.toContain("tailoring_used = MAX(0, tailoring_used - 1)");
   });
 });

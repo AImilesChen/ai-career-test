@@ -57,11 +57,26 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: '<script>alert(1)</script>', rationale: 'Unsafe.', requirementTerms: [] }])).toEqual([]);
   });
 
-  it('returns no accepted provider suggestions when every output violates evidence rules', async () => {
+  it('performs one controlled validation retry and accepts a grounded second response', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
+    await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const retryBody = JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body));
+    expect(retryBody.messages.some((message: { content?: string }) => message.content?.includes('single validation retry'))).toBe(true);
+  });
+
+  it('stops after one controlled retry and records rejection reasons without source content', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const fetcher = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => {
       void _input; void _init;
       return Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Led 20 engineers and increased revenue by 80%.', rationale: 'Invented.', requirementTerms: ['leadership'] }] }) } }] });
     });
     await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith('resume_tailoring_generation', expect.objectContaining({ outcome: 'no_safe_suggestions', attempts: 2, providerSuggestionCount: 2, acceptedSuggestionCount: 0, rejectionReasons: expect.objectContaining({ unsupported_number: 2 }) }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain('Responsible for reliable TypeScript services');
+    log.mockRestore();
   });
 });

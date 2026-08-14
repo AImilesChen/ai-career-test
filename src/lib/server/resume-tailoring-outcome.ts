@@ -1,11 +1,13 @@
 export type TailoringOutcome = 'needs_more_detail' | 'already_matched';
+export const TAILORING_POLICY_VERSION = 'deepseek-v4-pro-grounded-v3';
 
 export const RECORD_TAILORING_OUTCOME_SQL = `
 UPDATE analyses
 SET diagnostic_json = json_set(
   CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '{}' END,
   '$.tailoringOutcome', ?,
-  '$.tailoringJdHash', ?
+  '$.tailoringJdHash', ?,
+  '$.tailoringPolicyVersion', ?
 ), updated_at = ?
 WHERE id = ?
   AND status <> 'deleted'
@@ -22,8 +24,8 @@ WHERE id = ?
 
 export function tailoringOutcomeFor(diagnosticJson: unknown, normalizedHash: unknown): TailoringOutcome | undefined {
   try {
-    const diagnostic = JSON.parse(String(diagnosticJson || '{}')) as { tailoringOutcome?: unknown; tailoringJdHash?: unknown };
-    if (diagnostic.tailoringJdHash !== normalizedHash) return undefined;
+    const diagnostic = JSON.parse(String(diagnosticJson || '{}')) as { tailoringOutcome?: unknown; tailoringJdHash?: unknown; tailoringPolicyVersion?: unknown };
+    if (diagnostic.tailoringJdHash !== normalizedHash || diagnostic.tailoringPolicyVersion !== TAILORING_POLICY_VERSION) return undefined;
     return diagnostic.tailoringOutcome === 'needs_more_detail' || diagnostic.tailoringOutcome === 'already_matched' ? diagnostic.tailoringOutcome : undefined;
   } catch {
     return undefined;

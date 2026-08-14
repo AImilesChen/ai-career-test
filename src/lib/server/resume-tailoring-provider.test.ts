@@ -26,7 +26,7 @@ describe('DeepSeek resume tailoring provider', () => {
   it('calls only the approved official DeepSeek endpoint with thinking disabled and structured JSON', async () => {
     const fetcher = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => {
       void _input; void _init;
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] });
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Delivered reliable TypeScript services that reduced latency by 35%.', rationale: 'Clarifies the responsibility while preserving the measured result.', requirementTerms: ['typescript'] }] }) } }] });
     });
     const suggestions = await generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch);
     expect(suggestions).toHaveLength(1);
@@ -40,7 +40,8 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(String(request.body)).not.toContain('ada@example.com');
     expect(String(request.body)).not.toContain('555 123 4567');
     expect(String(request.body)).toContain('preserve every factual claim');
-    expect(String(request.body)).toContain('only when the source span already supports the same fact');
+    expect(String(request.body)).toContain('Ordinary professional wording');
+    expect(String(request.body)).toContain('when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement');
   });
 
   it('rejects fabricated metrics, unsupported leadership and unsafe markup', () => {
@@ -78,6 +79,34 @@ describe('DeepSeek resume tailoring provider', () => {
     }])).toHaveLength(1);
   });
 
+  it('allows ordinary professional phrasing without requiring every new word to exist in the source', () => {
+    const input = buildResumeTailoringInput('Experience\nWorked with engineering and design teams on product launches.', 'Seeking cross-functional product launch alignment and stakeholder communication.');
+    const span = input.sourceSpans.find((item) => item.text.includes('engineering and design'));
+    expect(span).toBeDefined();
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span!.id,
+      proposedText: 'Partnered cross-functionally with engineering and design teams to align product launch priorities.',
+      rationale: 'Uses clearer ATS-friendly wording while preserving the supported collaboration and launch work.',
+      requirementTerms: ['cross', 'functional', 'product', 'launch'],
+    }])).toHaveLength(1);
+  });
+
+  it('allows only one-for-one equivalent professional action verb replacements', () => {
+    for (const [sourceText, proposedText] of [
+      ['Developed APIs for customer workflows.', 'Built APIs for customer workflows.'],
+      ['Created executive dashboards.', 'Developed executive dashboards.'],
+    ]) {
+      const input = buildResumeTailoringInput(`Experience\n${sourceText}`, 'Seeking API and dashboard development experience.');
+      const span = input.sourceSpans[0];
+      expect(validateResumeTailoringSuggestions(input, [{
+        sourceSpanId: span.id,
+        proposedText,
+        rationale: 'Uses an equivalent professional action verb without changing the object or relationship.',
+        requirementTerms: [],
+      }])).toHaveLength(1);
+    }
+  });
+
   it('does not infer collaboration merely from the generic verb worked', () => {
     const input = buildResumeTailoringInput('Experience\nWorked on reliable API services.', 'Seeking API collaboration experience.');
     const span = input.sourceSpans.find((item) => item.text.includes('Worked on'))!;
@@ -89,22 +118,152 @@ describe('DeepSeek resume tailoring provider', () => {
     }])).toEqual([]);
   });
 
-  it('still rejects an unsupported target skill even when it appears in the job description', () => {
-    const input = buildResumeTailoringInput('Experience\nBuilt reliable TypeScript services.', 'Seeking TypeScript and Kubernetes experience.');
+  it('still rejects unsupported target skills, employers, titles, industries, and scope even when lowercased or sentence-initial', () => {
+    const input = buildResumeTailoringInput('Experience\nBuilt reliable TypeScript services.', 'Seeking TypeScript, Kubernetes, healthcare, and platform experience.');
     const span = input.sourceSpans.find((item) => item.text.includes('TypeScript'));
     expect(span).toBeDefined();
-    expect(validateResumeTailoringSuggestions(input, [{
-      sourceSpanId: span!.id,
-      proposedText: 'Built reliable TypeScript and Kubernetes services.',
-      rationale: 'Adds a target skill.',
-      requirementTerms: ['typescript', 'kubernetes'],
+    for (const proposedText of [
+      'Built reliable TypeScript and Kubernetes services.',
+      'Built reliable TypeScript services using kubernetes for healthcare customers at acme.',
+      'Google engineer built reliable TypeScript services.',
+      'Built reliable TypeScript services for global healthcare customers.',
+    ]) {
+      expect(validateResumeTailoringSuggestions(input, [{
+        sourceSpanId: span!.id,
+        proposedText,
+        rationale: 'Adds unsupported hard facts.',
+        requirementTerms: ['typescript', 'kubernetes', 'healthcare'],
+      }])).toEqual([]);
+    }
+  });
+
+  it('rejects Unicode hard facts, source-token relationship changes, and unsupported paraphrase-family claims', () => {
+    const basic = buildResumeTailoringInput('Experience\nBuilt reliable TypeScript services.', 'Seeking TypeScript platform experience.');
+    const basicSpan = basic.sourceSpans.find((item) => item.text.includes('TypeScript'))!;
+    expect(validateResumeTailoringSuggestions(basic, [{ sourceSpanId: basicSpan.id, proposedText: 'Built reliable TypeScript services. 谷歌工程师。', rationale: 'Adds an employer and title.', requirementTerms: ['typescript'] }])).toEqual([]);
+
+    const relationship = buildResumeTailoringInput('Experience\nEngineer partnered with Google stakeholders.', 'Seeking stakeholder partnership experience.');
+    const relationshipSpan = relationship.sourceSpans.find((item) => item.text.includes('Google'))!;
+    expect(validateResumeTailoringSuggestions(relationship, [{ sourceSpanId: relationshipSpan.id, proposedText: 'Google engineer partnered with stakeholders.', rationale: 'Changes the employer relationship.', requirementTerms: ['stakeholder'] }])).toEqual([]);
+
+    const collaboration = buildResumeTailoringInput('Experience\nCollaborated with teams.', 'Seeking cross-functional alignment experience.');
+    const collaborationSpan = collaboration.sourceSpans.find((item) => item.text.includes('Collaborated'))!;
+    expect(validateResumeTailoringSuggestions(collaboration, [{ sourceSpanId: collaborationSpan.id, proposedText: 'Aligned priorities with teams.', rationale: 'Adds an unsupported activity.', requirementTerms: ['alignment'] }])).toEqual([]);
+
+    const saved = buildResumeTailoringInput('Experience\nSaved customer records.', 'Seeking data optimization experience.');
+    const savedSpan = saved.sourceSpans.find((item) => item.text.includes('Saved'))!;
+    expect(validateResumeTailoringSuggestions(saved, [{ sourceSpanId: savedSpan.id, proposedText: 'Optimized customer records.', rationale: 'Changes the meaning of saved.', requirementTerms: ['optimization'] }])).toEqual([]);
+  });
+
+  it('rejects removal of repeated factual qualifiers or negation and relationship-changing prepositions', () => {
+    const contractor = buildResumeTailoringInput('Experience\nWorked with Google as a contractor. Worked at Meta as a contractor.', 'Seeking Google and Meta collaboration experience.');
+    const contractorSpan = contractor.sourceSpans.find((item) => item.text.includes('contractor'))!;
+    expect(validateResumeTailoringSuggestions(contractor, [{ sourceSpanId: contractorSpan.id, proposedText: 'Worked with Google as a contractor. Worked at Meta.', rationale: 'Removes the second employment qualifier.', requirementTerms: ['google'] }])).toEqual([]);
+
+    const negated = buildResumeTailoringInput('Experience\nNo Kubernetes. No Docker.', 'Seeking Kubernetes and Docker production work.');
+    const negatedSpan = negated.sourceSpans.find((item) => item.text.includes('Kubernetes'))!;
+    expect(validateResumeTailoringSuggestions(negated, [{ sourceSpanId: negatedSpan.id, proposedText: 'No Kubernetes. Docker.', rationale: 'Removes the second negation.', requirementTerms: ['kubernetes'] }])).toEqual([]);
+
+    const relationship = buildResumeTailoringInput('Experience\nDeveloped software for Google.', 'Seeking software development experience.');
+    const relationshipSpan = relationship.sourceSpans.find((item) => item.text.includes('Google'))!;
+    expect(validateResumeTailoringSuggestions(relationship, [{ sourceSpanId: relationshipSpan.id, proposedText: 'Developed software at Google.', rationale: 'Changes a client relationship into employment.', requirementTerms: ['software'] }])).toEqual([]);
+
+    const responsibility = buildResumeTailoringInput('Experience\nResponsible for reduced support costs.', 'Seeking support cost reduction experience.');
+    const responsibilitySpan = responsibility.sourceSpans[0];
+    expect(validateResumeTailoringSuggestions(responsibility, [{ sourceSpanId: responsibilitySpan.id, proposedText: 'Reduced support costs.', rationale: 'Upgrades responsibility into a direct achievement.', requirementTerms: ['support'] }])).toEqual([]);
+
+    for (const sourceText of ['Worked at Google with product teams.', 'Worked for Google with product teams.']) {
+      const employment = buildResumeTailoringInput(`Experience\n${sourceText}`, 'Seeking cross-functional product collaboration.');
+      const employmentSpan = employment.sourceSpans[0];
+      expect(validateResumeTailoringSuggestions(employment, [{ sourceSpanId: employmentSpan.id, proposedText: sourceText.replace('Worked', 'Collaborated'), rationale: 'Weakens the employment relationship.', requirementTerms: ['collaboration'] }])).toEqual([]);
+    }
+
+    const repeatedEmployment = buildResumeTailoringInput('Experience\nWorked at Google with teams. Worked for Acme.', 'Seeking cross-functional collaboration.');
+    const repeatedEmploymentSpan = repeatedEmployment.sourceSpans[0];
+    expect(validateResumeTailoringSuggestions(repeatedEmployment, [{ sourceSpanId: repeatedEmploymentSpan.id, proposedText: 'Collaborated at Google with teams. Worked for Acme.', rationale: 'Preserves one marker while weakening another employment relationship.', requirementTerms: ['collaboration'] }])).toEqual([]);
+  });
+
+  it('rejects cross-sentence or cross-clause relationship merging through a shared paraphrase family', () => {
+    const sentenceInput = buildResumeTailoringInput('Experience\nPartnered with Acme. Partnered at Google.', 'Seeking cross-functional collaboration experience.');
+    const sentenceSpan = sentenceInput.sourceSpans.find((item) => item.text.includes('Acme'))!;
+    expect(validateResumeTailoringSuggestions(sentenceInput, [{
+      sourceSpanId: sentenceSpan.id,
+      proposedText: 'Partnered with Acme at Google.',
+      rationale: 'Merges two independent facts into a new relationship.',
+      requirementTerms: ['collaboration'],
     }])).toEqual([]);
+
+    const clauseInput = buildResumeTailoringInput('Experience\nPartnered with Acme, partnered at Google.', 'Seeking cross-functional collaboration experience.');
+    const clauseSpan = clauseInput.sourceSpans.find((item) => item.text.includes('Acme'))!;
+    expect(validateResumeTailoringSuggestions(clauseInput, [{
+      sourceSpanId: clauseSpan.id,
+      proposedText: 'Partnered with Acme at Google.',
+      rationale: 'Merges comma-separated independent facts.',
+      requirementTerms: ['collaboration'],
+    }])).toEqual([]);
+
+    for (const separator of ['—', '–', ':', '/', '|']) {
+      const separatedInput = buildResumeTailoringInput(`Experience\nPartnered with Acme ${separator} partnered at Google.`, 'Seeking cross-functional collaboration experience.');
+      const separatedSpan = separatedInput.sourceSpans[0];
+      expect(validateResumeTailoringSuggestions(separatedInput, [{
+        sourceSpanId: separatedSpan.id,
+        proposedText: 'Partnered with Acme at Google.',
+        rationale: 'Merges structurally separated independent facts.',
+        requirementTerms: ['collaboration'],
+      }])).toEqual([]);
+    }
+  });
+
+  it('rejects removed metrics, dates, repeated numbers, and proper-name stemming collisions', () => {
+    const metrics = buildResumeTailoringInput('Experience\nImproved revenue 10%.', 'Seeking revenue improvement experience.');
+    const metricsSpan = metrics.sourceSpans.find((item) => item.text.includes('revenue'))!;
+    expect(validateResumeTailoringSuggestions(metrics, [{ sourceSpanId: metricsSpan.id, proposedText: 'Enhanced revenue.', rationale: 'Removes a metric.', requirementTerms: ['revenue'] }])).toEqual([]);
+
+    const date = buildResumeTailoringInput('Experience\nImproved API reliability in 2024.', 'Seeking API reliability improvement experience.');
+    const dateSpan = date.sourceSpans.find((item) => item.text.includes('reliability'))!;
+    expect(validateResumeTailoringSuggestions(date, [{ sourceSpanId: dateSpan.id, proposedText: 'Enhanced API reliability.', rationale: 'Removes a date.', requirementTerms: ['api'] }])).toEqual([]);
+
+    const repeated = buildResumeTailoringInput('Experience\nImproved conversion 10% in 10 campaigns.', 'Seeking conversion improvement experience.');
+    const repeatedSpan = repeated.sourceSpans.find((item) => item.text.includes('conversion'))!;
+    expect(validateResumeTailoringSuggestions(repeated, [{ sourceSpanId: repeatedSpan.id, proposedText: 'Enhanced conversion in 10 campaigns.', rationale: 'Removes one repeated metric.', requirementTerms: ['conversion'] }])).toEqual([]);
+
+    const collision = buildResumeTailoringInput('Experience\nPartnered with United.', 'Seeking collaboration experience.');
+    const collisionSpan = collision.sourceSpans.find((item) => item.text.includes('United'))!;
+    expect(validateResumeTailoringSuggestions(collision, [{ sourceSpanId: collisionSpan.id, proposedText: 'Collaborated with units.', rationale: 'Replaces an employer with a common noun.', requirementTerms: ['collaboration'] }])).toEqual([]);
+  });
+
+  it('allows a conservative responsibility-to-action rewrite without adding a new quality claim', () => {
+    const input = buildResumeTailoringInput('Experience\nResponsible for customer support.', 'Seeking customer support delivery experience.');
+    const span = input.sourceSpans.find((item) => item.text.includes('customer support'))!;
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span.id,
+      proposedText: 'Delivered customer support.',
+      rationale: 'Uses a direct action verb while preserving the supported responsibility.',
+      requirementTerms: ['customer', 'support'],
+    }])).toHaveLength(1);
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span.id,
+      proposedText: 'Delivered responsive customer support.',
+      rationale: 'Adds an unsupported quality claim.',
+      requirementTerms: ['customer', 'support'],
+    }])).toEqual([]);
+  });
+
+  it('allows evidence-backed result wording within the controlled result family', () => {
+    const input = buildResumeTailoringInput('Experience\nImproved API reliability.', 'Seeking API reliability improvement experience.');
+    const span = input.sourceSpans.find((item) => item.text.includes('reliability'))!;
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span.id,
+      proposedText: 'Enhanced API reliability.',
+      rationale: 'Uses an equivalent result verb without changing the supported outcome.',
+      requirementTerms: ['api', 'reliability'],
+    }])).toHaveLength(1);
   });
 
   it('performs one controlled validation retry and accepts a grounded second response', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }))
-      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Delivered reliable TypeScript services that reduced latency by 35%.', rationale: 'Clarifies the responsibility while preserving the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
     await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(2);
     const retryBody = JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body));
@@ -114,13 +273,12 @@ describe('DeepSeek resume tailoring provider', () => {
   it('gives the validation retry candidate-specific rejection feedback instead of blindly repeating the request', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Revolutionized reliable TypeScript services that reduced latency by 35%.', rationale: 'Stronger.', requirementTerms: ['typescript'] }] }) } }] }))
-      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Improved reliable TypeScript services, reducing latency by 35%.', rationale: 'Clarifies the action and preserves the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Delivered reliable TypeScript services that reduced latency by 35%.', rationale: 'Clarifies the responsibility while preserving the measured result.', requirementTerms: ['typescript'] }] }) } }] }));
     await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toHaveLength(1);
     const retryBody = JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body));
     const retryPrompt = retryBody.messages.map((message: { content?: string }) => message.content || '').join('\n');
     expect(retryPrompt).toContain('candidate-specific validation feedback');
-    expect(retryPrompt).toContain('unsupported_token');
-    expect(retryPrompt).toContain('revolutionized');
+    expect(retryPrompt).toContain('unsupported_escalation');
     expect(retryPrompt).toContain('span-6');
   });
 

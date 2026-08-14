@@ -6,7 +6,7 @@ import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
 import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
 import { generateResumeTailoringSuggestions } from './resume-tailoring-provider';
 import { DELETE_STALE_TAILORING_GENERATION_REPLAY_SQL } from './resume-tailoring-replay';
-import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
+import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
 
 const RETENTION_DAYS = 30;
 const EXPORT_TTL_MINUTES = 10;
@@ -587,7 +587,7 @@ export async function tailor(request: Request, id: string): Promise<Row> {
       const { evidenceGaps } = await requirementResultsFor(id, requirementLabels);
       const outcome = noRewriteOutcomeFor(evidenceGaps.length);
       const outcomeSaved = await db().prepare(RECORD_TAILORING_OUTCOME_SQL)
-        .bind(outcome, jd.normalized_hash, nowIso(), id, id, jd.normalized_hash, id, id).run();
+        .bind(outcome, jd.normalized_hash, TAILORING_POLICY_VERSION, nowIso(), id, id, jd.normalized_hash, id, id).run();
       if (!outcomeSaved.meta?.changes) throw safeError('The target changed while suggestions were being generated. Your allowance was not used.', 409, 'scan_state_changed');
       throw safeError('The comparison completed without a validated rewrite. Your allowance was not used.', 409, 'resume_ai_outcome_recorded');
     }
@@ -611,8 +611,8 @@ export async function tailor(request: Request, id: string): Promise<Row> {
         .bind(reservationStatus, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, subject(session), jd.id, id, jd.normalized_hash),
       env().DB.prepare("UPDATE resume_usage_ledger SET tailoring_used = tailoring_used + 1, updated_at = ? WHERE subject_key = ? AND tailoring_used < 3 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
         .bind(now, subject(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
-      ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v2', ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
-        .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)),
+      ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
+        .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, TAILORING_POLICY_VERSION, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)),
       env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) SELECT ?, ?, ?, ?, 0, 'version_ready', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
         .bind(versionId, id, contentHash, source.parsed_text, now, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
     ]);

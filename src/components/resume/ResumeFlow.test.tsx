@@ -75,6 +75,8 @@ describe('resume frontend contract states', () => {
     expect(status).toHaveTextContent('No source-backed rewrites were generated');
     expect(status).toHaveTextContent('No tailoring use was deducted');
     expect(screen.getByRole('heading', { name: /requirements and source support/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /upload updated resume/i })).toHaveAttribute('href', '/ats-resume-checker');
+    expect(screen.queryByRole('link', { name: /review scan results/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /edit job description/i })).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
     expect(screen.queryByText(/improve experience and outcomes|build experience and outcomes|using experience and outcomes/i)).not.toBeInTheDocument();
@@ -107,11 +109,29 @@ describe('resume frontend contract states', () => {
     expect(push).toHaveBeenCalledWith('/ats-resume-checker/scan/scan-1/tailor');
   });
 
+  it('refreshes the canonical Evidence Map after saving a new job description', async () => {
+    mocked.getScan
+      .mockResolvedValueOnce({ id: 'scan-1', status: 'no_jd_result', fileName: 'resume.pdf', jobDescriptionStatus: 'NOT_AVAILABLE_NO_JD', evidence: [], usage: { tailoring: 0 } })
+      .mockResolvedValueOnce({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', evidence: [{ id: 'jd-1', label: 'Lifecycle ownership', state: 'missing_wording', rationale: 'Source evidence can be clarified.' }], usage: { tailoring: 0 } });
+    mocked.addJobDescription.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', targetChanged: true, suggestions: [], inputs: { resume: 'ready', jobDescription: 'ready' }, usage: { tailoring: 0 } });
+    mocked.startTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', outcome: 'needs_more_detail', suggestions: [], usage: { tailoring: 0 } });
+    render(<ResumeScanView scanId="scan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /add a job description to tailor/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: /target job description/i }), { target: { value: 'Own the product lifecycle and align launch priorities.' } });
+    fireEvent.click(screen.getByRole('button', { name: /save jd and generate suggestions/i }));
+    expect(await screen.findByText('Lifecycle ownership')).toBeInTheDocument();
+    expect(mocked.getScan).toHaveBeenCalledTimes(2);
+    expect(mocked.getScan.mock.invocationCallOrder[1]).toBeLessThan(mocked.startTailoring.mock.invocationCallOrder[0]);
+  });
+
   it('restores a persisted no-rewrite outcome on the ATS result after remount', async () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 0 } });
     mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', outcome: 'already_matched', suggestions: [], usage: { tailoring: 0 } });
     render(<ResumeScanView scanId="scan-1" />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Your resume already supports this target well');
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('Your resume already supports this target well');
+    expect(within(status).getByRole('link', { name: /review evidence map/i })).toHaveAttribute('href', '#resume-evidence-map');
+    expect(within(status).queryByRole('link', { name: /upload updated resume/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /generate tailored suggestions/i })).not.toBeInTheDocument();
   });
 

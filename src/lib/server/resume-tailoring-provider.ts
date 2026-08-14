@@ -26,35 +26,119 @@ type ValidationResult = { accepted: ResumeTailoringSuggestion[]; rejectionReason
 
 const SECTION_HEADINGS = new Set(['experience', 'work experience', 'employment', 'education', 'skills', 'summary', 'profile', 'projects', 'certifications']);
 const REQUIREMENT_STOP_WORDS = new Set(['about', 'after', 'also', 'and', 'are', 'for', 'from', 'have', 'into', 'need', 'our', 'that', 'the', 'this', 'with', 'years', 'you', 'your']);
-const ESCALATION_CLAIMS = ['led', 'lead', 'mentored', 'mentoring', 'managed', 'owned', 'oversaw', 'increased', 'grew', 'generated', 'saved', 'launched', 'directed', 'supervised', 'spearheaded', 'founded'];
+const ESCALATION_CLAIMS = ['led', 'lead', 'mentored', 'mentoring', 'managed', 'owned', 'oversaw', 'increased', 'grew', 'generated', 'saved', 'launched', 'directed', 'supervised', 'spearheaded', 'founded', 'revolutionized'];
 const PROTECTED_CLAIM_TOKENS = new Set(['coach', 'coached', 'coaching', 'head', 'headed', 'lead', 'leader', 'leadership', 'manage', 'managed', 'manager', 'managing', 'mentor', 'mentored', 'mentoring', 'oversee', 'oversaw', 'supervise', 'supervised', 'team', 'teams', 'reports']);
-const SAFE_REWRITE_TOKENS = new Set(['a', 'an', 'as', 'at', 'by', 'in', 'of', 'on', 'or', 'to', 'via', 'achieved', 'and', 'built', 'created', 'delivered', 'developed', 'drove', 'driving', 'enabled', 'enabling', 'enhanced', 'ensured', 'ensuring', 'for', 'from', 'improved', 'implemented', 'into', 'maintained', 'optimized', 'reduced', 'reducing', 'streamlined', 'strengthened', 'supported', 'that', 'the', 'through', 'using', 'while', 'with', 'across']);
-const SUPPORTED_PARAPHRASE_FAMILIES = [
+const UNSUPPORTED_FACT_PATTERNS = [/\baward[- ]winning\b/i, /\bglobally distributed\b/i, /\benterprise clients?\b/i, /\b(?:bachelor(?:'s)?|master(?:'s)?|mba|phd|certified|certification|licensed|license)\b/i];
+const EQUIVALENT_ACTION_VERB_SUBSTITUTIONS = new Set(['built>developed', 'developed>built', 'created>developed', 'developed>created']);
+type ParaphraseFamily = {
+  supports: (sourceTokens: Set<string>) => boolean;
+  allowed: Set<string>;
+  replaceable: Set<string>;
+};
+const SUPPORTED_PARAPHRASE_FAMILIES: ParaphraseFamily[] = [
   {
-    supports: (sourceTokens: Set<string>) => ['collaborated', 'collaboration', 'partnered', 'coordinated'].some((signal) => sourceTokens.has(signal))
+    supports: (sourceTokens) => ['collaborated', 'collaboration', 'partnered', 'coordinated'].some((signal) => sourceTokens.has(signal))
       || (sourceTokens.has('worked') && sourceTokens.has('with') && ['team', 'teams', 'stakeholder', 'stakeholders'].some((signal) => sourceTokens.has(signal))),
     allowed: new Set(['collaborated', 'collaboration', 'collaborative', 'partnered', 'coordinated', 'cross', 'functional', 'functionally']),
+    replaceable: new Set(['collaborated', 'collaboration', 'partnered', 'coordinated', 'worked']),
+  },
+  {
+    supports: (sourceTokens) => (['collaborated', 'collaboration', 'partnered', 'coordinated'].some((signal) => sourceTokens.has(signal))
+      || (sourceTokens.has('worked') && sourceTokens.has('with') && ['team', 'teams', 'stakeholder', 'stakeholders'].some((signal) => sourceTokens.has(signal))))
+      && ['launch', 'launches', 'project', 'projects'].some((signal) => sourceTokens.has(signal)),
+    allowed: new Set(['align', 'aligned', 'alignment', 'launch', 'launches', 'priorities', 'to']),
+    replaceable: new Set(['launch', 'launches', 'on']),
+  },
+  {
+    supports: (sourceTokens) => ['decreased', 'improved', 'lowered', 'optimized', 'reduced'].some((signal) => sourceTokens.has(signal)),
+    allowed: new Set([',', 'decrease', 'decreased', 'decreasing', 'enhance', 'enhanced', 'enhancing', 'improve', 'improved', 'improving', 'lower', 'lowered', 'lowering', 'optimize', 'optimized', 'optimizing', 'reduce', 'reduced', 'reducing', 'strengthen', 'strengthened', 'strengthening']),
+    replaceable: new Set(['decreased', 'improved', 'lowered', 'optimized', 'reduced']),
+  },
+  {
+    supports: (sourceTokens) => sourceTokens.has('responsible') && sourceTokens.has('for'),
+    allowed: new Set(['deliver', 'delivered', 'delivering', 'provide', 'provided', 'providing']),
+    replaceable: new Set(['for', 'responsible']),
   },
 ];
+const INFLECTABLE_REWRITE_TOKENS = new Set([
+  ...SUPPORTED_PARAPHRASE_FAMILIES.flatMap((family) => [...family.allowed, ...family.replaceable]),
+  'built', 'created', 'developed',
+]);
 
 function tokens(text: string): string[] {
-  return text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) || [];
+  return text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#]*/gu) || [];
 }
 
-function tokenStem(token: string): string {
-  if (token.length > 5 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
-  if (token.length > 5 && token.endsWith('ing')) return token.slice(0, -3).replace(/(.)\1$/, '$1');
-  if (token.length > 4 && token.endsWith('ed')) return token.slice(0, -2).replace(/(.)\1$/, '$1');
-  if (token.length > 4 && token.endsWith('es')) return token.slice(0, -2);
-  if (token.length > 3 && token.endsWith('s')) return token.slice(0, -1);
-  return token;
+function editTokens(text: string): string[] {
+  return (text.match(/[\p{L}][\p{L}\p{N}+#]*|\d+(?:[.,]\d+)?%?|[,.!?;:\/|—–()[\]]+/gu) || []).map((token) => /^\p{Lu}/u.test(token) ? `case:${token.toLowerCase()}` : token.toLowerCase());
 }
 
-function isFactPreservingToken(token: string, sourceTokens: Set<string>): boolean {
-  if (sourceTokens.has(token) || SAFE_REWRITE_TOKENS.has(token)) return true;
-  const stem = tokenStem(token);
-  if ([...sourceTokens].some((sourceToken) => tokenStem(sourceToken) === stem)) return true;
-  return SUPPORTED_PARAPHRASE_FAMILIES.some((family) => family.supports(sourceTokens) && family.allowed.has(token));
+function employmentRelationshipMarkers(text: string): string[] {
+  return [...text.matchAll(/\bworked\s+(at|for|as)\b/gi)].map((match) => match[1].toLowerCase());
+}
+
+function tokenRoot(token: string): string {
+  if (!token.startsWith('case:')) return token;
+  const lower = token.slice(5);
+  return INFLECTABLE_REWRITE_TOKENS.has(lower) ? lower : token;
+}
+
+function isSupportedTokenEdit(sourceText: string, proposedText: string): boolean {
+  const sourceEmploymentMarkers = employmentRelationshipMarkers(sourceText);
+  const proposedEmploymentMarkers = employmentRelationshipMarkers(proposedText);
+  if (sourceEmploymentMarkers.length !== proposedEmploymentMarkers.length
+    || sourceEmploymentMarkers.some((marker, index) => marker !== proposedEmploymentMarkers[index])) return false;
+  const source = editTokens(sourceText);
+  const proposed = editTokens(proposedText);
+  const sourceSet = new Set(tokens(sourceText));
+  const proposedSet = new Set(tokens(proposedText));
+  const allowedInsertions = new Set<string>();
+  const allowedReplacements = new Set<string>();
+  for (const family of SUPPORTED_PARAPHRASE_FAMILIES) {
+    if (!family.supports(sourceSet)) continue;
+    for (const term of family.allowed) allowedInsertions.add(tokenRoot(term));
+    if ([...family.allowed].some((term) => proposedSet.has(term))) {
+      for (const term of family.replaceable) allowedReplacements.add(tokenRoot(term));
+    }
+  }
+
+  const sourceRoots = source.map(tokenRoot);
+  const proposedRoots = proposed.map(tokenRoot);
+  const memo = new Map<string, boolean>();
+  const aligns = (sourceIndex: number, proposedIndex: number): boolean => {
+    const key = `${sourceIndex}:${proposedIndex}`;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    let result: boolean;
+    if (sourceIndex === sourceRoots.length && proposedIndex === proposedRoots.length) result = true;
+    else result = Boolean(
+      sourceIndex < sourceRoots.length && proposedIndex < proposedRoots.length
+        && sourceRoots[sourceIndex] === proposedRoots[proposedIndex]
+        && aligns(sourceIndex + 1, proposedIndex + 1)
+      || sourceIndex < sourceRoots.length && proposedIndex < proposedRoots.length
+        && EQUIVALENT_ACTION_VERB_SUBSTITUTIONS.has(`${sourceRoots[sourceIndex]}>${proposedRoots[proposedIndex]}`)
+        && aligns(sourceIndex + 1, proposedIndex + 1)
+      || sourceIndex < sourceRoots.length
+        && allowedReplacements.has(sourceRoots[sourceIndex])
+        && aligns(sourceIndex + 1, proposedIndex)
+      || proposedIndex < proposedRoots.length
+        && allowedInsertions.has(proposedRoots[proposedIndex])
+        && aligns(sourceIndex, proposedIndex + 1),
+    );
+    memo.set(key, result);
+    return result;
+  };
+  return aligns(0, 0);
+}
+
+function hasUnsupportedProperNoun(sourceText: string, proposedText: string): boolean {
+  const sourceTokens = new Set(tokens(sourceText));
+  return [...proposedText.matchAll(/\b[A-Z][A-Za-z0-9+#.-]*\b/g)].some((match) => {
+    const token = match[0];
+    const prefix = proposedText.slice(0, match.index || 0);
+    const isSentenceInitial = (!prefix.trim() || /[.!?;•]\s*$/u.test(prefix)) && !/^[A-Z]{2,}$/.test(token);
+    return !isSentenceInitial && !sourceTokens.has(token.toLowerCase());
+  });
 }
 
 function isSectionHeading(text: string): boolean {
@@ -152,10 +236,9 @@ function validateResumeTailoringSuggestionsWithDiagnostics(input: ResumeTailorin
     const sourceTokens = new Set(tokens(sourceLower));
     const proposedTokens = new Set(tokens(proposedLower));
     if ([...PROTECTED_CLAIM_TOKENS].some((term) => proposedTokens.has(term) && !sourceTokens.has(term))) { reject('unsupported_protected_claim', sourceSpanId); continue; }
-    const unsupportedTokens = [...proposedTokens].filter((term) => !isFactPreservingToken(term, sourceTokens));
-    if (unsupportedTokens.length) { reject('unsupported_token', sourceSpanId, unsupportedTokens); continue; }
-    const unsupportedRequirements = input.requirements.filter((term) => proposedTokens.has(term) && !isFactPreservingToken(term, sourceTokens));
-    if (unsupportedRequirements.length) { reject('unsupported_requirement', sourceSpanId, unsupportedRequirements); continue; }
+    if (hasUnsupportedProperNoun(source.text, proposedText)) { reject('unsupported_token', sourceSpanId); continue; }
+    if (UNSUPPORTED_FACT_PATTERNS.some((pattern) => pattern.test(proposedText) && !pattern.test(source.text))) { reject('unsupported_protected_claim', sourceSpanId); continue; }
+    if (!isSupportedTokenEdit(source.text, proposedText)) { reject('unsupported_token', sourceSpanId); continue; }
 
     const requirementTerms = Array.isArray(candidate.requirementTerms)
       ? candidate.requirementTerms.filter((term): term is string => typeof term === 'string' && allowedRequirements.has(term.toLowerCase())).map((term) => term.toLowerCase()).slice(0, 6)
@@ -200,7 +283,7 @@ export async function generateResumeTailoringSuggestions(
     'Return strict JSON with this shape: {"suggestions":[{"sourceSpanId":"span-1","proposedText":"...","rationale":"...","requirementTerms":["..."]}]}.',
     'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
     'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
-    `To pass validation, preserve every factual claim. You may use grammatical variants, ATS-friendly phrasing supported by the cited source, or these neutral rewrite tokens: ${[...SAFE_REWRITE_TOKENS].join(', ')}. A job-description term is allowed only when the source span already supports the same fact.`,
+    'To pass validation, preserve every factual claim. Ordinary professional wording, grammatical variants, and ATS-friendly job-description phrasing are allowed when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement.',
     'Do not output markdown or HTML. Formatting-only edits (bullets, whitespace, punctuation, or capitalization) are not material suggestions. Never return a suggestion whose rationale says no change is needed. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');

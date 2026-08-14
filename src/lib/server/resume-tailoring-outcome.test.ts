@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
+import { noRewriteOutcomeFor, RECORD_TAILORING_OUTCOME_SQL, TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
 
 function database() {
   const db = new DatabaseSync(':memory:');
@@ -16,7 +16,7 @@ function database() {
 }
 
 function record(db: DatabaseSync, outcome: 'needs_more_detail' | 'already_matched', hash: string) {
-  return db.prepare(RECORD_TAILORING_OUTCOME_SQL).run(outcome, hash, 'after', 'scan-1', 'scan-1', hash, 'scan-1', 'scan-1').changes;
+  return db.prepare(RECORD_TAILORING_OUTCOME_SQL).run(outcome, hash, TAILORING_POLICY_VERSION, 'after', 'scan-1', 'scan-1', hash, 'scan-1', 'scan-1').changes;
 }
 
 function diagnostic(db: DatabaseSync) {
@@ -30,6 +30,10 @@ describe('durable tailoring no-rewrite outcomes', () => {
     expect(tailoringOutcomeFor(diagnostic(db).diagnostic_json, 'hash-a')).toBe('already_matched');
     expect(tailoringOutcomeFor(diagnostic(db).diagnostic_json, 'hash-b')).toBeUndefined();
     db.close();
+  });
+
+  it('ignores a legacy empty outcome produced by an older tailoring policy', () => {
+    expect(tailoringOutcomeFor(JSON.stringify({ tailoringOutcome: 'needs_more_detail', tailoringJdHash: 'hash-a' }), 'hash-a')).toBeUndefined();
   });
 
   it('records nothing when the JD is replaced while generation is in flight', () => {

@@ -85,6 +85,20 @@ function containsUnsafeMarkup(text: string): boolean {
   return /<\/?[a-z][^>]*>|\[[^\]]+\]\([^)]*\)|https?:\/\//i.test(text);
 }
 
+function materialComparison(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/^[\s•◦▪●*\-–—]+/u, '')
+    .replace(/[^\p{L}\p{N}%+]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function explicitlySaysNoChange(rationale: string): boolean {
+  return /\b(?:no (?:changes?|rewrite|improvement)s? (?:are )?(?:needed|required)|keep(?:ing)? (?:the )?original|already (?:clear|aligned|strong))\b/i.test(rationale);
+}
+
 function validateResumeTailoringSuggestionsWithDiagnostics(input: ResumeTailoringInput, raw: ProviderSuggestion[]): ValidationResult {
   const spanById = new Map(input.sourceSpans.map((span) => [span.id, span]));
   const allowedRequirements = new Set(input.requirements);
@@ -105,7 +119,7 @@ function validateResumeTailoringSuggestionsWithDiagnostics(input: ResumeTailorin
     if (numbers(proposedText).some((number) => !sourceNumbers.has(number))) { reject('unsupported_number'); continue; }
     const sourceLower = source.text.toLowerCase();
     const proposedLower = proposedText.toLowerCase();
-    if (proposedLower === sourceLower) { reject('unchanged'); continue; }
+    if (materialComparison(proposedText) === materialComparison(source.text) || explicitlySaysNoChange(rationale)) { reject('unchanged'); continue; }
     if (ESCALATION_CLAIMS.some((claim) => proposedLower.includes(claim) && !sourceLower.includes(claim))) { reject('unsupported_escalation'); continue; }
     const sourceTokens = new Set(tokens(sourceLower));
     const proposedTokens = new Set(tokens(proposedLower));
@@ -157,7 +171,7 @@ export async function generateResumeTailoringSuggestions(
     'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
     'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
     `To pass validation, proposedText may use only tokens that already appear verbatim in its cited source span or these neutral rewrite tokens: ${[...SAFE_REWRITE_TOKENS].join(', ')}. Do not add synonyms, morphological variants, or requirement terms absent from the cited source span.`,
-    'Do not output markdown or HTML. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
+    'Do not output markdown or HTML. Formatting-only edits (bullets, whitespace, punctuation, or capitalization) are not material suggestions. Never return a suggestion whose rationale says no change is needed. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');
   const aggregateReasons: Partial<Record<RejectionReason, number>> = {};

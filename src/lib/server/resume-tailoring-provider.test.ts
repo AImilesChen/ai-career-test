@@ -57,6 +57,14 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: 'span-6', proposedText: '<script>alert(1)</script>', rationale: 'Unsafe.', requirementTerms: [] }])).toEqual([]);
   });
 
+  it('rejects formatting-only and explicitly no-change output as non-material', () => {
+    const input = buildResumeTailoringInput('Experience\n• Led development of a self-service analytics workspace used by 12,000+ monthly active users.', 'Seeking analytics and user activation experience.');
+    const span = input.sourceSpans.find((item) => item.text.includes('self-service analytics'));
+    expect(span).toBeDefined();
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: span!.id, proposedText: 'Led development of a self-service analytics workspace used by 12,000+ monthly active users.', rationale: 'No changes needed.', requirementTerms: ['analytics', 'user'] }])).toEqual([]);
+    expect(validateResumeTailoringSuggestions(input, [{ sourceSpanId: span!.id, proposedText: '  led development of a self-service analytics workspace used by 12,000+ monthly active users!  ', rationale: 'Formatting only.', requirementTerms: ['analytics', 'user'] }])).toEqual([]);
+  });
+
   it('performs one controlled validation retry and accepts a grounded second response', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }))

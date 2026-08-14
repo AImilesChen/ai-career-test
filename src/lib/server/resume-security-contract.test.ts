@@ -19,7 +19,7 @@ describe('resume backend safety contract', () => {
   it('keeps resume parsing and exports local while delegating only tailoring to the guarded DeepSeek module', () => {
     expect(service).not.toMatch(/openrouter|openai|fetch\s*\(/i);
     expect(service).toContain('generateResumeTailoringSuggestions');
-    expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v1'");
+    expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', 'deepseek-v4-pro-grounded-v2'");
     expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
     expect(service).toContain('resume_ai_no_safe_suggestions');
     expect(service).toContain('single-generation:${id}');

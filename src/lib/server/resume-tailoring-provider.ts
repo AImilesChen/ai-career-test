@@ -140,7 +140,17 @@ export async function generateResumeTailoringSuggestions(
   fetcher: typeof fetch = fetch,
 ): Promise<ResumeTailoringSuggestion[]> {
   const input = buildResumeTailoringInput(resumeText, jobDescription);
-  if (!input.sourceSpans.length || !input.requirements.length) return [];
+  if (!input.sourceSpans.length || !input.requirements.length) {
+    console.info('resume_tailoring_generation', {
+      outcome: 'no_safe_suggestions',
+      category: !input.sourceSpans.length ? 'resume_evidence_insufficient' : 'jd_evidence_mismatch',
+      attempts: 0,
+      providerSuggestionCount: 0,
+      acceptedSuggestionCount: 0,
+      rejectionReasons: {},
+    });
+    return [];
+  }
   const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
   const basePrompt = [
     'Return strict JSON with this shape: {"suggestions":[{"sourceSpanId":"span-1","proposedText":"...","rationale":"...","requirementTerms":["..."]}]}.',
@@ -183,9 +193,12 @@ export async function generateResumeTailoringSuggestions(
       throw new Error('resume_ai_invalid_response');
     }
   }
+  const sourceTokenSet = new Set(input.sourceSpans.flatMap((span) => tokens(span.text)));
+  const requirementTokenSet = new Set(input.requirements.flatMap((requirement) => tokens(requirement)));
+  const jdEvidenceMismatch = requirementTokenSet.size > 0 && ![...requirementTokenSet].some((token) => sourceTokenSet.has(token));
   console.info('resume_tailoring_generation', {
     outcome: 'no_safe_suggestions',
-    category: providerSuggestionCount ? 'validation_rejected' : 'provider_empty',
+    category: providerSuggestionCount === 0 ? 'provider_empty' : jdEvidenceMismatch ? 'jd_evidence_mismatch' : 'validation_rejected',
     attempts: 2,
     providerSuggestionCount,
     acceptedSuggestionCount: 0,

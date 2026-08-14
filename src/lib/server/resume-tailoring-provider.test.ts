@@ -79,4 +79,32 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain('Responsible for reliable TypeScript services');
     log.mockRestore();
   });
+
+  it('records a provider-empty result separately after the single retry', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }));
+    await expect(generateResumeTailoringSuggestions(resume, jd, environment, fetcher as typeof fetch)).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith('resume_tailoring_generation', expect.objectContaining({ category: 'provider_empty', attempts: 2, providerSuggestionCount: 0 }));
+    log.mockRestore();
+  });
+
+  it('records insufficient parsed resume evidence without calling the provider', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const fetcher = vi.fn();
+    await expect(generateResumeTailoringSuggestions('Ada Lovelace\nada@example.com\nExperience', jd, environment, fetcher as typeof fetch)).resolves.toEqual([]);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('resume_tailoring_generation', expect.objectContaining({ category: 'resume_evidence_insufficient', attempts: 0 }));
+    log.mockRestore();
+  });
+
+  it('records a JD-to-evidence mismatch separately when rejected output has no requirement overlap', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const mismatchJd = 'Seeking Kubernetes healthcare compliance strategy experience.';
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [{ sourceSpanId: 'span-6', proposedText: 'Built Kubernetes healthcare compliance strategy.', rationale: 'Targets the role.', requirementTerms: ['kubernetes'] }] }) } }] }));
+    await expect(generateResumeTailoringSuggestions(resume, mismatchJd, environment, fetcher as typeof fetch)).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith('resume_tailoring_generation', expect.objectContaining({ category: 'jd_evidence_mismatch', attempts: 2, providerSuggestionCount: 2 }));
+    log.mockRestore();
+  });
 });

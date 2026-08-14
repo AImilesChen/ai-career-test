@@ -5,6 +5,7 @@ import { getSession, type Session } from './session';
 import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
 import { buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
 import { generateResumeTailoringSuggestions } from './resume-tailoring-provider';
+import { DELETE_STALE_TAILORING_GENERATION_REPLAY_SQL } from './resume-tailoring-replay';
 
 const RETENTION_DAYS = 30;
 const EXPORT_TTL_MINUTES = 10;
@@ -532,10 +533,13 @@ export async function tailor(request: Request, id: string): Promise<Row> {
   await requireActivePack(session);
   const callerKey = request.headers.get('Idempotency-Key');
   if (!callerKey || callerKey.length < 8 || callerKey.length > 255) throw safeError('Idempotency-Key header required.', 400, 'idempotency_key_required');
-  return withIdempotency(`resume:tailor-generation:${id}`, `single-generation:${id}`, '{}', async (assertLeaseOwner, lease) => {
+  const generationScope = `resume:tailor-generation:${id}`;
+  const generationKey = `single-generation:${id}`;
+  await db().prepare(DELETE_STALE_TAILORING_GENERATION_REPLAY_SQL).bind(generationScope, generationKey, id, id).run();
+  return withIdempotency(generationScope, generationKey, '{}', async (assertLeaseOwner, lease) => {
     await assertLeaseOwner();
     const existing = await db().prepare('SELECT id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version FROM suggestions WHERE analysis_id = ?').bind(id).all<Row>();
-    const existingVersion = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at LIMIT 1').bind(id).first<Row>();
+    const existingVersion = await db().prepare("SELECT id FROM versions WHERE analysis_id = ? AND status <> 'deleted' ORDER BY created_at LIMIT 1").bind(id).first<Row>();
     if (existing.results.length || existingVersion) {
       const aiGenerated = existing.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
       const requirementLabels = await requirementLabelsFor(id);

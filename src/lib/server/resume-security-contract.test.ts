@@ -145,4 +145,10 @@ describe('resume backend safety contract', () => {
     expect(service.indexOf("tailoring_used = tailoring_used + 1")).toBeLessThan(service.indexOf("INSERT INTO suggestions (id, analysis_id"));
     expect(service).not.toContain("tailoring_used = MAX(0, tailoring_used - 1)");
   });
+  it('never rebuilds a generation replay from a soft-deleted version', () => {
+    const start = service.indexOf('export async function tailor');
+    const end = service.indexOf('export async function decideSuggestion', start);
+    const tailoring = service.slice(start, end);
+    expect(tailoring).toContain("SELECT id FROM versions WHERE analysis_id = ? AND status <> 'deleted' ORDER BY created_at LIMIT 1");
+  });
 });

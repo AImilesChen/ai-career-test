@@ -249,6 +249,7 @@ export async function generateResumeTailoringSuggestions(
     providerSuggestionCount,
     acceptedSuggestionCount: 0,
     rejectionReasons: aggregateReasons,
+    rejectedCandidates: previousFeedback,
   });
   return [];
 }

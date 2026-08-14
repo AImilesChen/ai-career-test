@@ -153,6 +153,13 @@ describe('resume backend safety contract', () => {
     expect(service.indexOf("tailoring_used = tailoring_used + 1")).toBeLessThan(service.indexOf("INSERT INTO suggestions (id, analysis_id"));
     expect(service).not.toContain("tailoring_used = MAX(0, tailoring_used - 1)");
   });
+  it('qualifies version ownership against the analysis when the source document is joined', () => {
+    const start = service.indexOf('export async function getVersion');
+    const end = service.indexOf('export async function rescanVersion', start);
+    const getVersionService = service.slice(start, end);
+    expect(getVersionService).toContain('a.owner_user_id = ?');
+    expect(getVersionService).toContain('a.owner_session_id = ? AND a.owner_user_id IS NULL');
+  });
   it('never rebuilds a generation replay from a soft-deleted version', () => {
     const start = service.indexOf('export async function tailor');
     const end = service.indexOf('export async function decideSuggestion', start);

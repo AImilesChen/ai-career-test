@@ -657,7 +657,11 @@ export async function decideSuggestion(request: Request, id: string): Promise<Ro
 }
 
 export async function getVersion(request: Request, id: string): Promise<Row> {
-  const session = await resumeSession(request); const row = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status, d.parsed_text AS source_text FROM versions v JOIN analyses a ON a.id = v.analysis_id JOIN resume_documents d ON d.id = a.document_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
+  const session = await resumeSession(request);
+  const [ownerClause, ownerId] = session.userId
+    ? ['a.owner_user_id = ?', session.userId]
+    : ['a.owner_session_id = ? AND a.owner_user_id IS NULL', session.id];
+  const row = await db().prepare(`SELECT v.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status, d.parsed_text AS source_text FROM versions v JOIN analyses a ON a.id = v.analysis_id JOIN resume_documents d ON d.id = a.document_id WHERE v.id = ? AND ${ownerClause}`).bind(id, ownerId).first<Row>();
   if (!row) throw safeError('Version not found.', 404, 'not_found'); if (row.scan_status === 'deleted' || row.status === 'deleted') throw safeError('This version was deleted.', 410, 'deleted');
   await requireActivePack(session);
   return { id, scanId: row.analysis_id, status: row.status, sourceText: String(row.source_text), acceptedText: String(row.content_text), acceptedCount: Number(row.accepted_count), contentHash: row.content_hash, usage: quotaDto(await usageRow(session)), lineage: { scanId: row.analysis_id, versionId: id } };

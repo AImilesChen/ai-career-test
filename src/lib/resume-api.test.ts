@@ -62,6 +62,20 @@ describe('resume API contract', () => {
     await expect(api.deleteScan('scan-1', 'idem-delete')).resolves.toEqual({ id: 'delete-1', scanId: 'scan-1', status: 'queued' });
   });
 
+  it('adds a job description to the existing scan through the canonical idempotent recovery endpoint', async () => {
+    const fetcher = vi.fn(async () => Response.json({
+      id: 'tailor:scan-1', scanId: 'scan-1', status: 'not_started', suggestions: [],
+      inputs: { resume: 'ready', jobDescription: 'ready' }, context: { fileName: 'resume.pdf' },
+      usage: { tailoring: { used: 0, limit: 3 } },
+    }));
+    const api = createResumeApiClient('https://app.example', fetcher);
+    await expect(api.addJobDescription('scan-1', 'Product manager role', 'idem-jd')).resolves.toMatchObject({ inputs: { resume: 'ready', jobDescription: 'ready' }, usage: { tailoring: 0 } });
+    expect(fetcher).toHaveBeenCalledWith('https://app.example/v1/resume/scans/scan-1', expect.objectContaining({
+      method: 'PATCH', body: '{"jobDescription":"Product manager role"}',
+      headers: expect.objectContaining({ 'Idempotency-Key': 'idem-jd' }),
+    }));
+  });
+
   it('sends only accept or reject decisions to the canonical suggestion endpoint', async () => {
     const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => Response.json({ id: 's-1', decision: JSON.parse(String(init?.body)).decision === 'accept' ? 'accepted' : 'rejected', versionId: 'ver-2', acceptedCount: 1 }));
     const api = createResumeApiClient('https://app.example', fetcher);

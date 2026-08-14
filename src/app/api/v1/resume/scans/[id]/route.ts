@@ -1,1 +1,1 @@
-export { GET, DELETE } from '@/app/v1/resume/scans/[id]/route';
+export { GET, PATCH, DELETE } from '@/app/v1/resume/scans/[id]/route';

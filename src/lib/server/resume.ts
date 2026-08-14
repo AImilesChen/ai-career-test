@@ -391,6 +391,45 @@ export async function getScan(request: Request, id: string): Promise<Row> {
   return { id, status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
 }
 
+export async function addJobDescription(request: Request, id: string): Promise<Row> {
+  assertMutableRequest(request);
+  const session = await resumeSession(request);
+  const body = await request.json().catch(() => ({})) as { jobDescription?: unknown };
+  if (typeof body.jobDescription !== 'string' || !body.jobDescription.trim()) throw safeError('A job description is required.', 400, 'job_description_required');
+  const jobDescription = body.jobDescription.trim();
+  if (jobDescription.length > 50_000) throw safeError('Job description is too large.', 413, 'job_description_too_large');
+  const scan = await ownerRow('analyses', id, session);
+  if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+  await requireActivePack(session);
+  return withIdempotency(`${subject(session)}:scan:${id}:job-description`, request.headers.get('Idempotency-Key'), JSON.stringify({ jobDescription }), async (assertLeaseOwner) => {
+    await assertLeaseOwner();
+    const existing = await db().prepare('SELECT id FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
+    if (existing) throw safeError('This scan already has a job description.', 409, 'job_description_exists');
+    const source = await db().prepare('SELECT parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
+    if (!source?.parsed_text) throw safeError('The parsed resume is no longer available.', 409, 'resume_source_missing');
+    const mapped = mapEvidence(String(source.parsed_text), jobDescription);
+    const diagnostic = { ...buildDiagnostic(String(source.parsed_text)), requirements: mapped.requirements };
+    const normalizedHash = await sha256(new TextEncoder().encode(jobDescription));
+    const jdId = generateId('jd');
+    const now = nowIso();
+    const [ownerSql, ownerId] = ownerWhere(session);
+    const persisted = await db().batch([
+      env().DB.prepare(`INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ? AND status <> 'deleted' AND ${ownerSql}) AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND entitlement_status = 'active') AND NOT EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ?)`)
+        .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now, id, ownerId, subject(session), id),
+      ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)')
+        .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, jdId)),
+      env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
+        .bind(JSON.stringify(diagnostic), now, id, jdId),
+    ]);
+    if (!persisted[0]?.meta?.changes) {
+      const winner = await db().prepare('SELECT normalized_hash FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
+      if (winner?.normalized_hash !== normalizedHash) throw safeError('This scan changed before the job description could be saved. Reload and review the current target.', 409, 'scan_state_changed');
+    }
+    await assertLeaseOwner();
+    return getTailoring(request, id);
+  });
+}
+
 export async function deleteScan(request: Request, id: string): Promise<Row> {
   assertMutableRequest(request);
   const session = await resumeSession(request);
@@ -459,9 +498,11 @@ export async function getTailoring(request: Request, id: string): Promise<Row> {
   const version = await db().prepare('SELECT id FROM versions WHERE analysis_id = ? ORDER BY created_at DESC LIMIT 1').bind(id).first<Row>();
   const aiGenerated = suggestions.results.some((row) => String(row.policy_version || '').startsWith('deepseek-'));
   const requirementLabels = await requirementLabelsFor(id);
+  const source = await db().prepare('SELECT original_name, parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
+  const jd = await db().prepare('SELECT id FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
   const currentUsage = await usageRow(session);
   const status = suggestions.results.length || version ? 'ready' : Number(currentUsage.tailoring_used || 0) >= 3 ? 'quota_exhausted' : 'not_started';
-  return { id: `tailor:${id}`, scanId: id, status, suggestions: suggestions.results.map((row) => suggestionDto(row, requirementLabels)), versionId: version?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), usage: quotaDto(currentUsage), lineage: { scanId: id, versionId: version?.id || null } };
+  return { id: `tailor:${id}`, scanId: id, status, suggestions: suggestions.results.map((row) => suggestionDto(row, requirementLabels)), versionId: version?.id || null, ...(aiGenerated ? { generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true } } : {}), inputs: { resume: source?.parsed_text ? 'ready' : 'missing', jobDescription: jd ? 'ready' : 'missing' }, context: { fileName: source?.original_name || null }, usage: quotaDto(currentUsage), lineage: { scanId: id, versionId: version?.id || null } };
 }
 
 export async function tailor(request: Request, id: string): Promise<Row> {

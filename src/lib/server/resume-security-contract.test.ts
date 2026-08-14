@@ -115,4 +115,21 @@ describe('resume backend safety contract', () => {
     expect(exportService.indexOf("const bytes = format === 'pdf'"))
       .toBeLessThan(exportService.indexOf("await consume(session, 'exports_used'"));
   });
+  it('adds a missing JD to the owned scan without spending another scan or tailoring use', () => {
+    const start = service.indexOf('export async function addJobDescription');
+    const end = service.indexOf('export async function deleteScan', start);
+    const recovery = service.slice(start, end);
+    expect(start).toBeGreaterThan(-1);
+    expect(recovery).toContain('requireActivePack(session)');
+    expect(recovery).toContain('INSERT INTO job_descriptions');
+    expect(recovery).toContain("status <> 'deleted'");
+    expect(recovery).toContain("entitlement_status = 'active'");
+    expect(recovery).toContain("winner?.normalized_hash !== normalizedHash");
+    expect(recovery).toContain("'scan_state_changed'");
+    expect(recovery).toContain("status = 'jd_mapped_result'");
+    expect(recovery).not.toContain('withResumeScanAllowance');
+    expect(recovery).not.toContain("consume(session, 'tailoring_used'");
+    expect(read('src/app/v1/resume/scans/[id]/route.ts')).toContain('export async function PATCH');
+    expect(read('src/app/api/v1/resume/scans/[id]/route.ts')).toContain('GET, PATCH, DELETE');
+  });
 });

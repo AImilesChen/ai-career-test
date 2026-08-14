@@ -12,7 +12,7 @@ export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsSc
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
-export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; versionId?: string; generation?: TailoringGeneration; usage?: Partial<ResumeUsage> };
+export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; suggestions: TailoringSuggestion[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
 export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'; versionId: string; acceptedCount: number };
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
@@ -115,7 +115,12 @@ function mapTailoring(value: unknown): TailoringSet {
   const generation = generationRow?.provider === 'DeepSeek' && typeof generationRow.model === 'string' && typeof generationRow.validated === 'boolean'
     ? { provider: 'DeepSeek' as const, model: generationRow.model, validated: generationRow.validated }
     : undefined;
-  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, versionId: optionalString(value.versionId), generation, usage: mapUsage(value.usage) };
+  const inputsRow = value.inputs && typeof value.inputs === 'object' ? value.inputs as JsonRecord : undefined;
+  const inputs = inputsRow && ['ready', 'missing'].includes(String(inputsRow.resume)) && ['ready', 'missing'].includes(String(inputsRow.jobDescription))
+    ? { resume: inputsRow.resume as 'ready' | 'missing', jobDescription: inputsRow.jobDescription as 'ready' | 'missing' }
+    : undefined;
+  const contextRow = value.context && typeof value.context === 'object' ? value.context as JsonRecord : undefined;
+  return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], suggestions, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
 }
 function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   assertId(value);
@@ -157,6 +162,9 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
       const value = await request(`/v1/resume/scans/${encodeURIComponent(id)}?confirm=true`, { method: 'DELETE', headers: idempotencyHeaders(idempotencyKey) }); assertId(value);
       if (typeof value.scanId !== 'string' || !['queued', 'completed'].includes(String(value.status))) throw new ApiError('The service returned an invalid deletion job.', 502, 'invalid_response');
       return { id: value.id, scanId: value.scanId, status: value.status as ResumeDeletion['status'] };
+    },
+    async addJobDescription(scanId: string, jobDescription: string, idempotencyKey: string): Promise<TailoringSet> {
+      return mapTailoring(await request(`/v1/resume/scans/${encodeURIComponent(scanId)}`, { method: 'PATCH', body: JSON.stringify({ jobDescription: jobDescription.trim() }), headers: idempotencyHeaders(idempotencyKey) }));
     },
     async startTailoring(scanId: string, idempotencyKey: string): Promise<TailoringSet> { return mapTailoring(await request(`/v1/resume/scans/${encodeURIComponent(scanId)}/tailor`, { method: 'POST', body: '{}', headers: idempotencyHeaders(idempotencyKey) })); },
     async getTailoring(scanId: string): Promise<TailoringSet> { return mapTailoring(await request(`/v1/resume/scans/${encodeURIComponent(scanId)}/tailor`)); },

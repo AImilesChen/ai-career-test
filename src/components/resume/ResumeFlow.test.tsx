@@ -11,7 +11,7 @@ const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@/lib/resume-api', async (original) => {
   const actual = await original<typeof import('@/lib/resume-api')>();
-  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn() } };
+  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn() } };
 });
 
 const mocked = vi.mocked(resumeApi);
@@ -90,6 +90,40 @@ describe('resume frontend contract states', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'accepted' })).toBeInTheDocument());
     expect(screen.getByText('Led product')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review version' })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1/versions/version-2');
+  });
+
+  it('blocks the tailoring entry for a general scan and offers the direct JD recovery path', async () => {
+    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'no_jd_result', fileName: 'resume.pdf', jobDescriptionStatus: 'NOT_AVAILABLE_NO_JD' });
+    render(<ResumeScanView scanId="scan-1" />);
+    expect(await screen.findByRole('link', { name: /add a job description to tailor/i })).toHaveAttribute('href', '/ats-resume-checker/scan/scan-1/tailor');
+    expect(screen.queryByRole('link', { name: /start tailoring/i })).not.toBeInTheDocument();
+  });
+
+  it('adds a missing JD to the existing scan without generating or consuming another use', async () => {
+    mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], inputs: { resume: 'ready', jobDescription: 'missing' }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } });
+    mocked.addJobDescription.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], inputs: { resume: 'ready', jobDescription: 'ready' }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 0 } });
+    render(<TailoringReview scanId="scan-1" />);
+    expect(await screen.findByRole('heading', { name: /add a job description to continue/i })).toBeInTheDocument();
+    expect(screen.getByText('resume.pdf')).toBeInTheDocument();
+    expect(screen.getByText(/your tailoring allowance has not been used/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generate ai suggestions/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Target job description' }), { target: { value: 'Senior product manager responsible for roadmap and analytics.' } });
+    fireEvent.click(screen.getByRole('button', { name: /save job description/i }));
+    await waitFor(() => expect(mocked.addJobDescription).toHaveBeenCalledWith('scan-1', 'Senior product manager responsible for roadmap and analytics.', expect.any(String)));
+    expect(await screen.findByRole('button', { name: /generate ai suggestions/i })).toBeEnabled();
+    expect(mocked.startTailoring).not.toHaveBeenCalled();
+  });
+
+  it('shows ready inputs, usage and the three-step output preview before generation', async () => {
+    mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'not_started', suggestions: [], inputs: { resume: 'ready', jobDescription: 'ready' }, context: { fileName: 'resume.pdf' }, usage: { tailoring: 1 } });
+    render(<TailoringReview scanId="scan-1" />);
+    await screen.findByRole('button', { name: /generate ai suggestions/i });
+    const summary = screen.getByRole('region', { name: /tailoring readiness/i });
+    expect(summary).toHaveTextContent('Resume ready');
+    expect(summary).toHaveTextContent('Job description ready');
+    expect(summary).toHaveTextContent('2 of 3 remaining');
+    expect(screen.getByRole('list', { name: /tailoring steps/i })).toHaveTextContent('Compare requirements');
+    expect(screen.getByText(/original and proposed wording/i)).toBeInTheDocument();
   });
 
   it('exports only after the backend returns an authorized handle', async () => {

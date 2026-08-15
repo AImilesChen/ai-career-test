@@ -41,6 +41,9 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(String(request.body)).not.toContain('555 123 4567');
     expect(String(request.body)).toContain('preserve every factual claim');
     expect(String(request.body)).toContain('Ordinary professional wording');
+    expect(String(request.body)).toContain('Prefer minimal rewrites that keep every other content word and relation-bearing preposition');
+    expect(String(request.body)).toContain('built/developed/created');
+    expect(String(request.body)).toContain('worked with/collaborated/partnered/coordinated');
     expect(String(request.body)).toContain('when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement');
   });
 

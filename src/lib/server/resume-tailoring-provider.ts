@@ -316,6 +316,7 @@ export async function generateResumeTailoringSuggestions(
     'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
     'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
     'To pass validation, preserve every factual claim. Ordinary professional wording, grammatical variants, and ATS-friendly job-description phrasing are allowed when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement.',
+    'Prefer minimal rewrites that keep every other content word and relation-bearing preposition. Use only these grounded verb families when the source already contains a member: built/developed/created; worked with/collaborated/partnered/coordinated; improved/reduced/optimized; responsible for/delivered. Grammatical inflections are allowed, but do not combine, split, reorder, or borrow facts across source spans.',
     'Do not output markdown or HTML. Formatting-only edits (bullets, whitespace, punctuation, or capitalization) are not material suggestions. Never return a suggestion whose rationale says no change is needed. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');

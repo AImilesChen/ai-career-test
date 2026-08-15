@@ -78,14 +78,14 @@ describe('deterministic private resume pipeline', () => {
       emojiSequenceFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(emojiSequenceFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
+    expect(emojiSequenceFonts).toContain('emoji-sequences');
     expect(emojiSequenceFonts.some((key) => key.startsWith('cjk-u'))).toBe(false);
 
     const emojiSequenceText = 'Available in 🇺🇸 · 1️⃣ · 👩‍💻';
     const emojiSequencePdf = await buildPdf(emojiSequenceText, 'modern', testResumeFontLoader);
     const emojiSequencePdfForInspection = emojiSequencePdf.slice();
     const emojiSequenceExtracted = (await extractPdfText(emojiSequencePdf)).text;
-    expect(emojiSequenceExtracted).toContain('Available in 🇺🇸 · 1️⃣ · 👩💻');
+    expect(emojiSequenceExtracted).toContain(emojiSequenceText);
     const parsedEmojiSequencePdf = await PDFDocument.load(emojiSequencePdfForInspection);
     const decodedStreams = parsedEmojiSequencePdf.context.enumerateIndirectObjects()
       .filter(([, object]) => object instanceof PDFRawStream)
@@ -97,7 +97,7 @@ describe('deterministic private resume pipeline', () => {
       skinToneFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(skinToneFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
+    expect(skinToneFonts).toContain('emoji-sequences');
     expect(skinToneFonts.some((key) => key.startsWith('cjk-u'))).toBe(false);
   });
 

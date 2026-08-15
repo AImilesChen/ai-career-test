@@ -143,16 +143,26 @@ export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
   }, { level: 6 });
 }
 
+type EmojiSequenceFont = {
+  unitsPerEm: number;
+  layout: (text: string) => {
+    glyphs: Array<{ advanceWidth: number; path: { toSVG: () => string } }>;
+    positions: Array<{ xAdvance: number; xOffset: number; yOffset: number }>;
+  };
+};
+
 type EmbeddedResumeFonts = {
   latin: PDFFont;
   latinCodePoints: Set<number>;
   fallbackByCodePoint: Map<number, PDFFont>;
+  emojiSequences: EmojiSequenceFont | null;
 };
 
-export type ResumeFontAssetKey = `cjk-u${string}` | `emoji-u${string}`;
+export type ResumeFontAssetKey = `cjk-u${string}` | `emoji-u${string}` | 'emoji-sequences';
 export type ResumeFontLoader = (key: ResumeFontAssetKey) => Promise<Uint8Array>;
 
 function resumeFontAssetPath(key: ResumeFontAssetKey): string {
+  if (key === 'emoji-sequences') return 'noto-emoji-sequences.ttf.gz';
   const family = key.startsWith('emoji-') ? 'emoji' : 'cjk';
   return `${family}/${key}.ttf.gz`;
 }
@@ -172,8 +182,18 @@ function isEmojiSequenceCharacter(character: string): boolean {
   return /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\u20e3]/u.test(character);
 }
 
+const RESUME_GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+function resumeTextUnits(value: string): string[] {
+  return [...RESUME_GRAPHEME_SEGMENTER.segment(value)].map(({ segment }) => segment);
+}
+
+function isEmojiSequence(unit: string): boolean {
+  return [...unit].length > 1 && isEmojiSequenceCharacter(unit);
+}
+
 function isPdfFormatCharacter(character: string): boolean {
-  return /[\u200d\ufe0e\ufe0f\u20e3]/u.test(character);
+  return /^[\u200d\ufe0e\ufe0f\u20e3]$/u.test(character);
 }
 
 function pdfFormatCharacterCode(character: string): string {
@@ -221,6 +241,59 @@ end`));
   return { name: PDFName.of('ResumeEmojiFormat'), ref: font };
 }
 
+function utf16BeHex(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    result += value.charCodeAt(index).toString(16).padStart(4, '0').toUpperCase();
+  }
+  return result;
+}
+
+function registerPdfEmojiSequenceTextFont(pdf: PDFDocument, text: string) {
+  const sequences = [...new Set(resumeTextUnits(text).filter(isEmojiSequence))];
+  if (!sequences.length) return null;
+  if (sequences.length > 240) throw new Error('pdf_emoji_sequence_limit_exceeded');
+  const context = pdf.context;
+  const emptyGlyph = context.register(context.stream(''));
+  const mappings = sequences.map((sequence, index) => `<${(index + 1).toString(16).padStart(2, '0')}> <${utf16BeHex(sequence)}>`).join('\n');
+  const toUnicode = context.register(context.stream(`/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /ResumeEmojiSequences def
+/CMapType 2 def
+1 begincodespacerange
+<01> <F0>
+endcodespacerange
+${sequences.length} beginbfchar
+${mappings}
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end`));
+  const names = sequences.map((_, index) => `seq${index + 1}`);
+  const charProcs = Object.fromEntries(names.map((name) => [name, emptyGlyph]));
+  const font = context.register(context.obj({
+    Type: 'Font',
+    Subtype: 'Type3',
+    FontBBox: [0, 0, 0, 0],
+    FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+    CharProcs: charProcs,
+    Encoding: { Type: 'Encoding', Differences: [1, ...names] },
+    FirstChar: 1,
+    LastChar: sequences.length,
+    Widths: sequences.map(() => 0),
+    Resources: {},
+    ToUnicode: toUnicode,
+  }));
+  return {
+    name: PDFName.of('ResumeEmojiSequences'),
+    ref: font,
+    codeBySequence: new Map(sequences.map((sequence, index) => [sequence, (index + 1).toString(16).padStart(2, '0')])),
+  };
+}
+
 const MAX_RESUME_FONT_CHUNKS = 48;
 const RESUME_FONT_FETCH_BATCH_SIZE = 6;
 
@@ -238,11 +311,17 @@ function resumeFontChunkKey(character: string): ResumeFontAssetKey {
 
 function requiredResumeFontAssets(text: string, latinCodePoints: Set<number>): ResumeFontAssetKey[] {
   const keys = new Set<ResumeFontAssetKey>();
-  for (const character of text) {
-    if (/\s/u.test(character) || isPdfFormatCharacter(character)) continue;
-    const codePoint = character.codePointAt(0)!;
-    if (!isEmojiSequenceCharacter(character) && latinCodePoints.has(codePoint)) continue;
-    keys.add(resumeFontChunkKey(character));
+  for (const unit of resumeTextUnits(text)) {
+    if (isEmojiSequence(unit)) {
+      keys.add('emoji-sequences');
+      continue;
+    }
+    for (const character of unit) {
+      if (/\s/u.test(character) || isPdfFormatCharacter(character)) continue;
+      const codePoint = character.codePointAt(0)!;
+      if (!isEmojiSequenceCharacter(character) && latinCodePoints.has(codePoint)) continue;
+      keys.add(resumeFontChunkKey(character));
+    }
   }
   return [...keys];
 }
@@ -253,22 +332,31 @@ async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeF
   const assetKeys = requiredResumeFontAssets(text, latinCodePoints);
   if (assetKeys.length > MAX_RESUME_FONT_CHUNKS) throw new Error('pdf_font_chunk_limit_exceeded');
   const fallbackByCodePoint = new Map<number, PDFFont>();
+  let createEmojiFont: ((bytes: Uint8Array) => EmojiSequenceFont) | null = null;
   if (assetKeys.length) {
     const { default: fontkit } = await import('@pdf-lib/fontkit');
     pdf.registerFontkit(fontkit);
+    createEmojiFont = (bytes) => fontkit.create(bytes) as EmojiSequenceFont;
   }
+  let emojiSequences: EmojiSequenceFont | null = null;
   for (let batchStart = 0; batchStart < assetKeys.length; batchStart += RESUME_FONT_FETCH_BATCH_SIZE) {
     const batchKeys = assetKeys.slice(batchStart, batchStart + RESUME_FONT_FETCH_BATCH_SIZE);
     const compressedFonts = await Promise.all(batchKeys.map((key) => loadCompressedResumeFont(key, loader)));
-    for (const compressedFont of compressedFonts) {
+    for (let index = 0; index < compressedFonts.length; index += 1) {
+      const compressedFont = compressedFonts[index];
+      if (batchKeys[index] === 'emoji-sequences') {
+        if (!createEmojiFont) throw new Error('pdf_fontkit_missing');
+        emojiSequences = createEmojiFont(gunzipSync(compressedFont));
+        continue;
+      }
       const font = await pdf.embedFont(gunzipSync(compressedFont), { subset: true });
       for (const codePoint of font.getCharacterSet()) fallbackByCodePoint.set(codePoint, font);
     }
   }
-  return { latin, latinCodePoints, fallbackByCodePoint };
+  return { latin, latinCodePoints, fallbackByCodePoint, emojiSequences };
 }
 
-function fontForCharacter(character: string, fonts: EmbeddedResumeFonts): PDFFont {
+function fontForTextUnit(character: string, fonts: EmbeddedResumeFonts): PDFFont {
   const codePoint = character.codePointAt(0)!;
   const fallback = fonts.fallbackByCodePoint.get(codePoint);
   if (isEmojiSequenceCharacter(character) && fallback) return fallback;
@@ -277,18 +365,46 @@ function fontForCharacter(character: string, fonts: EmbeddedResumeFonts): PDFFon
   throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
 }
 
+function emojiSequenceWidth(value: string, size: number, fonts: EmbeddedResumeFonts): number {
+  if (!fonts.emojiSequences) throw new Error('pdf_emoji_sequence_font_missing');
+  const layout = fonts.emojiSequences.layout(value);
+  return layout.positions.reduce((width, position, index) => width + (position.xAdvance || layout.glyphs[index].advanceWidth), 0) * size / fonts.emojiSequences.unitsPerEm;
+}
+
+function drawEmojiSequence(page: PDFPage, value: string, x: number, y: number, size: number, fonts: EmbeddedResumeFonts, color: ReturnType<typeof rgb>): number {
+  if (!fonts.emojiSequences) throw new Error('pdf_emoji_sequence_font_missing');
+  const layout = fonts.emojiSequences.layout(value);
+  const scale = size / fonts.emojiSequences.unitsPerEm;
+  let cursor = x;
+  for (let index = 0; index < layout.glyphs.length; index += 1) {
+    const glyph = layout.glyphs[index];
+    const position = layout.positions[index];
+    page.drawSvgPath(glyph.path.toSVG(), {
+      x: cursor + position.xOffset * scale,
+      y: y + position.yOffset * scale,
+      scale,
+      color,
+    });
+    cursor += (position.xAdvance || glyph.advanceWidth) * scale;
+  }
+  return cursor - x;
+}
+
 function textWidth(value: string, size: number, fonts: EmbeddedResumeFonts): number {
-  return [...value].reduce((width, character) => isPdfFormatCharacter(character) ? width : width + fontForCharacter(character, fonts).widthOfTextAtSize(character, size), 0);
+  return resumeTextUnits(value).reduce((width, unit) => {
+    if (isPdfFormatCharacter(unit)) return width;
+    return width + (isEmojiSequence(unit) ? emojiSequenceWidth(unit, size, fonts) : fontForTextUnit(unit, fonts).widthOfTextAtSize(unit, size));
+  }, 0);
 }
 
 function wrapPdfLine(value: string, width: number, size: number, fonts: EmbeddedResumeFonts): string[] {
   const chunks: string[] = [];
   let current = '';
-  for (const character of [...value]) {
-    const next = current + character;
+  for (const unit of resumeTextUnits(value)) {
+    const next = current + unit;
     if (current && textWidth(next, size, fonts) > width) {
       chunks.push(current);
-      current = character;
+      current = unit;
     } else {
       current = next;
     }
@@ -348,11 +464,13 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
   pdf.setSubject(`ATS-friendly ${template} resume layout`);
   const fonts = await embedResumeFonts(pdf, text, fontLoader);
   const formatFont = [...text].some(isPdfFormatCharacter) ? registerPdfFormatFont(pdf) : null;
+  const emojiSequenceTextFont = registerPdfEmojiSequenceTextFont(pdf, text);
   const theme = PDF_THEMES[template];
   const accent = rgb(...theme.accent);
   const bodyColor = rgb(...theme.body);
   let page = pdf.addPage([612, 792]);
   if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
+  if (emojiSequenceTextFont) page.node.setFontDictionary(emojiSequenceTextFont.name, emojiSequenceTextFont.ref);
   decoratePdfPage(page, theme);
   let y = theme.top;
   for (const raw of text.split('\n')) {
@@ -360,6 +478,7 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
       if (y < theme.margin) {
         page = pdf.addPage([612, 792]);
         if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
+        if (emojiSequenceTextFont) page.node.setFontDictionary(emojiSequenceTextFont.name, emojiSequenceTextFont.ref);
         decoratePdfPage(page, theme);
         y = theme.top;
       }
@@ -375,8 +494,23 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         x += runFont.widthOfTextAtSize(run, lineSize);
         run = '';
       };
-      for (const character of [...line]) {
-        if (isPdfFormatCharacter(character)) {
+      for (const unit of resumeTextUnits(line)) {
+        if (isEmojiSequence(unit)) {
+          if (!emojiSequenceTextFont) throw new Error('pdf_emoji_sequence_text_font_missing');
+          flush();
+          runFont = null;
+          const width = drawEmojiSequence(page, unit, x, y, lineSize, fonts, heading ? accent : bodyColor);
+          page.pushOperators(
+            beginText(),
+            setFontAndSize(emojiSequenceTextFont.name, lineSize),
+            moveText(x, y),
+            showText(PDFHexString.of(emojiSequenceTextFont.codeBySequence.get(unit)!)),
+            endText(),
+          );
+          x += width;
+          continue;
+        }
+        if (isPdfFormatCharacter(unit)) {
           if (!formatFont) throw new Error('pdf_format_font_missing');
           flush();
           runFont = null;
@@ -384,15 +518,15 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
             beginText(),
             setFontAndSize(formatFont.name, lineSize),
             moveText(x, y),
-            showText(PDFHexString.of(pdfFormatCharacterCode(character))),
+            showText(PDFHexString.of(pdfFormatCharacterCode(unit))),
             endText(),
           );
           continue;
         }
-        const nextFont = fontForCharacter(character, fonts);
+        const nextFont = fontForTextUnit(unit, fonts);
         if (runFont && nextFont !== runFont) flush();
         runFont = nextFont;
-        run += character;
+        run += unit;
       }
       flush();
       if (heading && theme.headingMark) page.drawRectangle({ x: theme.margin - 10, y: y - 1, width: 4, height: lineSize + 2, color: accent });

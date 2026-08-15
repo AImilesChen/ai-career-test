@@ -46,6 +46,36 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText(/cannot create a claim/i)).toBeInTheDocument();
   });
 
+  it('keeps the next action ahead of a compact Evidence Map', async () => {
+    mocked.getScan.mockResolvedValue({
+      id: 'scan-1',
+      status: 'jd_mapped_result',
+      jobDescriptionStatus: 'AVAILABLE',
+      usage: { tailoring: 0 },
+      evidence: [
+        ...Array.from({ length: 16 }, (_, index) => ({ id: `supported-${index}`, label: `Supported ${index + 1}`, state: 'supported' as const, rationale: 'Source span found' })),
+        { id: 'wording-1', label: 'Lifecycle ownership', state: 'missing_wording', rationale: 'Evidence exists' },
+        { id: 'gap-1', label: 'Full-stack delivery', state: 'missing_evidence', rationale: 'No factual source' },
+      ],
+    });
+    render(<ResumeScanView scanId="scan-1" />);
+
+    const action = await screen.findByRole('button', { name: /generate tailored resume/i });
+    const evidenceGrid = document.querySelector('.resume-v5-evidence-grid');
+    expect(evidenceGrid).not.toBeNull();
+    expect(action.compareDocumentPosition(evidenceGrid as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const supported = screen.getByText('Supported').closest('summary')?.parentElement;
+    const missingWording = screen.getByText('Missing wording').closest('summary')?.parentElement;
+    const missingEvidence = screen.getByText('Missing evidence').closest('summary')?.parentElement;
+    const ambiguous = screen.getByText('Ambiguous').closest('summary')?.parentElement;
+    expect(supported).not.toHaveAttribute('open');
+    expect(missingWording).toHaveAttribute('open');
+    expect(missingEvidence).toHaveAttribute('open');
+    expect(ambiguous).not.toHaveAttribute('open');
+    expect(supported).toHaveTextContent('16');
+  });
+
   it('shows one unified four-scan Pack allowance without role or rescan counters', async () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'scan_ready', fileName: 'resume.pdf', usage: { atsScans: 2, atsScanLimit: 4 } });
     render(<ResumeScanView scanId="scan-1" />);
@@ -66,20 +96,35 @@ describe('resume frontend contract states', () => {
     expect(push).toHaveBeenCalledWith('/ats-resume-checker/scan/scan-1/tailor');
   });
 
-  it('keeps the ATS result visible and offers a bounded retry when no validated draft is generated', async () => {
+  it('keeps the ATS result visible and makes a bounded retry visibly progress', async () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 0 }, evidence: [] });
-    mocked.startTailoring.mockRejectedValue(new ApiError('We could not generate a validated draft. Your allowance was not used.', 503, 'resume_ai_no_safe_suggestions'));
+    let finishRetry!: (value: Awaited<ReturnType<typeof resumeApi.startTailoring>>) => void;
+    mocked.startTailoring
+      .mockRejectedValueOnce(new ApiError('We could not generate a validated draft. Your allowance was not used.', 503, 'resume_ai_no_safe_suggestions'))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve; }));
     render(<ResumeScanView scanId="scan-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /generate tailored resume/i }));
     const status = await screen.findByRole('alert');
     expect(status).toHaveTextContent('We couldn’t generate a validated draft');
     expect(status).toHaveTextContent('No use deducted');
+    expect(status).toHaveFocus();
     expect(screen.getByRole('heading', { name: /requirements and source support/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /upload updated resume/i })).not.toBeInTheDocument();
-    expect(within(status).getByRole('button', { name: /try generation again/i })).toBeEnabled();
+    const retry = within(status).getByRole('button', { name: /try generation again/i });
+    expect(retry).toBeEnabled();
     expect(within(status).getByRole('button', { name: /edit job description/i })).toBeEnabled();
     expect(push).not.toHaveBeenCalled();
     expect(screen.queryByText(/improve experience and outcomes|build experience and outcomes|using experience and outcomes/i)).not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+    const pending = await screen.findByRole('button', { name: /generating and validating/i });
+    expect(pending).toBeDisabled();
+    expect(mocked.startTailoring).toHaveBeenCalledTimes(2);
+    fireEvent.click(pending);
+    expect(mocked.startTailoring).toHaveBeenCalledTimes(2);
+
+    finishRetry({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', suggestions: [{ id: 'suggest-1', title: 'Source', sourceText: 'Built analytics workflows.', proposedText: 'Improved analytics workflows.', rationale: 'Clearer wording.', resumeSpanIds: ['span-1'], jdRequirementIds: ['analytics'], decision: 'proposed' }], usage: { tailoring: 1 } });
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/ats-resume-checker/scan/scan-1/tailor'));
   });
 
   it('keeps the ATS result visible and blocks blind retries after an unresolved generation failure', async () => {

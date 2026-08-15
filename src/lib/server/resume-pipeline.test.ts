@@ -68,24 +68,45 @@ describe('deterministic private resume pipeline', () => {
       mixedFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(mixedFonts).toEqual(['latin', 'cjk', 'emoji']);
+    expect(mixedFonts[0]).toBe('latin');
+    expect(mixedFonts.some((key) => key.startsWith('cjk-u'))).toBe(true);
+    expect(mixedFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
 
     const emojiSequenceFonts: string[] = [];
     await buildPdf(`${resume}\nAvailable in 🇺🇸 · 1️⃣ · 👩‍💻`, 'modern', async (key) => {
       emojiSequenceFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(emojiSequenceFonts).toEqual(['latin', 'emoji']);
+    expect(emojiSequenceFonts[0]).toBe('latin');
+    expect(emojiSequenceFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
+    expect(emojiSequenceFonts.some((key) => key.startsWith('cjk-u'))).toBe(false);
+
+    const skinToneFonts: string[] = [];
+    await buildPdf(`${resume}\n👩🏽‍💻`, 'modern', async (key) => {
+      skinToneFonts.push(key);
+      return testResumeFontLoader(key);
+    });
+    expect(skinToneFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
+    expect(skinToneFonts.some((key) => key.startsWith('cjk-u'))).toBe(false);
   });
 
-  it('keeps CJK and emoji glyph programs complete so exported characters render visibly', async () => {
+  it('rejects unsupported Unicode before requesting a nonexistent font chunk', async () => {
+    const requested: string[] = [];
+    await expect(buildPdf(`${resume}\n\u{10ffff}`, 'modern', async (key) => {
+      requested.push(key);
+      return testResumeFontLoader(key);
+    })).rejects.toThrow('pdf_font_unsupported_character:10ffff');
+    expect(requested).toEqual(['latin']);
+  });
+
+  it('subsets preprocessed CJK and emoji fonts without embedding multi-megabyte font programs', async () => {
     const mixedText = '指导跨职能团队交付中文与英文产品体验。 🏆';
     const pdf = await buildPdf(mixedText, 'modern', testResumeFontLoader);
     const pdfSize = pdf.byteLength;
     const parsed = await extractPdfText(pdf);
 
     expect(parsed.text).toContain(mixedText);
-    expect(pdfSize).toBeGreaterThan(2_500_000);
+    expect(pdfSize).toBeLessThan(250_000);
   });
 
   it('creates honest PDF and DOCX files containing resume text', async () => {

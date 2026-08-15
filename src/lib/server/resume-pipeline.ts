@@ -4,6 +4,7 @@ import { PDFDocument, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
 import { env } from './env';
+import { SUPPORTED_RESUME_FONT_CHUNKS } from './resume-font-chunks';
 
 export type ExportTemplate = ResumeTemplate;
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
@@ -145,80 +146,88 @@ export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
 
 type EmbeddedResumeFonts = {
   latin: PDFFont;
-  cjk?: PDFFont;
-  emoji?: PDFFont;
   latinCodePoints: Set<number>;
-  cjkCodePoints?: Set<number>;
-  emojiCodePoints?: Set<number>;
+  fallbackByCodePoint: Map<number, PDFFont>;
 };
 
-export type ResumeFontKey = 'latin' | 'cjk' | 'emoji';
-export type ResumeFontLoader = (key: ResumeFontKey) => Promise<Uint8Array>;
+export type ResumeFontAssetKey = 'latin' | `cjk-u${string}` | `emoji-u${string}`;
+export type ResumeFontLoader = (key: ResumeFontAssetKey) => Promise<Uint8Array>;
 
-const RESUME_FONT_FILES: Record<ResumeFontKey, string> = {
-  latin: 'noto-sans-regular.ttf.gz',
-  cjk: 'droid-sans-fallback-full.ttf.gz',
-  emoji: 'symbola-emoji.ttf.gz',
-};
+function resumeFontAssetPath(key: ResumeFontAssetKey): string {
+  if (key === 'latin') return 'noto-sans-regular.ttf.gz';
+  const family = key.startsWith('emoji-') ? 'emoji' : 'cjk';
+  return `${family}/${key}.ttf.gz`;
+}
 
-async function loadCompressedResumeFont(key: ResumeFontKey, loader?: ResumeFontLoader): Promise<Uint8Array> {
+async function loadCompressedResumeFont(key: ResumeFontAssetKey, loader?: ResumeFontLoader): Promise<Uint8Array> {
   if (loader) return loader(key);
   const environment = env();
   if (!environment.ASSETS?.fetch) throw new Error('resume_font_assets_unavailable');
   const response = await environment.ASSETS.fetch(
-    new Request(`https://assets.internal/internal-fonts/${RESUME_FONT_FILES[key]}`),
+    new Request(`https://assets.internal/internal-fonts/${resumeFontAssetPath(key)}`),
   );
   if (!response.ok) throw new Error(`resume_font_asset_load_failed:${key}:${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
 }
 
 function isEmojiSequenceCharacter(character: string): boolean {
-  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u20e3]/u.test(character);
+  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\u20e3]/u.test(character);
 }
 
 function isPdfFormatCharacter(character: string): boolean {
   return /[\u200d\ufe0e\ufe0f\u20e3]/u.test(character);
 }
 
-function requiredResumeFontKeys(text: string, latinCodePoints: Set<number>): ResumeFontKey[] {
-  const keys: ResumeFontKey[] = ['latin'];
-  const characters = [...text];
-  if (characters.some((character) => {
+const MAX_RESUME_FONT_CHUNKS = 48;
+const RESUME_FONT_FETCH_BATCH_SIZE = 6;
+
+function resumeFontChunkKey(character: string): Exclude<ResumeFontAssetKey, 'latin'> {
+  const codePoint = character.codePointAt(0)!;
+  const emoji = isEmojiSequenceCharacter(character);
+  const bucketSize = emoji ? 64 : 256;
+  const bucketStart = Math.floor(codePoint / bucketSize) * bucketSize;
+  const key = `${emoji ? 'emoji' : 'cjk'}-u${bucketStart.toString(16).padStart(5, '0')}` as const;
+  if (!SUPPORTED_RESUME_FONT_CHUNKS.has(key)) {
+    throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
+  }
+  return key;
+}
+
+function requiredResumeFontAssets(text: string, latinCodePoints: Set<number>): ResumeFontAssetKey[] {
+  const keys = new Set<ResumeFontAssetKey>(['latin']);
+  for (const character of text) {
+    if (/\s/u.test(character) || isPdfFormatCharacter(character)) continue;
     const codePoint = character.codePointAt(0)!;
-    return !/\s/u.test(character) && !latinCodePoints.has(codePoint) && !isEmojiSequenceCharacter(character);
-  })) keys.push('cjk');
-  if (characters.some(isEmojiSequenceCharacter)) keys.push('emoji');
-  return keys;
+    if (!isEmojiSequenceCharacter(character) && latinCodePoints.has(codePoint)) continue;
+    keys.add(resumeFontChunkKey(character));
+  }
+  return [...keys];
 }
 
 async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
   pdf.registerFontkit(fontkit);
   const latin = await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('latin', loader)), { subset: true });
   const latinCodePoints = new Set(latin.getCharacterSet());
-  const required = requiredResumeFontKeys(text, latinCodePoints);
-  const cjk = required.includes('cjk')
-    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('cjk', loader)), { subset: false })
-    : undefined;
-  const emoji = required.includes('emoji')
-    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('emoji', loader)), { subset: false })
-    : undefined;
-  return {
-    latin,
-    cjk,
-    emoji,
-    latinCodePoints: new Set(latin.getCharacterSet()),
-    cjkCodePoints: cjk ? new Set(cjk.getCharacterSet()) : undefined,
-    emojiCodePoints: emoji ? new Set(emoji.getCharacterSet()) : undefined,
-  };
+  const assetKeys = requiredResumeFontAssets(text, latinCodePoints).filter((key) => key !== 'latin');
+  if (assetKeys.length > MAX_RESUME_FONT_CHUNKS) throw new Error('pdf_font_chunk_limit_exceeded');
+  const fallbackByCodePoint = new Map<number, PDFFont>();
+  for (let batchStart = 0; batchStart < assetKeys.length; batchStart += RESUME_FONT_FETCH_BATCH_SIZE) {
+    const batchKeys = assetKeys.slice(batchStart, batchStart + RESUME_FONT_FETCH_BATCH_SIZE);
+    const compressedFonts = await Promise.all(batchKeys.map((key) => loadCompressedResumeFont(key, loader)));
+    for (const compressedFont of compressedFonts) {
+      const font = await pdf.embedFont(gunzipSync(compressedFont), { subset: true });
+      for (const codePoint of font.getCharacterSet()) fallbackByCodePoint.set(codePoint, font);
+    }
+  }
+  return { latin, latinCodePoints, fallbackByCodePoint };
 }
 
 function fontForCharacter(character: string, fonts: EmbeddedResumeFonts): PDFFont {
   const codePoint = character.codePointAt(0)!;
-  const { cjk, emoji, cjkCodePoints, emojiCodePoints } = fonts;
-  if (isEmojiSequenceCharacter(character) && emoji && emojiCodePoints?.has(codePoint)) return emoji;
+  const fallback = fonts.fallbackByCodePoint.get(codePoint);
+  if (isEmojiSequenceCharacter(character) && fallback) return fallback;
   if (fonts.latinCodePoints.has(codePoint)) return fonts.latin;
-  if (cjk && cjkCodePoints?.has(codePoint)) return cjk;
-  if (emoji && emojiCodePoints?.has(codePoint)) return emoji;
+  if (fallback) return fallback;
   throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
 }
 

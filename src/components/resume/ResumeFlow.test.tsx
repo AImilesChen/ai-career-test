@@ -46,7 +46,7 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText(/cannot create a claim/i)).toBeInTheDocument();
   });
 
-  it('keeps the next action ahead of a compact Evidence Map', async () => {
+  it('keeps tailoring actions clear and makes supported evidence discoverable', async () => {
     mocked.getScan.mockResolvedValue({
       id: 'scan-1',
       status: 'jd_mapped_result',
@@ -54,26 +54,37 @@ describe('resume frontend contract states', () => {
       usage: { tailoring: 0 },
       evidence: [
         ...Array.from({ length: 16 }, (_, index) => ({ id: `supported-${index}`, label: `Supported ${index + 1}`, state: 'supported' as const, rationale: 'Source span found' })),
-        { id: 'wording-1', label: 'Lifecycle ownership', state: 'missing_wording', rationale: 'Evidence exists' },
         { id: 'gap-1', label: 'Full-stack delivery', state: 'missing_evidence', rationale: 'No factual source' },
       ],
     });
     render(<ResumeScanView scanId="scan-1" />);
 
-    const action = await screen.findByRole('button', { name: /generate tailored resume/i });
+    const action = await screen.findByRole('button', { name: /^generate tailored resume$/i });
     const evidenceGrid = document.querySelector('.resume-v5-evidence-grid');
     expect(evidenceGrid).not.toBeNull();
     expect(action.compareDocumentPosition(evidenceGrid as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('3 of 3 tailoring uses remaining')).toBeInTheDocument();
 
-    const supported = screen.getByText('Supported').closest('summary')?.parentElement;
-    const missingWording = screen.getByText('Missing wording').closest('summary')?.parentElement;
-    const missingEvidence = screen.getByText('Missing evidence').closest('summary')?.parentElement;
-    const ambiguous = screen.getByText('Ambiguous').closest('summary')?.parentElement;
-    expect(supported).not.toHaveAttribute('open');
-    expect(missingWording).toHaveAttribute('open');
-    expect(missingEvidence).toHaveAttribute('open');
-    expect(ambiguous).not.toHaveAttribute('open');
-    expect(supported).toHaveTextContent('16');
+    const compactAction = screen.getByTestId('resume-tailoring-compact-action');
+    expect(compactAction).toHaveTextContent('Ready to tailor · 3 remaining');
+    expect(compactAction.querySelector('button')).toHaveTextContent('Generate tailored resume');
+    expect(compactAction).not.toHaveTextContent('Edit job description');
+
+    expect(screen.getByText('Supported 1')).toBeInTheDocument();
+    expect(screen.getByText('Supported 3')).toBeInTheDocument();
+    expect(screen.queryByText('Supported 4')).not.toBeInTheDocument();
+    const viewAll = screen.getByRole('button', { name: /view all 16 supported requirements/i });
+    expect(viewAll).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(viewAll);
+    expect(screen.getByText('Supported 16')).toBeInTheDocument();
+    const showLess = screen.getByRole('button', { name: /show fewer supported requirements/i });
+    expect(showLess).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(showLess);
+    expect(screen.queryByText('Supported 4')).not.toBeInTheDocument();
+
+    expect(screen.getByText('Full-stack delivery')).toBeInTheDocument();
+    expect(screen.getByText('Will not be added')).toBeInTheDocument();
+    expect(screen.queryByText('No items in this evidence class.')).not.toBeInTheDocument();
   });
 
   it('shows one unified four-scan Pack allowance without role or rescan counters', async () => {
@@ -89,7 +100,7 @@ describe('resume frontend contract states', () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 0 } });
     mocked.startTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'ready', suggestions: [{ id: 'suggest-1', title: 'Source', sourceText: 'Built analytics workflows.', proposedText: 'Improved analytics workflows.', rationale: 'Clearer wording.', resumeSpanIds: ['span-1'], jdRequirementIds: ['analytics'], decision: 'proposed' }], usage: { tailoring: 1 } });
     render(<ResumeScanView scanId="scan-1" />);
-    const action = await screen.findByRole('button', { name: /generate tailored resume · 3 remaining/i });
+    const action = await screen.findByRole('button', { name: /^generate tailored resume$/i });
     expect(screen.queryByRole('link', { name: /start tailoring/i })).not.toBeInTheDocument();
     fireEvent.click(action);
     await waitFor(() => expect(mocked.startTailoring).toHaveBeenCalledWith('scan-1', expect.any(String)));

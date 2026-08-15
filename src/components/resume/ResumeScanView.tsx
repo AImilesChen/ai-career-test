@@ -45,8 +45,13 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   const [tailoringBusy, setTailoringBusy] = useState('');
   const [showJobDescription, setShowJobDescription] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
+  const [showAllSupported, setShowAllSupported] = useState(false);
+  const [expandedEvidence, setExpandedEvidence] = useState<Record<EvidenceState, boolean>>({ supported: true, missing_wording: false, missing_evidence: true, ambiguous: false });
+  const [showCompactAction, setShowCompactAction] = useState(false);
   const jobDescriptionRef = useRef<HTMLTextAreaElement>(null);
   const tailoringFeedbackRef = useRef<HTMLDivElement>(null);
+  const tailoringActionRef = useRef<HTMLDivElement>(null);
+  const tailoringRequestActiveRef = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletion, setDeletion] = useState<ResumeDeletion | null>(null);
@@ -88,6 +93,18 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     feedback.focus({ preventScroll: true });
     feedback.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [tailoringError, tailoringOutcome]);
+  useEffect(() => {
+    const action = tailoringActionRef.current;
+    if (!action) { setShowCompactAction(false); return; }
+    const sync = () => { const rect = action.getBoundingClientRect(); setShowCompactAction(rect.height > 0 && rect.bottom <= 88); };
+    sync();
+    window.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    return () => {
+      window.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, [scan, showJobDescription, tailoringError, tailoringOutcome, tailoringQuotaExhausted, tailoringReady]);
   const grouped = useMemo(() => Object.fromEntries(evidenceOrder.map((state) => [state, scan?.evidence?.filter((item) => item.state === state) ?? []])) as Record<EvidenceState, NonNullable<ResumeScan['evidence']>>, [scan]);
   async function deleteScan() { setDeleting(true); try { setDeletion(await resumeApi.deleteScan(scanId, requestKey())); setConfirmDelete(false); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Deletion could not be queued.', 0, 'network_error')); } finally { setDeleting(false); } }
 
@@ -99,11 +116,13 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     setTailoringError(original);
   }
   async function startTailoring(withJobDescription = false) {
+    if (tailoringRequestActiveRef.current) return;
     const nextJobDescription = jobDescription.trim();
     if (withJobDescription && !nextJobDescription) {
       setTailoringError(new ApiError('Paste the target job description to continue.', 400, 'job_description_required'));
       return;
     }
+    tailoringRequestActiveRef.current = true;
     const previousTailoringError = tailoringError;
     setTailoringBusy(withJobDescription ? 'jd' : 'start');
     setTailoringError(null);
@@ -125,7 +144,10 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
       applyTailoringResult(result);
     } catch (caught) {
       await recoverTailoring(caught instanceof ApiError ? caught : new ApiError('Tailoring could not start.', 0, 'network_error'));
-    } finally { setTailoringBusy(''); }
+    } finally {
+      tailoringRequestActiveRef.current = false;
+      setTailoringBusy('');
+    }
   }
   async function checkLatestStatus() {
     if (!tailoringError) return;
@@ -152,6 +174,10 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   const allowanceConfirmedUnused = Boolean(tailoringError && confirmedNoUseCodes.has(tailoringError.code));
   const statusCheckRequired = tailoringError?.code === 'resume_ai_outcome_recorded' || !allowanceConfirmedUnused;
   const failureCopy = tailoringError ? tailoringFailureCopy(tailoringError) : null;
+  const showPrimaryTailoringAction = !showJobDescription && !tailoringOutcome && !tailoringError && !tailoringQuotaExhausted;
+  const supportedItems = showAllSupported ? grouped.supported : grouped.supported.slice(0, 3);
+  const allowanceText = remainingTailoring === null ? 'Tailoring allowance is confirmed before generation' : `${remainingTailoring} of 3 tailoring uses remaining`;
+  const compactAllowanceText = remainingTailoring === null ? 'Ready to tailor' : `Ready to tailor · ${remainingTailoring} remaining`;
   return <main id="main" className="resume-v5-page"><div className="shell resume-v5-scan">
     <header className="resume-v5-scan-header"><div><p className="resume-v5-kicker">ATS scan evidence</p><h1>{scan.fileName || 'Resume scan'}</h1><p>Requirements mapped to traceable resume evidence.</p></div><Link className="btn btn-secondary" href="/ats-resume-checker">New scan</Link></header>
     {error && <div className="resume-v5-alert is-error" role="alert"><strong>{error.status === 409 ? 'Deletion is temporarily blocked' : error.status === 403 ? 'Access denied' : 'Action failed'}</strong><span>{error.message}</span></div>}
@@ -163,8 +189,13 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
       {tailoringError ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-error resume-v5-generation-error" role="alert"><strong>{failureCopy?.title}</strong><span>{failureCopy?.detail}</span><details className="resume-v5-technical-details"><summary>Technical details</summary><span>Error type: {tailoringError.code}</span></details><small>{allowanceConfirmedUnused ? `No use deducted${remainingTailoring === null ? '.' : ` · ${remainingTailoring} of 3 remaining.`}` : 'Usage could not be confirmed. Check the latest status before retrying.'}</small><div className="resume-v5-actions">{statusCheckRequired ? <button className="btn btn-primary" disabled={tailoringBusy === 'status'} onClick={() => void checkLatestStatus()}>{tailoringBusy === 'status' ? 'Checking latest status…' : 'Check latest status'}</button> : <button className="btn btn-primary" disabled={tailoringBusy === 'start'} onClick={() => void startTailoring()}>{tailoringBusy === 'start' ? 'Generating and validating…' : 'Try generation again'}</button>}<button className="btn btn-secondary" aria-expanded={showJobDescription} aria-controls="scan-jd-form" onClick={() => setShowJobDescription(true)}>Edit job description</button></div></div> : null}
       {tailoringQuotaExhausted ? <div className="resume-v5-alert is-info resume-v5-scan-tailoring-status" role="status"><strong>No tailoring uses remain</strong><span>Your ATS scan result remains available. This Pack includes 3 finite tailoring uses.</span><small>3 / 3 tailoring uses used.</small></div> : null}
       {showJobDescription ? <section id="scan-jd-form" className="resume-v5-jd-recovery resume-v5-inline-jd" aria-labelledby="scan-jd-title"><div><p className="resume-v5-overline">Target context</p><h3 id="scan-jd-title">{scan.jobDescriptionStatus === 'AVAILABLE' ? 'Replace the target job description' : 'Add the target job description'}</h3><p>Paste the complete role description. Your ATS result remains available, and saving the JD does not use another scan or tailoring use.</p></div><label htmlFor="scan-job-description">Target job description</label><textarea ref={jobDescriptionRef} id="scan-job-description" value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} maxLength={50000} rows={9} placeholder="Paste the responsibilities, qualifications, and requirements for the role…"/><div className="resume-v5-jd-actions"><small>{jobDescription.length.toLocaleString()} / 50,000 characters</small><div className="resume-v5-actions"><button className="btn btn-quiet" onClick={() => { setShowJobDescription(false); setJobDescription(''); }}>Cancel</button><button className="btn btn-primary" disabled={tailoringBusy === 'jd' || !jobDescription.trim()} onClick={() => void startTailoring(true)}>{tailoringBusy === 'jd' ? 'Saving and generating…' : 'Save JD and generate suggestions'}</button></div></div><p className="resume-v5-no-charge">✓ A tailoring use is counted only after validated suggestions are saved.</p></section> : null}
-      {!showJobDescription && !tailoringOutcome && !tailoringError && !tailoringQuotaExhausted ? <div className="resume-v5-map-action">{tailoringReady ? <button className="btn btn-primary" onClick={() => router.push(`/ats-resume-checker/scan/${encodeURIComponent(scanId)}/tailor`)}>Review tailored suggestions</button> : scan.jobDescriptionStatus === 'AVAILABLE' ? <><div><strong>Ready to tailor your resume</strong><p>We’ll improve wording using only facts already supported by your resume. Requirements without evidence will not be added.</p></div><div className="resume-v5-actions"><button className="btn btn-primary" disabled={tailoringBusy === 'start' || remainingTailoring === 0} onClick={() => void startTailoring()}>{tailoringBusy === 'start' ? 'Generating and validating…' : remainingTailoring === null ? 'Generate tailored resume' : remainingTailoring === 0 ? 'No tailoring uses remain' : `Generate tailored resume · ${remainingTailoring} remaining`}</button><button className="btn btn-secondary" onClick={() => setShowJobDescription(true)}>Edit job description</button></div></> : <button className="btn btn-primary" aria-expanded={showJobDescription} aria-controls="scan-jd-form" onClick={() => setShowJobDescription(true)}>Add a job description to tailor <span aria-hidden="true">→</span></button>}</div> : null}
-      <div className="resume-v5-evidence-grid">{evidenceOrder.map((state) => <details key={state} open={state !== 'supported' && grouped[state].length > 0} className={`resume-v5-evidence-column ${state}`}><summary><span><i aria-hidden="true">{evidenceMeta[state].icon}</i>{evidenceMeta[state].label}</span><strong>{grouped[state].length}</strong></summary><div>{grouped[state].length ? grouped[state].map((item) => <article key={item.id}><h3>{item.label}</h3><p>{item.rationale}</p>{item.resumeSpanIds?.length ? <small>Source spans: {item.resumeSpanIds.join(', ')}</small> : <small>No source span returned</small>}</article>) : <p className="resume-v5-empty">No items in this evidence class.</p>}</div></details>)}</div>
+      {showPrimaryTailoringAction ? <div ref={tailoringActionRef} className="resume-v5-map-action">{tailoringReady ? <button className="btn btn-primary" onClick={() => router.push(`/ats-resume-checker/scan/${encodeURIComponent(scanId)}/tailor`)}>Review tailored suggestions</button> : scan.jobDescriptionStatus === 'AVAILABLE' ? <><div className="resume-v5-map-action-copy"><strong>Ready to tailor your resume</strong><p>We’ll improve wording using only facts already supported by your resume. Requirements without evidence will not be added.</p><small>{allowanceText}</small></div><div className="resume-v5-actions"><button className="btn btn-primary" disabled={tailoringBusy === 'start' || remainingTailoring === 0} onClick={() => void startTailoring()}>{tailoringBusy === 'start' ? 'Generating and validating…' : remainingTailoring === 0 ? 'No tailoring uses remain' : 'Generate tailored resume'}</button><button className="btn btn-secondary" onClick={() => setShowJobDescription(true)}>Edit job description</button></div></> : <button className="btn btn-primary" aria-expanded={showJobDescription} aria-controls="scan-jd-form" onClick={() => setShowJobDescription(true)}>Add a job description to tailor <span aria-hidden="true">→</span></button>}</div> : null}
+      <div data-testid="resume-tailoring-compact-action" className="resume-v5-map-action-compact" hidden={!showCompactAction || !showPrimaryTailoringAction || tailoringReady || scan.jobDescriptionStatus !== 'AVAILABLE'}><strong>{compactAllowanceText}</strong><button className="btn btn-primary" disabled={tailoringBusy === 'start' || remainingTailoring === 0} onClick={() => void startTailoring()}>{tailoringBusy === 'start' ? 'Generating and validating…' : remainingTailoring === 0 ? 'No tailoring uses remain' : 'Generate tailored resume'}</button></div>
+      <div className="resume-v5-evidence-grid">{evidenceOrder.map((state) => {
+        const items = state === 'supported' ? supportedItems : grouped[state];
+        const hasItems = grouped[state].length > 0;
+        return <details key={state} open={hasItems && expandedEvidence[state]} onToggle={(event) => { const next = event.currentTarget.open; setExpandedEvidence((current) => current[state] === next ? current : { ...current, [state]: next }); }} className={`resume-v5-evidence-column ${state}${hasItems ? '' : ' is-empty'}`}><summary><span><i aria-hidden="true">{evidenceMeta[state].icon}</i>{evidenceMeta[state].label}</span><strong>{grouped[state].length}</strong></summary>{hasItems ? <div id={state === 'supported' ? 'resume-supported-evidence' : undefined}>{state === 'missing_evidence' ? <p className="resume-v5-evidence-boundary">Will not be added</p> : null}{items.map((item) => <article key={item.id}><h3>{item.label}</h3><p>{item.rationale}</p>{item.resumeSpanIds?.length ? <small>Source spans: {item.resumeSpanIds.join(', ')}</small> : <small>No source span returned</small>}</article>)}{state === 'supported' && grouped.supported.length > 3 ? <div className="resume-v5-evidence-more"><small>Showing {showAllSupported ? grouped.supported.length : 3} of {grouped.supported.length}</small><button type="button" aria-expanded={showAllSupported} aria-controls="resume-supported-evidence" aria-label={showAllSupported ? 'Show fewer supported requirements' : `View all ${grouped.supported.length} supported requirements`} onClick={() => setShowAllSupported((current) => !current)}>{showAllSupported ? 'Show less' : `View all ${grouped.supported.length}`}</button></div> : null}</div> : null}</details>;
+      })}</div>
     </section>
     <div className="resume-v5-bottom-grid"><section className="resume-v5-ledger resume-v5-panel"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>▤</span></div><div className="resume-v5-ledger-row"><span>ATS scans used</span><strong>{scan.usage?.atsScans ?? '—'} / 4</strong></div><div className="resume-v5-ledger-row"><span>Tailoring</span><strong>{effectiveTailoringUsage ?? '—'} / 3</strong></div><div className="resume-v5-ledger-row"><span>Exports</span><strong>{scan.usage?.exports ?? '—'} / 5</strong></div><small>Each successful scan may use a different resume and an optional, different job description.</small></section><section className="resume-v5-danger"><p className="resume-v5-overline">Data management</p><h2>Delete private scan data</h2><p>Removes the source, JD, analysis, suggestions, versions, and exports from active access. A legal hold or active export may return a 409 conflict instead.</p>{confirmDelete ? <div className="resume-v5-delete-confirm"><strong>Delete scan data?</strong><span>This cannot be undone.</span><div className="resume-v5-actions"><button className="btn btn-secondary" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel</button><button className="btn btn-danger" disabled={deleting} onClick={() => void deleteScan()}>{deleting ? 'Queuing deletion…' : 'Delete scan data'}</button></div></div> : <button className="btn btn-danger" onClick={() => setConfirmDelete(true)}>Delete scan data</button>}</section></div>
   </div></main>;

@@ -12,7 +12,7 @@ vi.mock('./session', async () => {
 });
 
 import { env } from './env';
-import { claimAnonymousResumeResources, consumeResumeScanAllowance, createExport, createScan, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
+import { claimAnonymousResumeResources, consumeResumeScanAllowance, createExport, createScan, getExportStatus, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
 
 type Ledger = {
   subject_key: string;
@@ -149,7 +149,7 @@ function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
 
 function exportDb(): {
   DB: ClaimSqliteDb;
-  bucket: { put(key: string, value: Uint8Array): Promise<void>; get(): Promise<null>; delete(key: string): Promise<void> };
+  bucket: { put(key: string, value: Uint8Array): Promise<void>; get(key: string): Promise<{ body: ReadableStream; arrayBuffer(): Promise<ArrayBuffer> } | null>; delete(key: string): Promise<void> };
   controls: { failPut: boolean; puts: number; deletes: number };
   cleanup: () => void;
 } {
@@ -175,7 +175,11 @@ function exportDb(): {
       if (controls.failPut) throw new Error('storage unavailable');
       objects.set(key, value);
     },
-    async get() { return null; },
+    async get(key: string) {
+      const value = objects.get(key);
+      if (!value) return null;
+      return { body: new ReadableStream(), arrayBuffer: async () => value.slice().buffer };
+    },
     async delete(key: string) { controls.deletes += 1; objects.delete(key); },
   };
   return { DB: database, bucket, controls, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -187,10 +191,13 @@ describe('resume scan allowance rollback', () => {
     vi.mocked(getSession).mockReset();
   });
 
-  const exportRequest = (key: string) => new Request('https://aicareertest.work/v1/resume/versions/version-1/exports', {
+  const exportRequest = (key: string, reversed = false) => new Request('https://aicareertest.work/v1/resume/versions/version-1/exports', {
     method: 'POST',
     headers: { origin: 'https://aicareertest.work', 'sec-fetch-site': 'same-origin', 'Idempotency-Key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ template: 'modern', format: 'docx' }),
+    body: reversed ? '{"format":"docx","template":"modern"}' : JSON.stringify({ template: 'modern', format: 'docx' }),
+  });
+  const exportStatusRequest = (key: string) => new Request('https://aicareertest.work/v1/resume/versions/version-1/exports?template=modern&format=docx', {
+    headers: { 'Idempotency-Key': key },
   });
 
   it('charges exactly once only after export storage succeeds and replays the same authorized handle', async () => {
@@ -207,6 +214,72 @@ describe('resume scan allowance rollback', () => {
       expect(fixture.DB.query<{ exports_used: number }>('SELECT exports_used FROM resume_usage_ledger')[0].exports_used).toBe(1);
       expect(fixture.DB.query<{ count: number }>('SELECT COUNT(*) AS count FROM exports')[0].count).toBe(1);
       expect(fixture.DB.query<{ response_json: string }>('SELECT response_json FROM resume_idempotency_keys')[0].response_json).toContain(String(first.id));
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('recovers the completed file and quota result by the same idempotency key', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const created = await createExport(exportRequest('export-status-ready-123', true), 'version-1');
+      const status = await getExportStatus(exportStatusRequest('export-status-ready-123'), 'version-1');
+      expect(status).toMatchObject({ requestId: 'export-status-ready-123', state: 'ready', fileGenerated: true, quotaDeducted: true, retryAllowed: false });
+      expect(status.result).toMatchObject({ id: created.id, status: 'ready' });
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('confirms an unstarted or fully rolled-back request is safe to retry without a quota deduction', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const status = await getExportStatus(exportStatusRequest('export-status-missing-123'), 'version-1');
+      expect(status).toMatchObject({ requestId: 'export-status-missing-123', state: 'retryable', fileGenerated: false, quotaDeducted: false, retryAllowed: true });
+      expect(fixture.DB.query('SELECT exports_used FROM resume_usage_ledger')).toEqual([{ exports_used: 0 }]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('does not advertise an expired completed export as ready or safely retryable', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const created = await createExport(exportRequest('export-status-expired-123'), 'version-1');
+      await fixture.DB.prepare('UPDATE exports SET expires_at = ? WHERE id = ?').bind('2020-01-01T00:00:00.000Z', created.id).run();
+      const status = await getExportStatus(exportStatusRequest('export-status-expired-123'), 'version-1');
+      expect(status).toMatchObject({
+        requestId: 'export-status-expired-123', state: 'needs_support', fileGenerated: true,
+        quotaDeducted: true, retryAllowed: false, errorCode: 'export_expired',
+      });
+    } finally { fixture.cleanup(); }
+  });
+
+  it('keeps a cleaned expired export non-retryable after its durable row and object are removed', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const created = await createExport(exportRequest('export-status-cleaned-expired-123'), 'version-1');
+      const [{ r2_key: r2Key }] = fixture.DB.query<{ r2_key: string }>(`SELECT r2_key FROM exports WHERE id = '${created.id}'`);
+      const [{ response_json: responseJson }] = fixture.DB.query<{ response_json: string }>('SELECT response_json FROM resume_idempotency_keys');
+      const completedResponse = JSON.parse(responseJson) as Record<string, unknown>;
+      completedResponse.expiresAt = '2020-01-01T00:00:00.000Z';
+      await fixture.DB.prepare('UPDATE resume_idempotency_keys SET response_json = ?').bind(JSON.stringify(completedResponse)).run();
+      await fixture.bucket.delete(r2Key);
+      await fixture.DB.prepare('DELETE FROM exports WHERE id = ?').bind(created.id).run();
+
+      const status = await getExportStatus(exportStatusRequest('export-status-cleaned-expired-123'), 'version-1');
+      expect(status).toMatchObject({
+        requestId: 'export-status-cleaned-expired-123', state: 'needs_support', fileGenerated: false,
+        quotaDeducted: true, retryAllowed: false, errorCode: 'export_expired',
+      });
     } finally {
       fixture.cleanup();
     }

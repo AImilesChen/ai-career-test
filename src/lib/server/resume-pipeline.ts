@@ -1,6 +1,5 @@
 import type { ResumeTemplate } from '@/lib/resume-templates';
-import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
 import { env } from './env';
@@ -150,11 +149,10 @@ type EmbeddedResumeFonts = {
   fallbackByCodePoint: Map<number, PDFFont>;
 };
 
-export type ResumeFontAssetKey = 'latin' | `cjk-u${string}` | `emoji-u${string}`;
+export type ResumeFontAssetKey = `cjk-u${string}` | `emoji-u${string}`;
 export type ResumeFontLoader = (key: ResumeFontAssetKey) => Promise<Uint8Array>;
 
 function resumeFontAssetPath(key: ResumeFontAssetKey): string {
-  if (key === 'latin') return 'noto-sans-regular.ttf.gz';
   const family = key.startsWith('emoji-') ? 'emoji' : 'cjk';
   return `${family}/${key}.ttf.gz`;
 }
@@ -178,10 +176,55 @@ function isPdfFormatCharacter(character: string): boolean {
   return /[\u200d\ufe0e\ufe0f\u20e3]/u.test(character);
 }
 
+function pdfFormatCharacterCode(character: string): string {
+  const codes: Record<string, string> = { '\u200d': '01', '\u20e3': '02', '\ufe0e': '03', '\ufe0f': '04' };
+  const code = codes[character];
+  if (!code) throw new Error('pdf_format_character_unsupported');
+  return code;
+}
+
+function registerPdfFormatFont(pdf: PDFDocument) {
+  const context = pdf.context;
+  const emptyGlyph = context.register(context.stream(''));
+  const toUnicode = context.register(context.stream(`/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /ResumeEmojiFormat def
+/CMapType 2 def
+1 begincodespacerange
+<01> <04>
+endcodespacerange
+4 beginbfchar
+<01> <200D>
+<02> <20E3>
+<03> <FE0E>
+<04> <FE0F>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end`));
+  const font = context.register(context.obj({
+    Type: 'Font',
+    Subtype: 'Type3',
+    FontBBox: [0, 0, 0, 0],
+    FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+    CharProcs: { zwj: emptyGlyph, keycap: emptyGlyph, vs15: emptyGlyph, vs16: emptyGlyph },
+    Encoding: { Type: 'Encoding', Differences: [1, 'zwj', 'keycap', 'vs15', 'vs16'] },
+    FirstChar: 1,
+    LastChar: 4,
+    Widths: [0, 0, 0, 0],
+    Resources: {},
+    ToUnicode: toUnicode,
+  }));
+  return { name: PDFName.of('ResumeEmojiFormat'), ref: font };
+}
+
 const MAX_RESUME_FONT_CHUNKS = 48;
 const RESUME_FONT_FETCH_BATCH_SIZE = 6;
 
-function resumeFontChunkKey(character: string): Exclude<ResumeFontAssetKey, 'latin'> {
+function resumeFontChunkKey(character: string): ResumeFontAssetKey {
   const codePoint = character.codePointAt(0)!;
   const emoji = isEmojiSequenceCharacter(character);
   const bucketSize = emoji ? 64 : 256;
@@ -194,7 +237,7 @@ function resumeFontChunkKey(character: string): Exclude<ResumeFontAssetKey, 'lat
 }
 
 function requiredResumeFontAssets(text: string, latinCodePoints: Set<number>): ResumeFontAssetKey[] {
-  const keys = new Set<ResumeFontAssetKey>(['latin']);
+  const keys = new Set<ResumeFontAssetKey>();
   for (const character of text) {
     if (/\s/u.test(character) || isPdfFormatCharacter(character)) continue;
     const codePoint = character.codePointAt(0)!;
@@ -205,12 +248,15 @@ function requiredResumeFontAssets(text: string, latinCodePoints: Set<number>): R
 }
 
 async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
-  pdf.registerFontkit(fontkit);
-  const latin = await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('latin', loader)), { subset: true });
+  const latin = await pdf.embedFont(StandardFonts.Helvetica);
   const latinCodePoints = new Set(latin.getCharacterSet());
-  const assetKeys = requiredResumeFontAssets(text, latinCodePoints).filter((key) => key !== 'latin');
+  const assetKeys = requiredResumeFontAssets(text, latinCodePoints);
   if (assetKeys.length > MAX_RESUME_FONT_CHUNKS) throw new Error('pdf_font_chunk_limit_exceeded');
   const fallbackByCodePoint = new Map<number, PDFFont>();
+  if (assetKeys.length) {
+    const { default: fontkit } = await import('@pdf-lib/fontkit');
+    pdf.registerFontkit(fontkit);
+  }
   for (let batchStart = 0; batchStart < assetKeys.length; batchStart += RESUME_FONT_FETCH_BATCH_SIZE) {
     const batchKeys = assetKeys.slice(batchStart, batchStart + RESUME_FONT_FETCH_BATCH_SIZE);
     const compressedFonts = await Promise.all(batchKeys.map((key) => loadCompressedResumeFont(key, loader)));
@@ -301,16 +347,19 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
   pdf.setCreator('AI Career Test');
   pdf.setSubject(`ATS-friendly ${template} resume layout`);
   const fonts = await embedResumeFonts(pdf, text, fontLoader);
+  const formatFont = [...text].some(isPdfFormatCharacter) ? registerPdfFormatFont(pdf) : null;
   const theme = PDF_THEMES[template];
   const accent = rgb(...theme.accent);
   const bodyColor = rgb(...theme.body);
   let page = pdf.addPage([612, 792]);
+  if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
   decoratePdfPage(page, theme);
   let y = theme.top;
   for (const raw of text.split('\n')) {
     for (const line of wrapPdfLine(raw, theme.width, theme.size, fonts)) {
       if (y < theme.margin) {
         page = pdf.addPage([612, 792]);
+        if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
         decoratePdfPage(page, theme);
         y = theme.top;
       }
@@ -327,7 +376,19 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         run = '';
       };
       for (const character of [...line]) {
-        if (isPdfFormatCharacter(character)) continue;
+        if (isPdfFormatCharacter(character)) {
+          if (!formatFont) throw new Error('pdf_format_font_missing');
+          flush();
+          runFont = null;
+          page.pushOperators(
+            beginText(),
+            setFontAndSize(formatFont.name, lineSize),
+            moveText(x, y),
+            showText(PDFHexString.of(pdfFormatCharacterCode(character))),
+            endText(),
+          );
+          continue;
+        }
         const nextFont = fontForCharacter(character, fonts);
         if (runFont && nextFont !== runFont) flush();
         runFont = nextFont;

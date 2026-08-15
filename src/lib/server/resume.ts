@@ -729,6 +729,90 @@ export async function rescanVersion(request: Request, id: string): Promise<Row> 
   });
 }
 
+async function exportIdentity(scope: string, key: string, requestHash: string, format: 'pdf' | 'docx'): Promise<{ exportId: string; r2Key: string }> {
+  const exportId = `exp_${(await sha256(new TextEncoder().encode(`${scope}\0${key}\0${requestHash}`))).slice(0, 32)}`;
+  return { exportId, r2Key: `resume/exports/${exportId}.${format}` };
+}
+
+export async function getExportStatus(request: Request, id: string): Promise<Row> {
+  const session = await resumeSession(request);
+  const url = new URL(request.url);
+  const template = url.searchParams.get('template');
+  const format = url.searchParams.get('format');
+  const key = request.headers.get('Idempotency-Key');
+  if (!isResumeTemplate(template) || !['pdf', 'docx'].includes(format || '')) throw safeError('Invalid export template or format.', 400, 'invalid_export');
+  if (!key || key.length < 8 || key.length > 255) throw safeError('Idempotency-Key header required.', 400, 'idempotency_key_required');
+  const version = await db().prepare(`SELECT v.id, v.analysis_id, a.status AS scan_status FROM versions v JOIN analyses a ON a.id = v.analysis_id WHERE v.id = ? AND ${ownerWhere(session)[0]}`)
+    .bind(id, ownerWhere(session)[1]).first<Row>();
+  if (!version) throw safeError('Version not found.', 404, 'not_found');
+  if (version.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
+
+  const scope = `${subject(session)}:export:${id}`;
+  const requestBody = JSON.stringify({ template, format });
+  const requestHash = await sha256(new TextEncoder().encode(requestBody));
+  const claim = await db().prepare('SELECT request_hash, response_json, updated_at, status FROM resume_idempotency_keys WHERE scope = ? AND key = ?')
+    .bind(scope, key).first<Row>();
+  if (!claim) {
+    return { requestId: key, state: 'retryable', fileGenerated: false, quotaDeducted: false, retryAllowed: true, errorCode: 'export_not_started', message: 'No saved file or export use was found. This request can be retried safely.' };
+  }
+  if (claim.request_hash !== requestHash) throw safeError('Idempotency key was reused for a different request.', 409, 'idempotency_mismatch');
+
+  const identity = await exportIdentity(scope, key, requestHash, format as 'pdf' | 'docx');
+  const exportRow = await db().prepare('SELECT id, status, expires_at FROM exports WHERE id = ? AND version_id = ? AND analysis_id = ?')
+    .bind(identity.exportId, id, version.analysis_id).first<Row>();
+  let parsedResponse: Row = {};
+  try { parsedResponse = claim.response_json ? JSON.parse(String(claim.response_json)) as Row : {}; }
+  catch { /* A completed claim remains non-retryable even if its saved response cannot be decoded. */ }
+  const claimCompleted = Number(claim.status || 0) === 200 && Boolean(claim.response_json);
+  let storedObject: Awaited<ReturnType<ReturnType<typeof bucket>['get']>>;
+  try { storedObject = await bucket().get(identity.r2Key); }
+  catch { throw safeError('The export status could not be confirmed.', 503, 'export_status_unavailable'); }
+  const fileGenerated = Boolean(storedObject);
+  const quotaDeducted = Boolean(exportRow) || claimCompleted;
+  if (exportRow && storedObject && exportRow.status === 'ready') {
+    const expiresAt = String(exportRow.expires_at || parsedResponse.expiresAt || '');
+    if (!expiresAt || Date.parse(expiresAt) <= Date.now()) {
+      return {
+        requestId: key, state: 'needs_support', fileGenerated: true, quotaDeducted: true, retryAllowed: false,
+        errorCode: 'export_expired', message: 'The completed export has expired. Start a new export request instead of retrying this request ID.',
+      };
+    }
+    return {
+      requestId: key, state: 'ready', fileGenerated: true, quotaDeducted: true, retryAllowed: false,
+      message: 'The export completed successfully.',
+      result: { id: identity.exportId, status: 'ready', expiresAt, downloadUrl: `/v1/resume/exports/${identity.exportId}/download` },
+    };
+  }
+  if (claimCompleted) {
+    const expiresAt = String(parsedResponse.expiresAt || '');
+    const expired = Boolean(expiresAt) && Date.parse(expiresAt) <= Date.now();
+    return {
+      requestId: key, state: 'needs_support', fileGenerated, quotaDeducted: true, retryAllowed: false,
+      errorCode: expired ? 'export_expired' : 'export_resolution_required',
+      message: expired
+        ? 'The completed export has expired. Start a new export request instead of retrying this request ID.'
+        : 'The completed export record cannot be reconciled automatically. Keep this request ID for support.',
+    };
+  }
+  if (fileGenerated || quotaDeducted || Number(claim.status || 0) === 520) {
+    return {
+      requestId: key, state: 'needs_support', fileGenerated, quotaDeducted, retryAllowed: false,
+      errorCode: 'export_resolution_required',
+      message: 'The export outcome is not safe to retry automatically. Keep this request ID for support.',
+    };
+  }
+  const retryAt = Date.parse(String(claim.updated_at || '')) + 5 * 60_000;
+  const retryAfterSeconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+  if (retryAfterSeconds === 0) {
+    return { requestId: key, state: 'retryable', fileGenerated: false, quotaDeducted: false, retryAllowed: true, errorCode: 'export_worker_interrupted', message: 'The interrupted request can be retried safely.' };
+  }
+  return {
+    requestId: key, state: 'processing', fileGenerated: false, quotaDeducted: false, retryAllowed: false,
+    retryAfterSeconds, errorCode: 'export_status_pending',
+    message: 'The original request is still within its protected processing window. Check again before retrying.',
+  };
+}
+
 export async function createExport(request: Request, id: string): Promise<Row> {
   assertMutableRequest(request);
   const session = await resumeSession(request);
@@ -739,15 +823,14 @@ export async function createExport(request: Request, id: string): Promise<Row> {
   if (!version) throw safeError('Version not found.', 404, 'not_found');
   if (version.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
-  return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner, lease) => {
+  const format = body.format as 'pdf'|'docx';
+  return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify({ template, format }), async (assertLeaseOwner, lease) => {
     const preflightUsage = await usageRow(session);
     if (Number(preflightUsage.exports_used || 0) >= 5) throw safeError('Your export allowance is exhausted.', 403, 'quota_exhausted');
     await assertLeaseOwner();
-    const format = body.format as 'pdf'|'docx';
     // A logical idempotent request always targets the same object key. If a Worker
     // stops after R2 persistence, a stale-lease retry overwrites instead of orphaning it.
-    const exportId = `exp_${(await sha256(new TextEncoder().encode(`${lease.scope}\0${lease.key}\0${lease.requestHash}`))).slice(0, 32)}`;
-    const r2Key = `resume/exports/${exportId}.${format}`;
+    const { exportId, r2Key } = await exportIdentity(lease.scope, lease.key, lease.requestHash, format);
     const logStage = (stage: string, details: Record<string, string | number> = {}): void => {
       console.info(JSON.stringify({ event: 'resume_export_stage', stage, exportId, format, template, ...details }));
     };

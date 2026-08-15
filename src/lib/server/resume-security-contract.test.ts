@@ -152,6 +152,13 @@ describe('resume backend safety contract', () => {
     expect(exportService.indexOf('await bucket().put(r2Key'))
       .toBeLessThan(exportService.indexOf('exports_used = exports_used + 1'));
   });
+  it('exposes an owner-scoped same-key export recovery query with explicit file, quota, retry, and request state', () => {
+    const route = read('src/app/v1/resume/versions/[id]/exports/route.ts');
+    expect(route).toContain('export async function GET');
+    expect(route).toContain('getExportStatus');
+    expect(service).toContain('export async function getExportStatus');
+    for (const marker of ['requestId', 'fileGenerated', 'quotaDeducted', 'retryAllowed', 'request_hash']) expect(service).toContain(marker);
+  });
   it('adds or replaces the JD on an ungenerated owned scan without spending another scan or tailoring use', () => {
     const start = service.indexOf('export async function addJobDescription');
     const end = service.indexOf('export async function deleteScan', start);

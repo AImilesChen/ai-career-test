@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { type ExportFormat, type ResumeExport, type ResumeVersion, resumeApi } from '@/lib/resume-api';
+import { type ExportFormat, type ResumeExport, type ResumeExportStatus, type ResumeVersion, resumeApi } from '@/lib/resume-api';
 import { RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
 function requestKey() { return crypto.randomUUID(); }
 const NO_DEDUCTION_EXPORT_ERRORS = new Set(['export_render_failed', 'export_storage_failed', 'export_finalization_failed']);
@@ -40,6 +40,9 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('professional');
   const [busy, setBusy] = useState('');
   const [exportErrors, setExportErrors] = useState<Partial<Record<ExportFormat, ApiError>>>({});
+  const [exportRecoveries, setExportRecoveries] = useState<Partial<Record<ExportFormat, ResumeExportStatus>>>({});
+  const [exportRequestIds, setExportRequestIds] = useState<Partial<Record<ExportFormat, string>>>({});
+  const [checkingFormat, setCheckingFormat] = useState<ExportFormat | null>(null);
   const [exportResults, setExportResults] = useState<Partial<Record<ExportFormat, ResumeExport>>>({});
   const templateBrowserRef = useRef<HTMLDivElement>(null);
   const templateTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -55,29 +58,58 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     setTemplate(nextTemplate);
     setTemplateBrowserOpen(false);
     setExportErrors({});
+    setExportRecoveries({});
+    setExportRequestIds({});
     setExportResults({});
     exportRequestKeys.current = {};
     requestAnimationFrame(() => templateTriggerRef.current?.focus());
   }
   function openTemplateBrowser(trigger: HTMLButtonElement) { templateTriggerRef.current = trigger; setTemplateBrowserOpen(true); }
   async function rescan() { setBusy('rescan'); try { const result = await resumeApi.rescanVersion(versionId, requestKey()); setVersion((current) => current ? { ...current, ...result, sourceText: result.sourceText ?? current.sourceText, acceptedText: result.acceptedText ?? current.acceptedText } : result); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Re-scan failed.', 0, 'network_error')); } finally { setBusy(''); } }
+  async function recoverExport(format: ExportFormat, idempotencyKey: string, originalError?: ApiError) {
+    setCheckingFormat(format);
+    try {
+      const recovery = await resumeApi.getExportStatus(versionId, template, format, idempotencyKey);
+      setExportRecoveries((current) => ({ ...current, [format]: recovery }));
+      if (recovery.state === 'ready' && recovery.result) {
+        setExportResults((current) => ({ ...current, [format]: recovery.result }));
+        setExportErrors((current) => ({ ...current, [format]: undefined }));
+        delete exportRequestKeys.current[format];
+        setExportRequestIds((current) => ({ ...current, [format]: undefined }));
+        try {
+          const refreshed = await resumeApi.getVersion(versionId);
+          setVersion((current) => current ? { ...current, ...refreshed, sourceText: refreshed.sourceText ?? current.sourceText, acceptedText: refreshed.acceptedText ?? current.acceptedText } : refreshed);
+        } catch { /* The recovered file remains available; usage can refresh on reload. */ }
+      } else if (originalError && recovery.errorCode) {
+        setExportErrors((current) => ({ ...current, [format]: new ApiError(recovery.message || originalError.message, originalError.status, recovery.errorCode!) }));
+      }
+    } catch { /* Keep the original error and request ID visible if confirmation is unavailable. */ }
+    finally { setCheckingFormat(null); }
+  }
   async function create(format: ExportFormat) {
     const pending = exportRequestKeys.current[format];
     const idempotencyKey = pending?.template === template ? pending.key : requestKey();
     exportRequestKeys.current[format] = { template, key: idempotencyKey };
+    setExportRequestIds((current) => ({ ...current, [format]: idempotencyKey }));
     setBusy(format);
     setExportResults((current) => ({ ...current, [format]: undefined }));
     setExportErrors((current) => ({ ...current, [format]: undefined }));
+    setExportRecoveries((current) => ({ ...current, [format]: undefined }));
     try {
       const result = await resumeApi.createExport(versionId, template, format, idempotencyKey);
       delete exportRequestKeys.current[format];
+      setExportRequestIds((current) => ({ ...current, [format]: undefined }));
       setExportResults((current) => ({ ...current, [format]: result }));
       try {
         const refreshed = await resumeApi.getVersion(versionId);
         setVersion((current) => current ? { ...current, ...refreshed, sourceText: refreshed.sourceText ?? current.sourceText, acceptedText: refreshed.acceptedText ?? current.acceptedText } : refreshed);
       } catch { /* The export handle remains valid; usage refresh can recover on reload. */ }
     } catch (caught) {
-      setExportErrors((current) => ({ ...current, [format]: caught instanceof ApiError ? caught : new ApiError('Export failed.', 0, 'network_error') }));
+      const failure = caught instanceof ApiError ? caught : new ApiError('Export failed.', 0, 'network_error');
+      setExportErrors((current) => ({ ...current, [format]: failure }));
+      if (failure.status >= 500 || ['request_failed', 'network_error', 'timeout', 'idempotency_in_progress', 'idempotency_resolution_required'].includes(failure.code)) {
+        await recoverExport(format, idempotencyKey, failure);
+      }
     } finally {
       setBusy('');
     }
@@ -111,7 +143,23 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
         <section className="resume-v5-export-bar" aria-label="Export actions">
           <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / 5 exports used</span></div></div>
           <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== ''} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
-          {(['pdf', 'docx'] as const).map((format) => exportErrors[format] && <div className="resume-v5-export-error" role="alert" key={`${format}-error`}><strong>{format.toUpperCase()} download failed</strong><span>{confirmsNoExportDeduction(exportErrors[format]!) ? `No export use was deducted. ${exportErrors[format]!.message}` : exportNeedsSupport(exportErrors[format]!) ? `Export status could not be confirmed. Do not start another export. ${exportErrors[format]!.message}` : exportCanResume(exportErrors[format]!) ? `Export status could not be confirmed. Retry ${format.toUpperCase()} to safely resume the same request. ${exportErrors[format]!.message}` : `The export request was rejected. ${exportErrors[format]!.message}`}</span>{exportNeedsSupport(exportErrors[format]!) ? <a className="btn btn-secondary" href="mailto:support@aicareertest.work">Contact support</a> : (confirmsNoExportDeduction(exportErrors[format]!) || exportCanResume(exportErrors[format]!)) ? <button className="btn btn-secondary" type="button" disabled={busy !== ''} onClick={() => void create(format)}>Retry {format.toUpperCase()}</button> : null}</div>)}
+          {(['pdf', 'docx'] as const).map((format) => {
+            const exportError = exportErrors[format];
+            if (!exportError) return null;
+            const recovery = exportRecoveries[format];
+            const requestId = exportRequestIds[format] || 'Unavailable';
+            const message = recovery?.message || (confirmsNoExportDeduction(exportError) ? `No export use was deducted. ${exportError.message}` : exportNeedsSupport(exportError) ? `Export status could not be confirmed. Do not start another export. ${exportError.message}` : exportCanResume(exportError) ? `Export status could not be confirmed. Do not retry until status can be confirmed. ${exportError.message}` : `The export request was rejected. ${exportError.message}`);
+            const canRetry = recovery ? recovery.retryAllowed : confirmsNoExportDeduction(exportError);
+            return <div className="resume-v5-export-error" role="alert" key={`${format}-error`}>
+              <strong>{format.toUpperCase()} download failed</strong>
+              <span>{message}</span>
+              <span>Error category: {recovery?.errorCode || exportError.code}</span>
+              <span>Request ID: {requestId}</span>
+              {recovery && <><span>File: {recovery.fileGenerated ? 'generated' : 'not generated'}</span><span>Quota: {recovery.quotaDeducted ? 'deducted' : 'not deducted'}</span><span>Safe retry: {recovery.retryAllowed ? 'allowed' : recovery.state === 'processing' ? 'not yet allowed' : 'requires support'}</span></>}
+              {exportNeedsSupport(exportError) || recovery?.state === 'needs_support' ? <a className="btn btn-secondary" href="mailto:support@aicareertest.work">Contact support</a> : canRetry ? <button className="btn btn-secondary" type="button" disabled={busy !== '' || checkingFormat !== null} onClick={() => void create(format)}>Retry {format.toUpperCase()}</button> : null}
+              {(recovery?.state === 'processing' || (!recovery && exportCanResume(exportError))) && <button className="btn btn-secondary" type="button" disabled={checkingFormat !== null} onClick={() => void recoverExport(format, requestId)}>{checkingFormat === format ? `Checking ${format.toUpperCase()} status…` : `Check ${format.toUpperCase()} status`}</button>}
+            </div>;
+          })}
         </section>
         {(['pdf', 'docx'] as const).map((format) => exportResults[format] && <div key={`${format}-result`} aria-label={`${format.toUpperCase()} export result`}><ExportState result={exportResults[format]!} /></div>)}
         <section className="resume-v5-compare"><header><div><p className="resume-v5-overline">Revision comparison</p><h2>Compare versions</h2></div><span>Original vs approved</span></header><div className="resume-v5-diff"><article><div><strong>Original import</strong><span>Source</span></div><pre>{version.sourceText || 'The service returned no original text for this version.'}</pre></article><article className="approved"><div><strong>Approved edits</strong><span>Current</span></div><pre>{version.acceptedText || 'No accepted version text was returned.'}</pre></article></div></section>

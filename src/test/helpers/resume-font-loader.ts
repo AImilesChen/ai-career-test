@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import type { ResumeFontAssetKey, ResumeFontLoader } from '../../lib/server/resume-pipeline';
 
 function fontPath(key: ResumeFontAssetKey): string {
-  if (key === 'latin') return 'noto-sans-regular.ttf.gz';
   return `${key.startsWith('emoji-') ? 'emoji' : 'cjk'}/${key}.ttf.gz`;
 }
 

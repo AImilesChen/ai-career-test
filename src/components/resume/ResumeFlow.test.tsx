@@ -11,7 +11,7 @@ const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@/lib/resume-api', async (original) => {
   const actual = await original<typeof import('@/lib/resume-api')>();
-  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn() } };
+  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn(), getExportStatus: vi.fn() } };
 });
 
 const mocked = vi.mocked(resumeApi);
@@ -492,15 +492,17 @@ describe('resume frontend contract states', () => {
 
   it.each([
     ['quota_exhausted', 'Your export allowance is exhausted.', 'The export request was rejected.', false],
-    ['network_error', 'The connection was interrupted.', 'Retry PDF to safely resume the same request.', true],
+    ['network_error', 'The connection was interrupted.', 'Do not retry until status can be confirmed.', false],
   ] as const)('classifies %s export failures truthfully', async (code, message, expected, retryable) => {
     mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
     mocked.createExport.mockRejectedValue(new ApiError(message, code === 'quota_exhausted' ? 403 : 0, code));
+    if (code === 'network_error') mocked.getExportStatus.mockRejectedValue(new ApiError('Status unavailable.', 503, 'export_status_unavailable'));
     render(<VersionExportView scanId="scan-1" versionId="version-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(expected);
     expect(within(alert).queryByRole('button', { name: 'Retry PDF' }) !== null).toBe(retryable);
+    if (code === 'network_error') expect(within(alert).getByRole('button', { name: 'Check PDF status' })).toBeEnabled();
   });
 
   it('shows export failures beside the persistent actions and confirms no use was deducted', async () => {
@@ -514,6 +516,27 @@ describe('resume frontend contract states', () => {
     expect(alert).toHaveTextContent('PDF rendering stopped before the file was saved.');
     expect(within(alert).getByRole('button', { name: /retry pdf/i })).toBeEnabled();
     expect(screen.queryByRole('link', { name: /open authorized download/i })).not.toBeInTheDocument();
+  });
+
+  it('automatically checks an interrupted export and shows its request ID, file, quota, and safe-retry state', async () => {
+    mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
+    mocked.createExport.mockRejectedValue(new ApiError('The private resume service could not complete this request.', 503, 'request_failed'));
+    mocked.getExportStatus.mockResolvedValue({
+      requestId: 'export-request-123', state: 'retryable', fileGenerated: false,
+      quotaDeducted: false, retryAllowed: true, errorCode: 'export_worker_interrupted',
+      message: 'The interrupted request can be retried safely.',
+    });
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('export-request-123');
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(mocked.getExportStatus).toHaveBeenCalledWith('version-1', 'modern', 'pdf', 'export-request-123'));
+    expect(alert).toHaveTextContent('Error category: export_worker_interrupted');
+    expect(alert).toHaveTextContent('Request ID: export-request-123');
+    expect(alert).toHaveTextContent('File: not generated');
+    expect(alert).toHaveTextContent('Quota: not deducted');
+    expect(alert).toHaveTextContent('Safe retry: allowed');
+    expect(within(alert).getByRole('button', { name: 'Retry PDF' })).toBeEnabled();
   });
 
   it('keeps a successful format available when the other format fails and only retries the failed format', async () => {

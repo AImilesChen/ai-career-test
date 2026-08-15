@@ -105,6 +105,22 @@ describe('resume API contract', () => {
     await expect(expired.createExport('version-1', 'modern', 'pdf', 'idem-5')).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
+  it('queries a recoverable export by the same idempotency key', async () => {
+    const fetcher = vi.fn(async () => Response.json({
+      requestId: 'export-request-123', state: 'retryable', fileGenerated: false,
+      quotaDeducted: false, retryAllowed: true, errorCode: 'export_worker_interrupted',
+      message: 'The interrupted request can be retried safely.',
+    }));
+    const api = createResumeApiClient('https://app.example', fetcher);
+    await expect(api.getExportStatus('version-1', 'modern', 'pdf', 'export-request-123')).resolves.toMatchObject({
+      requestId: 'export-request-123', state: 'retryable', fileGenerated: false, quotaDeducted: false, retryAllowed: true,
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://app.example/v1/resume/versions/version-1/exports?template=modern&format=pdf',
+      expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ 'Idempotency-Key': 'export-request-123' }) }),
+    );
+  });
+
   it('never contains a model-provider route', () => {
     const source = createResumeApiClient.toString();
     expect(source).not.toMatch(/openrouter|deepseek|openai/i);

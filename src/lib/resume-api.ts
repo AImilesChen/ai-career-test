@@ -19,6 +19,17 @@ export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
 export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
 export type ResumeExport = { id: string; status: 'queued' | 'ready' | 'failed' | 'expired' | 'revoked'; url?: string; expiresAt?: string; message?: string };
+export type ResumeExportStatus = {
+  requestId: string;
+  state: 'processing' | 'ready' | 'retryable' | 'needs_support';
+  fileGenerated: boolean;
+  quotaDeducted: boolean;
+  retryAllowed: boolean;
+  errorCode?: string;
+  message?: string;
+  retryAfterSeconds?: number;
+  result?: ResumeExport;
+};
 export type TemplateKey = ResumeTemplate;
 export type ExportFormat = 'pdf' | 'docx';
 
@@ -200,6 +211,36 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
       }
       if (!['queued', 'failed', 'expired', 'revoked'].includes(String(value.status))) throw new ApiError('The service returned an invalid export.', 502, 'invalid_response');
       return { id: value.id, status: value.status as ResumeExport['status'], message: optionalString(value.message), expiresAt: optionalString(value.expiresAt) };
+    },
+    async getExportStatus(id: string, template: TemplateKey, format: ExportFormat, idempotencyKey: string): Promise<ResumeExportStatus> {
+      const value = await request(`/v1/resume/versions/${encodeURIComponent(id)}/exports?template=${encodeURIComponent(template)}&format=${format}`, { method: 'GET', headers: idempotencyHeaders(idempotencyKey) });
+      assertRecord(value);
+      const state = String(value.state);
+      if (typeof value.requestId !== 'string' || !['processing', 'ready', 'retryable', 'needs_support'].includes(state)
+        || typeof value.fileGenerated !== 'boolean' || typeof value.quotaDeducted !== 'boolean' || typeof value.retryAllowed !== 'boolean') {
+        throw new ApiError('The export recovery response is invalid.', 502, 'invalid_response');
+      }
+      let result: ResumeExport | undefined;
+      if (value.result !== undefined) {
+        const row = value.result;
+        assertId(row);
+        const expiry = typeof row.expiresAt === 'string' ? Date.parse(row.expiresAt) : Number.NaN;
+        const expectedOrigin = new URL(resolveConfiguredBase(baseUrl)).origin;
+        let normalized: URL | undefined; try { normalized = new URL(String(row.downloadUrl), `${expectedOrigin}/`); } catch { /* rejected below */ }
+        if (row.status !== 'ready' || typeof row.downloadUrl !== 'string' || !normalized || normalized.protocol !== 'https:' || normalized.origin !== expectedOrigin || !Number.isFinite(expiry) || expiry <= Date.now()) throw new ApiError('The recovered export handle is invalid or expired.', 502, 'invalid_response');
+        result = { id: row.id, status: 'ready', url: normalized.href, expiresAt: row.expiresAt as string };
+      }
+      return {
+        requestId: value.requestId,
+        state: state as ResumeExportStatus['state'],
+        fileGenerated: value.fileGenerated,
+        quotaDeducted: value.quotaDeducted,
+        retryAllowed: value.retryAllowed,
+        errorCode: optionalString(value.errorCode),
+        message: optionalString(value.message),
+        retryAfterSeconds: typeof value.retryAfterSeconds === 'number' ? value.retryAfterSeconds : undefined,
+        result,
+      };
     },
   };
 }

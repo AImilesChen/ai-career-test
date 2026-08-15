@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib';
 import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
 import { unzipSync, strFromU8 } from 'fflate';
 import { testResumeFontLoader } from '../../test/helpers/resume-font-loader';
@@ -61,25 +62,35 @@ describe('deterministic private resume pipeline', () => {
       englishFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(englishFonts).toEqual(['latin']);
+    expect(englishFonts).toEqual([]);
 
     const mixedFonts: string[] = [];
     await buildPdf(`${resume}\n中文经历 🚀`, 'modern', async (key) => {
       mixedFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(mixedFonts[0]).toBe('latin');
     expect(mixedFonts.some((key) => key.startsWith('cjk-u'))).toBe(true);
     expect(mixedFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
+    expect(mixedFonts).not.toContain('latin');
 
     const emojiSequenceFonts: string[] = [];
     await buildPdf(`${resume}\nAvailable in 🇺🇸 · 1️⃣ · 👩‍💻`, 'modern', async (key) => {
       emojiSequenceFonts.push(key);
       return testResumeFontLoader(key);
     });
-    expect(emojiSequenceFonts[0]).toBe('latin');
     expect(emojiSequenceFonts.some((key) => key.startsWith('emoji-u'))).toBe(true);
     expect(emojiSequenceFonts.some((key) => key.startsWith('cjk-u'))).toBe(false);
+
+    const emojiSequenceText = 'Available in 🇺🇸 · 1️⃣ · 👩‍💻';
+    const emojiSequencePdf = await buildPdf(emojiSequenceText, 'modern', testResumeFontLoader);
+    const emojiSequencePdfForInspection = emojiSequencePdf.slice();
+    const emojiSequenceExtracted = (await extractPdfText(emojiSequencePdf)).text;
+    expect(emojiSequenceExtracted).toContain('Available in 🇺🇸 · 1️⃣ · 👩💻');
+    const parsedEmojiSequencePdf = await PDFDocument.load(emojiSequencePdfForInspection);
+    const decodedStreams = parsedEmojiSequencePdf.context.enumerateIndirectObjects()
+      .filter(([, object]) => object instanceof PDFRawStream)
+      .map(([, stream]) => Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString('latin1'));
+    expect(decodedStreams.some((stream) => stream.includes('<01> <200D>'))).toBe(true);
 
     const skinToneFonts: string[] = [];
     await buildPdf(`${resume}\n👩🏽‍💻`, 'modern', async (key) => {
@@ -96,7 +107,18 @@ describe('deterministic private resume pipeline', () => {
       requested.push(key);
       return testResumeFontLoader(key);
     })).rejects.toThrow('pdf_font_unsupported_character:10ffff');
-    expect(requested).toEqual(['latin']);
+    expect(requested).toEqual([]);
+  });
+
+  it('renders an English resume with common punctuation without loading or parsing a custom font', async () => {
+    const requested: string[] = [];
+    const english = `Alex Chen\nProduct Manager — AI & SaaS\nBuilt customer-facing products; improved activation by 35%.\n“Strategy, execution, and results” • alex@example.com`;
+    const pdf = await buildPdf(english, 'modern', async (key) => {
+      requested.push(key);
+      return testResumeFontLoader(key);
+    });
+    expect(requested).toEqual([]);
+    expect((await extractPdfText(pdf)).text).toContain('Alex Chen');
   });
 
   it('subsets preprocessed CJK and emoji fonts without embedding multi-megabyte font programs', async () => {

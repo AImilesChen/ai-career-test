@@ -21,14 +21,14 @@ function Decoration({ template, line }: { template: ResumeTemplate; line: Resume
   </>;
 }
 
-export function ResumeTemplatePreview({ text, template }: { text: string; template: ResumeTemplate }) {
+export function ResumeTemplatePreview({ text, template, previewOnly = false }: { text: string; template: ResumeTemplate; previewOnly?: boolean }) {
   const theme = RESUME_TEMPLATE_THEMES[template];
   const selected = RESUME_TEMPLATE_OPTIONS.find((item) => item.key === template)!;
   const accent = color(theme.accent);
   const body = color(theme.body);
-  const pages = buildResumePreviewPages(text || 'No approved version text was returned.', template);
+  const pages = buildResumePreviewPages(text || (previewOnly ? 'No original source text was returned.' : 'No approved version text was returned.'), template);
   return <section className="resume-v5-final-preview" role="region" aria-label="Final resume preview" data-template={template}>
-    <header><div><p className="resume-v5-overline">Final output preview</p><h2>{selected.name}</h2></div><span>{RESUME_PAGE_SIZE.label} · {pages.length} {pages.length === 1 ? 'page' : 'pages'}</span></header>
+    <header><div><p className="resume-v5-overline">{previewOnly ? 'Original import · Preview only' : 'Final output preview'}</p><h2>{selected.name}</h2></div><span>{RESUME_PAGE_SIZE.label} · {pages.length} {pages.length === 1 ? 'page' : 'pages'}</span></header>
     <div className="resume-v5-preview-pages">
       {pages.map((lines, pageIndex) => <figure key={`${template}-${pageIndex}`}>
         <svg viewBox={`0 0 ${RESUME_PAGE_SIZE.width} ${RESUME_PAGE_SIZE.height}`} role="img" aria-label={`Resume preview page ${pageIndex + 1} of ${pages.length}`}>
@@ -37,9 +37,9 @@ export function ResumeTemplatePreview({ text, template }: { text: string; templa
           {theme.leftRail && <rect x={theme.margin - 14} y="42" width={theme.leftRail} height="708" fill={accent} opacity=".85" />}
           {theme.rightRail && <rect x={RESUME_PAGE_SIZE.width - theme.margin + 10} y="42" width={theme.rightRail} height="708" fill={accent} opacity=".75" />}
           {theme.bottomBand && <rect y={RESUME_PAGE_SIZE.height - theme.bottomBand} width={RESUME_PAGE_SIZE.width} height={theme.bottomBand} fill={accent} />}
-          {lines.map((line, lineIndex) => <g key={`${pageIndex}-${lineIndex}`}>
+          {lines.map((line, lineIndex) => <g key={`${pageIndex}-${lineIndex}`} data-role={line.role}>
             <Decoration template={template} line={line} />
-            <text x={line.x} y={RESUME_PAGE_SIZE.height - line.y} fontFamily="Helvetica, Arial, 'Noto Sans CJK SC', sans-serif" fontSize={line.size} fill={line.heading ? accent : body}>{line.text}</text>
+            <text x={line.x} y={RESUME_PAGE_SIZE.height - line.y} fontFamily="Helvetica, Arial, 'Noto Sans CJK SC', sans-serif" fontSize={line.size} fill={line.heading || line.role === 'name' ? accent : body}>{line.text}</text>
           </g>)}
         </svg>
         <figcaption>Page {pageIndex + 1} of {pages.length}</figcaption>

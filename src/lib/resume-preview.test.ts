@@ -9,7 +9,7 @@ describe('final resume preview pagination', () => {
     const theme = RESUME_TEMPLATE_THEMES.modern;
 
     expect(pages.length).toBeGreaterThan(1);
-    expect(pages[0][0]).toMatchObject({ text: 'JANE DOE', x: theme.margin, y: theme.top, size: theme.size, heading: false });
+    expect(pages[0][0]).toMatchObject({ text: 'JANE DOE', x: theme.margin, y: theme.top, size: theme.headingSize + 6, heading: false });
     expect(pages.flat().every((line) => line.y >= theme.margin)).toBe(true);
     expect(pages[1][0].y).toBe(theme.top);
     expect(pages.flat().find((line) => line.text === 'SUMMARY')).toMatchObject({ size: theme.headingSize, heading: true });

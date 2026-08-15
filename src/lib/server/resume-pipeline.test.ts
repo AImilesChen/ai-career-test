@@ -121,6 +121,23 @@ describe('deterministic private resume pipeline', () => {
     expect((await extractPdfText(pdf)).text).toContain('Alex Chen');
   });
 
+  it('uses the shared structure roles in the PDF without changing common heading text', async () => {
+    const structured = `Alex Chen\nSeattle, WA | alex.chen@example.com\nPROFESSIONAL SUMMARY\nProduct engineer.\nCORE SKILLS\nTypeScript\nPROFESSIONAL EXPERIENCE\nSenior Engineer | Northstar Labs — Seattle, WA\nJan 2023 – Present\n• Shipped measurable outcomes.\nSELECTED PROJECTS\nAnalytics workspace`;
+    const pdf = await buildPdf(structured, 'modern', testResumeFontLoader);
+    const extracted = (await extractPdfText(pdf.slice())).text;
+    expect(extracted).toContain('PROFESSIONAL SUMMARY');
+    expect(extracted).toContain('CORE SKILLS');
+    expect(extracted).toContain('PROFESSIONAL EXPERIENCE');
+    expect(extracted).toContain('SELECTED PROJECTS');
+    const parsed = await PDFDocument.load(pdf);
+    const streams = parsed.context.enumerateIndirectObjects()
+      .filter(([, object]) => object instanceof PDFRawStream)
+      .map(([, stream]) => Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString('latin1'))
+      .join('\n');
+    expect(streams).toContain('18 Tf');
+    expect(streams).toContain('12 Tf');
+  });
+
   it('subsets preprocessed CJK and emoji fonts without embedding multi-megabyte font programs', async () => {
     const mixedText = '指导跨职能团队交付中文与英文产品体验。 🏆';
     const pdf = await buildPdf(mixedText, 'modern', testResumeFontLoader);
@@ -138,7 +155,39 @@ describe('deterministic private resume pipeline', () => {
     expect(Array.from(docx.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
     const files = unzipSync(docx);
     expect(strFromU8(files['word/document.xml'])).toContain('Ada Lovelace');
+    expect(strFromU8(files['word/styles.xml'])).toContain('ResumeSectionHeading');
     expect(extractDocxText(docx)).toContain('Software Engineer');
+  });
+
+  it('applies shared resume roles and genuine template styling to DOCX output', () => {
+    const structured = `Alex Chen\nSeattle, WA | alex.chen@example.com\nPROFESSIONAL SUMMARY\nProduct engineer.\nPROFESSIONAL EXPERIENCE\nSenior Engineer | Northstar Labs — Seattle, WA\nJan 2023 – Present\n• Shipped measurable outcomes.`;
+    const modernFiles = unzipSync(buildDocx(structured, 'modern'));
+    const classicFiles = unzipSync(buildDocx(structured, 'classic'));
+    const modernDocument = strFromU8(modernFiles['word/document.xml']);
+    const modernStyles = strFromU8(modernFiles['word/styles.xml']);
+    const classicStyles = strFromU8(classicFiles['word/styles.xml']);
+
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeName"/>');
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeContact"/>');
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeSectionHeading"/>');
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeExperienceHeading"/>');
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeMetadata"/>');
+    expect(modernDocument).toContain('<w:pStyle w:val="ResumeBullet"/>');
+    expect(modernStyles).toContain('056157');
+    expect(modernStyles).toMatch(/<w:pPr><w:keepNext\/><w:pBdr>[\s\S]*<\/w:pBdr><w:spacing[^>]*>/);
+    expect(modernStyles).toMatch(/ResumeBullet[\s\S]*<w:pPr><w:spacing[^>]*\/><w:ind[^>]*\/>/);
+    expect(modernStyles).not.toContain('<w:shd w:val="clear" w:color="auto" w:fill="056157"/>');
+    expect(modernDocument).toContain('<w:pgBorders');
+    expect(classicStyles).not.toBe(modernStyles);
+  });
+
+  it('renders every public template as a genuinely distinct DOCX preset beyond a template marker', () => {
+    const templates = ['modern', 'classic', 'minimal', 'executive', 'tech', 'career-switcher', 'graduate', 'contemporary-clean', 'sales-impact', 'project-portfolio', 'academic-research', 'one-page-focus'] as const;
+    const styleParts = templates.map((template) => {
+      const files = unzipSync(buildDocx(resume, template));
+      return strFromU8(files['word/styles.xml']);
+    });
+    expect(new Set(styleParts).size).toBe(templates.length);
   });
 
   it('renders every public template as a genuinely distinct PDF preset', async () => {

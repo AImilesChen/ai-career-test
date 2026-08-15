@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ApiError } from '@/lib/api';
 import { type ExportFormat, type ResumeExport, type ResumeExportStatus, type ResumeVersion, resumeApi } from '@/lib/resume-api';
 import { RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
@@ -13,6 +13,7 @@ function exportNeedsSupport(error: ApiError): boolean { return ['export_finaliza
 function exportCanResume(error: ApiError): boolean { return ['network_error', 'timeout', 'idempotency_in_progress', 'idempotency_lease_lost'].includes(error.code); }
 const templates = RESUME_TEMPLATE_OPTIONS;
 type TemplateFilter = 'professional' | 'leadership' | 'technical' | 'early-career' | 'all';
+type PreviewVersion = 'approved' | 'original';
 const templateFilters: ReadonlyArray<{ key: TemplateFilter; label: string }> = [
   { key: 'professional', label: 'Professional' },
   { key: 'leadership', label: 'Leadership' },
@@ -37,6 +38,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
   const [version, setVersion] = useState<ResumeVersion | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [template, setTemplate] = useState<ResumeTemplate>('modern');
+  const [previewVersion, setPreviewVersion] = useState<PreviewVersion>('approved');
   const [templateBrowserOpen, setTemplateBrowserOpen] = useState(false);
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('professional');
   const [busy, setBusy] = useState('');
@@ -66,6 +68,18 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     requestAnimationFrame(() => templateTriggerRef.current?.focus());
   }
   function openTemplateBrowser(trigger: HTMLButtonElement) { templateTriggerRef.current = trigger; setTemplateBrowserOpen(true); }
+  function selectPreviewVersion(next: PreviewVersion) { setPreviewVersion(next); }
+  function handleVersionKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next: PreviewVersion = event.key === 'Home'
+      ? 'approved'
+      : event.key === 'End'
+        ? 'original'
+        : previewVersion === 'approved' ? 'original' : 'approved';
+    selectPreviewVersion(next);
+    requestAnimationFrame(() => document.getElementById(`resume-preview-${next}`)?.focus());
+  }
   async function rescan() { setBusy('rescan'); try { const result = await resumeApi.rescanVersion(versionId, requestKey()); setVersion((current) => current ? { ...current, ...result, sourceText: result.sourceText ?? current.sourceText, acceptedText: result.acceptedText ?? current.acceptedText } : result); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Re-scan failed.', 0, 'network_error')); } finally { setBusy(''); } }
   async function recoverExport(format: ExportFormat, idempotencyKey: string, originalError?: ApiError) {
     setCheckingFormat(format);
@@ -122,6 +136,8 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
 
   const selectedTemplate = templates.find((item) => item.key === template) ?? templates[0];
   const visibleTemplates = templateFilter === 'all' ? templates : templates.filter((item) => templateCategories[item.key] === templateFilter);
+  const isOriginalPreview = previewVersion === 'original';
+  const previewText = isOriginalPreview ? version.sourceText || '' : version.acceptedText || '';
 
   return <main id="main" className="resume-v5-page"><div className="shell resume-v5-version">
     <header className="resume-v5-work-header"><div><p className="resume-v5-kicker">Version &amp; export</p><h1>Review accepted changes</h1><p>Only explicit, traceable decisions appear in this version.</p></div><span className="resume-v5-status">{version.acceptedCount ?? 0} accepted edits</span></header>
@@ -129,7 +145,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     <div className="resume-v5-version-grid">
       <aside className="resume-v5-version-rail">
         <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>◈</span></div><strong className="resume-v5-usage-number">{version.usage?.atsScans ?? '—'} / 4</strong><p>ATS scans used</p><div className="resume-v5-ledger-row"><span>Exports used</span><strong>{version.usage?.exports ?? '—'} / 5</strong></div><small>Usage totals do not automatically reset.</small></section>
-        <section className="resume-v5-panel"><h2>Version history</h2><p>Current authorized version</p><label className="resume-v5-version-option"><input checked readOnly type="radio" /><span><strong>Approved edits</strong><small>Version {version.id}</small></span></label><div className="resume-v5-version-option"><span className="resume-v5-radio"/><span><strong>Original import</strong><small>Read-only source</small></span></div></section>
+        <section className="resume-v5-panel"><h2>Version history</h2><p>Choose which version to preview</p><div className="resume-v5-version-options" role="radiogroup" aria-label="Version preview" onKeyDown={handleVersionKeys}><label className={`resume-v5-version-option ${previewVersion === 'approved' ? 'selected' : ''}`}><input id="resume-preview-approved" name="resume-preview-version" checked={previewVersion === 'approved'} onChange={() => selectPreviewVersion('approved')} type="radio" /><span><strong>Approved edits</strong><small>Current authorized version · exportable</small></span></label><label className={`resume-v5-version-option ${previewVersion === 'original' ? 'selected' : ''}`}><input id="resume-preview-original" name="resume-preview-version" checked={previewVersion === 'original'} onChange={() => selectPreviewVersion('original')} type="radio" /><span><strong>Original import</strong><small>Read-only source · preview only</small></span></label></div></section>
         <section className="resume-v5-panel resume-v5-template-picker">
           <h2>Resume template</h2>
           <div className="resume-v5-selected-template"><span aria-hidden="true">{selectedTemplate.icon}</span><div><strong>{selectedTemplate.name}</strong><small>{selectedTemplate.detail}</small></div></div>
@@ -143,7 +159,8 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
       <section className="resume-v5-version-main">
         <section className="resume-v5-export-bar" aria-label="Export actions">
           <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / 5 exports used</span></div></div>
-          <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== ''} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
+          <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== '' || isOriginalPreview} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== '' || isOriginalPreview} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
+          {isOriginalPreview && <p className="resume-v5-preview-only-note">Preview only. Switch back to Approved edits to export PDF or DOCX.</p>}
           {(['pdf', 'docx'] as const).map((format) => {
             const exportError = exportErrors[format];
             if (!exportError) return null;
@@ -163,7 +180,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
           })}
         </section>
         {(['pdf', 'docx'] as const).map((format) => exportResults[format] && <div key={`${format}-result`} aria-label={`${format.toUpperCase()} export result`}><ExportState result={exportResults[format]!} /></div>)}
-        <ResumeTemplatePreview text={version.acceptedText || ''} template={template} />
+        <ResumeTemplatePreview text={previewText} template={template} previewOnly={isOriginalPreview} />
         <details className="resume-v5-compare"><summary><div><p className="resume-v5-overline">Revision comparison</p><h2>Original vs approved</h2></div><span>Open comparison</span></summary><div className="resume-v5-diff"><article><div><strong>Original import</strong><span>Source</span></div><pre>{version.sourceText || 'The service returned no original text for this version.'}</pre></article><article className="approved"><div><strong>Approved edits</strong><span>Current</span></div><pre>{version.acceptedText || 'No accepted version text was returned.'}</pre></article></div></details>
         <section className="resume-v5-rescan"><div><p className="resume-v5-overline">Re-scan</p><h2>Check the current accepted version</h2><p>Finite usage does not reset. Ownership and active Pack access are checked again.</p></div><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void rescan()}>{busy === 'rescan' ? 'Re-scanning…' : 'Re-scan version'}</button></section>
         <div className="resume-v5-private-note"><strong>Private processing</strong><p>Resume content stays in the private workflow and is not sent to public model training paths.</p></div>

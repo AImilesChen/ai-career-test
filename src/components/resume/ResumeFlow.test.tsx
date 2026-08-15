@@ -488,6 +488,50 @@ describe('resume frontend contract states', () => {
     expect(preview).toHaveTextContent('Tech Compact');
   });
 
+  it('switches between approved and original previews while keeping the read-only source non-exportable', async () => {
+    mocked.getVersion.mockResolvedValue({
+      id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 },
+      sourceText: 'ORIGINAL RESUME\nPROFESSIONAL SUMMARY\nOriginal wording.',
+      acceptedText: 'APPROVED RESUME\nPROFESSIONAL SUMMARY\nApproved wording.',
+    });
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+
+    const versions = await screen.findByRole('radiogroup', { name: /version preview/i });
+    const approved = within(versions).getByRole('radio', { name: /approved edits/i });
+    const original = within(versions).getByRole('radio', { name: /original import/i });
+    expect(approved).toBeChecked();
+    expect(original).not.toBeChecked();
+    expect(screen.getByRole('region', { name: 'Final resume preview' })).toHaveTextContent('Approved wording.');
+
+    fireEvent.click(within(versions).getByText('Original import'));
+    expect(original).toBeChecked();
+    expect(screen.getByRole('region', { name: 'Final resume preview' })).toHaveTextContent('Original wording.');
+    expect(screen.getByRole('region', { name: 'Final resume preview' })).toHaveTextContent('Preview only');
+    expect(screen.getByText(/switch back to approved edits to export/i)).toBeInTheDocument();
+    const disabledPdf = screen.getByRole('button', { name: 'Download PDF' });
+    expect(disabledPdf).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download DOCX' })).toBeDisabled();
+    fireEvent.click(disabledPdf);
+    expect(mocked.createExport).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(versions, { key: 'ArrowUp' });
+    expect(approved).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'ArrowLeft' });
+    expect(original).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'ArrowRight' });
+    expect(approved).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'ArrowDown' });
+    expect(original).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'Home' });
+    expect(approved).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'End' });
+    expect(original).toBeChecked();
+    fireEvent.keyDown(versions, { key: 'ArrowUp' });
+    expect(approved).toBeChecked();
+    expect(screen.getByRole('region', { name: 'Final resume preview' })).toHaveTextContent('Approved wording.');
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  });
+
   it('keeps export actions visible and filters templates instead of rendering all twelve at once', async () => {
     mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
     render(<VersionExportView scanId="scan-1" versionId="version-1" />);

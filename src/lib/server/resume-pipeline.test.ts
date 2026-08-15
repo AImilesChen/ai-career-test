@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
+import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
 import { unzipSync, strFromU8 } from 'fflate';
 import { testResumeFontLoader } from '../../test/helpers/resume-font-loader';
 
@@ -76,6 +76,16 @@ describe('deterministic private resume pipeline', () => {
       return testResumeFontLoader(key);
     });
     expect(emojiSequenceFonts).toEqual(['latin', 'emoji']);
+  });
+
+  it('keeps CJK and emoji glyph programs complete so exported characters render visibly', async () => {
+    const mixedText = '指导跨职能团队交付中文与英文产品体验。 🏆';
+    const pdf = await buildPdf(mixedText, 'modern', testResumeFontLoader);
+    const pdfSize = pdf.byteLength;
+    const parsed = await extractPdfText(pdf);
+
+    expect(parsed.text).toContain(mixedText);
+    expect(pdfSize).toBeGreaterThan(2_500_000);
   });
 
   it('creates honest PDF and DOCX files containing resume text', async () => {

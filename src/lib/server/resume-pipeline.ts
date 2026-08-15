@@ -197,10 +197,10 @@ async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeF
   const latinCodePoints = new Set(latin.getCharacterSet());
   const required = requiredResumeFontKeys(text, latinCodePoints);
   const cjk = required.includes('cjk')
-    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('cjk', loader)), { subset: true })
+    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('cjk', loader)), { subset: false })
     : undefined;
   const emoji = required.includes('emoji')
-    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('emoji', loader)), { subset: true })
+    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('emoji', loader)), { subset: false })
     : undefined;
   return {
     latin,

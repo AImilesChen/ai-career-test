@@ -1,6 +1,6 @@
 import { buildDeepSeekChatRequest, resolveReportProviderConfig, type ReportProviderEnvironment } from './report-provider';
 
-export type ResumeTailoringSourceSpan = { id: string; text: string };
+export type ResumeTailoringSourceSpan = { id: string; text: string; requirementTerms?: string[] };
 export type ResumeTailoringInput = {
   sourceSpans: ResumeTailoringSourceSpan[];
   requirements: string[];
@@ -21,6 +21,18 @@ type ProviderSuggestion = {
 };
 
 type RejectionReason = 'invalid_shape' | 'unsafe_markup' | 'unsupported_number' | 'unchanged' | 'unsupported_escalation' | 'unsupported_protected_claim' | 'unsupported_token' | 'unsupported_requirement';
+export type ResumeTailoringGenerationDiagnostics = {
+  category: 'validated' | 'provider_empty' | 'validation_rejected' | 'jd_evidence_mismatch' | 'resume_evidence_insufficient';
+  attempts: number;
+  providerCandidateCount: number;
+  acceptedCandidateCount: number;
+  rejectionReasons: Partial<Record<RejectionReason, number>>;
+  fallbackUsed: boolean;
+  strategyVersion: 'evidence-map-grounded-v5';
+};
+export type ResumeTailoringGenerationResult = { suggestions: ResumeTailoringSuggestion[]; diagnostics: ResumeTailoringGenerationDiagnostics };
+export type ResumeEvidenceRequirement = { id: string; term: string };
+export type ResumeEvidenceMapping = { requirementId: string; spanIds: string[]; state: string };
 type RejectedCandidate = { sourceSpanId: string; reason: RejectionReason; unsupportedTokens?: string[] };
 type ValidationResult = { accepted: ResumeTailoringSuggestion[]; rejectionReasons: Partial<Record<RejectionReason, number>>; rejectedCandidates: RejectedCandidate[] };
 
@@ -160,7 +172,20 @@ function isSupportedTokenEdit(sourceText: string, proposedText: string): boolean
   if (sourceCommas > 0 && sourceCommas !== proposedCommas) return false;
   const sourceAnchors = canonicalAnchors(sourceText);
   const proposedAnchors = canonicalAnchors(proposedText);
-  return sourceAnchors.length === proposedAnchors.length && sourceAnchors.every((token, index) => token === proposedAnchors[index]);
+  const relationTokens = new Set(['at', 'for', 'from', 'in', 'into', 'of', 'on', 'to', 'with', 'without', 'under', 'over', 'by']);
+  const sourceProperNames = new Set([...sourceText.matchAll(/\b[A-Z][A-Za-z0-9+#.-]*\b/g)].flatMap((match) => {
+    const prefix = sourceText.slice(0, match.index || 0);
+    const sentenceInitial = !prefix.trim() || /[.!?;•]\s*$/u.test(prefix);
+    return sentenceInitial && !/^[A-Z]{2,}$/.test(match[0]) ? [] : [match[0].toLowerCase()];
+  }));
+  const sourceRelationships = sourceAnchors.filter((token) => relationTokens.has(token) || sourceProperNames.has(token));
+  const proposedRelationships = proposedAnchors.filter((token) => relationTokens.has(token) || sourceProperNames.has(token));
+  if (sourceRelationships.length !== proposedRelationships.length || sourceRelationships.some((token, index) => token !== proposedRelationships[index])) return false;
+  const countsFor = (values: string[]) => values.reduce<Record<string, number>>((counts, token) => ({ ...counts, [token]: (counts[token] || 0) + 1 }), {});
+  const sourceCounts = countsFor(sourceAnchors);
+  const proposedCounts = countsFor(proposedAnchors);
+  return Object.keys(sourceCounts).length === Object.keys(proposedCounts).length
+    && Object.entries(sourceCounts).every(([token, count]) => proposedCounts[token] === count);
 }
 
 function hasUnsupportedProperNoun(sourceText: string, proposedText: string): boolean {
@@ -203,8 +228,9 @@ function requirementTerms(jobDescription: string): string[] {
 export function buildResumeTailoringInput(resumeText: string, jobDescription: string): ResumeTailoringInput {
   const nonEmptySpans = resumeText
     .split(/\r?\n/)
-    .map((raw, index) => ({ id: `span-${index + 1}`, text: raw.trim() }))
-    .filter(({ text }) => Boolean(text));
+    .map((raw) => raw.trim())
+    .filter(Boolean)
+    .map((text, index) => ({ id: `span-${index + 1}`, text }));
   const firstNonEmptyId = nonEmptySpans[0]?.id;
   const firstSectionIndex = nonEmptySpans.findIndex(({ text }) => isSectionHeading(text));
   const sourceSpans = nonEmptySpans
@@ -215,6 +241,40 @@ export function buildResumeTailoringInput(resumeText: string, jobDescription: st
     .slice(0, 40)
     .map((span) => ({ ...span, text: span.text.slice(0, 700) }));
   return { sourceSpans, requirements: requirementTerms(jobDescription) };
+}
+
+export function buildEvidenceMappedResumeTailoringInput(
+  resumeText: string,
+  requirements: ResumeEvidenceRequirement[],
+  evidenceMappings: ResumeEvidenceMapping[],
+): ResumeTailoringInput {
+  const termByRequirementId = new Map(requirements.map((requirement) => [requirement.id, requirement.term.toLowerCase()]));
+  const termsBySpanId = new Map<string, Set<string>>();
+  for (const mapping of evidenceMappings) {
+    if (mapping.state !== 'supported') continue;
+    const term = termByRequirementId.get(mapping.requirementId);
+    if (!term) continue;
+    for (const spanId of mapping.spanIds) {
+      const terms = termsBySpanId.get(spanId) || new Set<string>();
+      terms.add(term);
+      termsBySpanId.set(spanId, terms);
+    }
+  }
+  const sourceSpans = nonEmptyResumeSpans(resumeText)
+    .filter((span) => termsBySpanId.has(span.id))
+    .slice(0, 40)
+    .map((span) => ({ ...span, text: span.text.slice(0, 700), requirementTerms: [...termsBySpanId.get(span.id)!].slice(0, 8) }));
+  return { sourceSpans, requirements: [...new Set(sourceSpans.flatMap((span) => span.requirementTerms || []))] };
+}
+
+function nonEmptyResumeSpans(resumeText: string): ResumeTailoringSourceSpan[] {
+  const spans = resumeText.split(/\r?\n/).map((raw) => raw.trim()).filter(Boolean).map((text, index) => ({ id: `span-${index + 1}`, text }));
+  const firstNonEmptyId = spans[0]?.id;
+  const firstSectionIndex = spans.findIndex(({ text }) => isSectionHeading(text));
+  return spans.filter(({ id, text }, index) => (firstSectionIndex < 0 || index > firstSectionIndex)
+    && !looksLikeContact(text)
+    && !isSectionHeading(text)
+    && !(id === firstNonEmptyId && text.split(/\s+/).length <= 5));
 }
 
 function numbers(text: string): string[] {
@@ -272,9 +332,12 @@ function validateResumeTailoringSuggestionsWithDiagnostics(input: ResumeTailorin
     if (UNSUPPORTED_FACT_PATTERNS.some((pattern) => pattern.test(proposedText) && !pattern.test(source.text))) { reject('unsupported_protected_claim', sourceSpanId); continue; }
     if (!isSupportedTokenEdit(source.text, proposedText)) { reject('unsupported_token', sourceSpanId); continue; }
 
-    const requirementTerms = Array.isArray(candidate.requirementTerms)
-      ? candidate.requirementTerms.filter((term): term is string => typeof term === 'string' && allowedRequirements.has(term.toLowerCase())).map((term) => term.toLowerCase()).slice(0, 6)
+    const requestedRequirementTerms = Array.isArray(candidate.requirementTerms)
+      ? candidate.requirementTerms.filter((term): term is string => typeof term === 'string').map((term) => term.toLowerCase()).slice(0, 8)
       : [];
+    const spanRequirements = source.requirementTerms?.length ? new Set(source.requirementTerms) : allowedRequirements;
+    if (requestedRequirementTerms.some((term) => !spanRequirements.has(term))) { reject('unsupported_requirement', sourceSpanId); continue; }
+    const requirementTerms = (requestedRequirementTerms.length ? requestedRequirementTerms : [...spanRequirements]).slice(0, 6);
     seen.add(sourceSpanId);
     accepted.push({ sourceSpanId, sourceText: source.text, proposedText, rationale, requirementTerms });
   }
@@ -292,36 +355,70 @@ function parseProviderContent(content: unknown): ProviderSuggestion[] {
   return Array.isArray(parsed.suggestions) ? parsed.suggestions as ProviderSuggestion[] : [];
 }
 
-export async function generateResumeTailoringSuggestions(
-  resumeText: string,
-  jobDescription: string,
+function deterministicFallback(input: ResumeTailoringInput): ResumeTailoringSuggestion[] {
+  const raw: ProviderSuggestion[] = [];
+  const replacements: Array<[RegExp, string]> = [
+    [/^([•◦▪●*\-–—]\s*)?built\b/i, '$1Developed'],
+    [/^([•◦▪●*\-–—]\s*)?created\b/i, '$1Developed'],
+    [/^([•◦▪●*\-–—]\s*)?worked with\b/i, '$1Collaborated with'],
+    [/^([•◦▪●*\-–—]\s*)?improved\b/i, '$1Enhanced'],
+  ];
+  for (const span of input.sourceSpans) {
+    for (const [pattern, replacement] of replacements) {
+      if (!pattern.test(span.text)) continue;
+      const proposedText = span.text.replace(pattern, replacement);
+      raw.push({
+        sourceSpanId: span.id,
+        proposedText,
+        rationale: 'Uses an evidence-preserving professional action verb while keeping the source facts unchanged.',
+        requirementTerms: span.requirementTerms || [],
+      });
+      break;
+    }
+    if (raw.length >= 3) break;
+  }
+  return validateResumeTailoringSuggestionsWithDiagnostics(input, raw).accepted;
+}
+
+function generationDiagnostics(
+  category: ResumeTailoringGenerationDiagnostics['category'],
+  attempts: number,
+  providerCandidateCount: number,
+  acceptedCandidateCount: number,
+  rejectionReasons: Partial<Record<RejectionReason, number>>,
+  fallbackUsed: boolean,
+): ResumeTailoringGenerationDiagnostics {
+  return { category, attempts, providerCandidateCount, acceptedCandidateCount, rejectionReasons, fallbackUsed, strategyVersion: 'evidence-map-grounded-v5' };
+}
+
+export async function generateResumeTailoringResult(
+  input: ResumeTailoringInput,
   environment: ReportProviderEnvironment,
   fetcher: typeof fetch = fetch,
-): Promise<ResumeTailoringSuggestion[]> {
-  const input = buildResumeTailoringInput(resumeText, jobDescription);
+  allowDeterministicFallback = true,
+): Promise<ResumeTailoringGenerationResult> {
   if (!input.sourceSpans.length || !input.requirements.length) {
+    const category = !input.sourceSpans.length ? 'resume_evidence_insufficient' : 'jd_evidence_mismatch';
+    const diagnostics = generationDiagnostics(category, 0, 0, 0, {}, false);
     console.info('resume_tailoring_generation', {
-      outcome: 'no_safe_suggestions',
-      category: !input.sourceSpans.length ? 'resume_evidence_insufficient' : 'jd_evidence_mismatch',
-      attempts: 0,
-      providerSuggestionCount: 0,
-      acceptedSuggestionCount: 0,
-      rejectionReasons: {},
+      outcome: 'no_safe_suggestions', category, attempts: 0, providerSuggestionCount: 0,
+      acceptedSuggestionCount: 0, rejectionReasons: {},
     });
-    return [];
+    return { suggestions: [], diagnostics };
   }
   const { apiKey, apiBase, model } = resolveReportProviderConfig(environment);
   const basePrompt = [
     'Return strict JSON with this shape: {"suggestions":[{"sourceSpanId":"span-1","proposedText":"...","rationale":"...","requirementTerms":["..."]}]}.',
-    'Improve only the supplied resume spans for clarity, ATS readability, and relevance to the supplied requirement terms.',
-    'Every suggestion must cite exactly one sourceSpanId. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
-    'To pass validation, preserve every factual claim. Ordinary professional wording, grammatical variants, and ATS-friendly job-description phrasing are allowed when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement.',
-    'Prefer minimal rewrites that keep every other content word and relation-bearing preposition. Use only these grounded verb families when the source already contains a member: built/developed/created; worked with/collaborated/partnered/coordinated; improved/reduced/optimized; responsible for/delivered. Grammatical inflections are allowed, but do not combine, split, reorder, or borrow facts across source spans.',
-    'Do not output markdown or HTML. Formatting-only edits (bullets, whitespace, punctuation, or capitalization) are not material suggestions. Never return a suggestion whose rationale says no change is needed. Return at most 8 material suggestions; return an empty array when no safe improvement exists.',
+    'The supplied source spans come only from Supported Evidence Map rows. Each span includes the only requirementTerms it may support. Do not use or infer any missing-evidence requirement.',
+    'Improve only the supplied resume spans for clarity, ATS readability, and relevance to their bound supported requirement terms.',
+    'Every suggestion must cite exactly one sourceSpanId and at least one requirement term bound to that span. Preserve the source meaning. Never invent metrics, employers, titles, leadership, scope, skills, dates, credentials, or achievements.',
+    'To pass validation, preserve every factual claim. Ordinary professional wording, grammatical variants, active voice, connectors, and ATS-friendly phrasing are allowed when they do not add a new metric, employer, title, leadership claim, scope, skill, date, credential, or achievement.',
+    'Prefer minimal rewrites that keep every other content word and relation-bearing preposition unless grammar requires a safe reordering. Use only these grounded verb families when the source already contains a member: built/developed/created; worked with/collaborated/partnered/coordinated; improved/reduced/optimized; responsible for/delivered. Grammatical inflections are allowed, but do not combine, split, or borrow facts across source spans.',
+    'Do not output markdown or HTML. Formatting-only edits are not material suggestions. Never return a suggestion whose rationale says no change is needed. Return at most 6 material suggestions; return an empty array when no safe improvement exists.',
     JSON.stringify(input),
   ].join('\n');
   const aggregateReasons: Partial<Record<RejectionReason, number>> = {};
-  let providerSuggestionCount = 0;
+  let providerCandidateCount = 0;
   let previousFeedback: RejectedCandidate[] = [];
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -332,40 +429,53 @@ export async function generateResumeTailoringSuggestions(
     let response: Response;
     try {
       response = await fetcher(`${apiBase}/chat/completions`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),
       });
-    } catch {
-      throw new Error('resume_ai_provider_unavailable');
-    }
+    } catch { throw new Error('resume_ai_provider_unavailable'); }
     if (!response.ok) throw new Error('resume_ai_provider_unavailable');
     try {
       const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
       const raw = parseProviderContent(payload.choices?.[0]?.message?.content);
-      providerSuggestionCount += raw.length;
+      providerCandidateCount += raw.length;
       const result = validateResumeTailoringSuggestionsWithDiagnostics(input, raw);
       for (const [reason, count] of Object.entries(result.rejectionReasons)) {
         aggregateReasons[reason as RejectionReason] = (aggregateReasons[reason as RejectionReason] || 0) + Number(count);
       }
-      if (result.accepted.length) return result.accepted;
+      if (result.accepted.length) {
+        return { suggestions: result.accepted, diagnostics: generationDiagnostics('validated', attempt, providerCandidateCount, result.accepted.length, aggregateReasons, false) };
+      }
       previousFeedback = result.rejectedCandidates;
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('resume_ai_')) throw error;
       throw new Error('resume_ai_invalid_response');
+    }
+  }
+
+  if (allowDeterministicFallback) {
+    const fallback = deterministicFallback(input);
+    if (fallback.length) {
+      return { suggestions: fallback, diagnostics: generationDiagnostics('validated', 2, providerCandidateCount, fallback.length, aggregateReasons, true) };
     }
   }
   const sourceTokenSet = new Set(input.sourceSpans.flatMap((span) => tokens(span.text)));
   const requirementTokenSet = new Set(input.requirements.flatMap((requirement) => tokens(requirement)));
   const jdEvidenceMismatch = requirementTokenSet.size > 0 && ![...requirementTokenSet].some((token) => sourceTokenSet.has(token));
+  const category = providerCandidateCount === 0 ? 'provider_empty' : jdEvidenceMismatch ? 'jd_evidence_mismatch' : 'validation_rejected';
+  const diagnostics = generationDiagnostics(category, 2, providerCandidateCount, 0, aggregateReasons, false);
   console.info('resume_tailoring_generation', {
-    outcome: 'no_safe_suggestions',
-    category: providerSuggestionCount === 0 ? 'provider_empty' : jdEvidenceMismatch ? 'jd_evidence_mismatch' : 'validation_rejected',
-    attempts: 2,
-    providerSuggestionCount,
-    acceptedSuggestionCount: 0,
-    rejectionReasons: aggregateReasons,
-    rejectedCandidates: previousFeedback,
+    outcome: 'no_safe_suggestions', category, attempts: 2, providerSuggestionCount: providerCandidateCount,
+    acceptedSuggestionCount: 0, rejectionReasons: aggregateReasons, rejectedCandidates: previousFeedback,
   });
-  return [];
+  return { suggestions: [], diagnostics };
+}
+
+export async function generateResumeTailoringSuggestions(
+  resumeText: string,
+  jobDescription: string,
+  environment: ReportProviderEnvironment,
+  fetcher: typeof fetch = fetch,
+): Promise<ResumeTailoringSuggestion[]> {
+  const result = await generateResumeTailoringResult(buildResumeTailoringInput(resumeText, jobDescription), environment, fetcher, false);
+  return result.suggestions;
 }

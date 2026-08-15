@@ -1,11 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildResumeTailoringInput, generateResumeTailoringSuggestions, validateResumeTailoringSuggestions } from './resume-tailoring-provider';
+import { buildEvidenceMappedResumeTailoringInput, buildResumeTailoringInput, generateResumeTailoringResult, generateResumeTailoringSuggestions, validateResumeTailoringSuggestions } from './resume-tailoring-provider';
 
 const resume = `Ada Lovelace\nada@example.com\n+1 555 123 4567\nExperience\nSoftware Engineer — Analytical Engines\nResponsible for reliable TypeScript services that reduced latency by 35%.\nEducation\nBSc Computer Science`;
 const jd = `We need a software engineer with TypeScript, API, and leadership experience.`;
 const environment = { DEEPSEEK_API_KEY: 'test-key', DEEPSEEK_BASE_URL: 'https://api.deepseek.com', DEEPSEEK_MODEL: 'deepseek-v4-pro' };
 
 describe('DeepSeek resume tailoring provider', () => {
+  it('builds generation input only from supported Evidence Map rows and binds each span to its supported requirements', () => {
+    const input = buildEvidenceMappedResumeTailoringInput(
+      'Experience\nBuilt customer-facing software.\nUsed Kubernetes in production.',
+      [{ id: 'req-1', term: 'software' }, { id: 'req-2', term: 'kubernetes' }],
+      [
+        { requirementId: 'req-1', spanIds: ['span-2'], state: 'supported' },
+        { requirementId: 'req-2', spanIds: ['span-3'], state: 'missing_evidence' },
+      ],
+    );
+    expect(input.requirements).toEqual(['software']);
+    expect(input.sourceSpans).toEqual([{ id: 'span-2', text: 'Built customer-facing software.', requirementTerms: ['software'] }]);
+    expect(JSON.stringify(input)).not.toContain('Kubernetes');
+  });
+
   it('builds a minimal provider payload without contact data or the raw JD', () => {
     const input = buildResumeTailoringInput(`\n${resume}`, jd);
     const serialized = JSON.stringify(input);
@@ -107,6 +121,20 @@ describe('DeepSeek resume tailoring provider', () => {
       rationale: 'Improves ATS readability while preserving the supported teams, work, and application delivery.',
       requirementTerms: ['customer', 'software', 'application', 'product', 'design'],
     }])).toHaveLength(1);
+  });
+
+  it('allows safe word-order changes while preserving every fact, count, and relationship marker', () => {
+    const input = buildResumeTailoringInput(
+      'Experience\nBuilt customer-facing software applications for product teams.',
+      'Build customer-facing software applications for product teams.',
+    );
+    const accepted = validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: 'span-2',
+      proposedText: 'For product teams, developed customer-facing software applications.',
+      rationale: 'Uses active, ATS-friendly phrasing without changing the supported fact.',
+      requirementTerms: ['software'],
+    }]);
+    expect(accepted).toHaveLength(1);
   });
 
   it('allows only one-for-one equivalent professional action verb replacements', () => {
@@ -320,6 +348,33 @@ describe('DeepSeek resume tailoring provider', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(log).toHaveBeenCalledWith('resume_tailoring_generation', expect.objectContaining({ category: 'provider_empty', attempts: 2, providerSuggestionCount: 0 }));
     log.mockRestore();
+  });
+
+  it('uses a validated deterministic fallback after two empty provider responses and reports privacy-safe diagnostics', async () => {
+    const input = buildEvidenceMappedResumeTailoringInput(
+      'Experience\nBuilt customer-facing software applications.',
+      [{ id: 'req-1', term: 'software' }, { id: 'req-2', term: 'application' }],
+      [
+        { requirementId: 'req-1', spanIds: ['span-2'], state: 'supported' },
+        { requirementId: 'req-2', spanIds: ['span-2'], state: 'supported' },
+      ],
+    );
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }));
+    const result = await generateResumeTailoringResult(input, environment, fetcher as typeof fetch);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.suggestions).toEqual([expect.objectContaining({
+      sourceSpanId: 'span-2',
+      proposedText: 'Developed customer-facing software applications.',
+      requirementTerms: ['software', 'application'],
+    })]);
+    expect(result.diagnostics).toEqual(expect.objectContaining({
+      category: 'validated',
+      attempts: 2,
+      providerCandidateCount: 0,
+      acceptedCandidateCount: 1,
+      fallbackUsed: true,
+    }));
+    expect(JSON.stringify(result.diagnostics)).not.toContain('customer-facing');
   });
 
   it('records insufficient parsed resume evidence without calling the provider', async () => {

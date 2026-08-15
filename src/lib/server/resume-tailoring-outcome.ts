@@ -1,5 +1,5 @@
 export type TailoringOutcome = 'needs_more_detail' | 'already_matched';
-export const TAILORING_POLICY_VERSION = 'deepseek-v4-pro-grounded-v4';
+export const TAILORING_POLICY_VERSION = 'deepseek-v4-pro-grounded-v5';
 
 export const RECORD_TAILORING_OUTCOME_SQL = `
 UPDATE analyses

@@ -4,7 +4,7 @@ import { env } from './env';
 import { getSession, type Session } from './session';
 import { inspectResumeUpload, RESUME_MAX_BYTES } from './resume-contract';
 import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, renderAcceptedVersion, type PipelineSuggestion } from './resume-pipeline';
-import { generateResumeTailoringSuggestions } from './resume-tailoring-provider';
+import { buildEvidenceMappedResumeTailoringInput, generateResumeTailoringResult, type ResumeTailoringGenerationDiagnostics } from './resume-tailoring-provider';
 import { DELETE_STALE_TAILORING_GENERATION_REPLAY_SQL } from './resume-tailoring-replay';
 import { TAILORING_POLICY_VERSION, tailoringOutcomeFor, tailoringStatusFor } from './resume-tailoring-outcome';
 
@@ -513,6 +513,12 @@ async function requirementLabelsFor(scanId: string): Promise<Map<string, string>
     return new Map(requirements.flatMap((requirement) => typeof requirement.id === 'string' && typeof requirement.term === 'string' ? [[requirement.id, requirement.term] as const] : []));
   } catch { return new Map(); }
 }
+async function persistTailoringGenerationDiagnostics(scanId: string, jdHash: string, diagnostics: ResumeTailoringGenerationDiagnostics): Promise<void> {
+  const recordedAt = nowIso();
+  const privacySafe = JSON.stringify({ ...diagnostics, recordedAt });
+  await db().prepare("UPDATE analyses SET diagnostic_json = json_set(CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '{}' END, '$.tailoringGeneration', json(?)), updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
+    .bind(privacySafe, recordedAt, scanId, scanId, jdHash, scanId).run();
+}
 async function requirementResultsFor(scanId: string, requirementLabels: Map<string, string>): Promise<{ matchedRequirements: Row[]; evidenceGaps: Array<{ id: string; label: string; rationale: string; state: 'missing_evidence' | 'ambiguous' }>; actionableEvidenceGaps: ReturnType<typeof buildActionableEvidenceGaps> }> {
   const result = await db().prepare("SELECT id, jd_requirement_id, state, rationale FROM evidence_mappings WHERE analysis_id = ? AND state IN ('supported', 'missing_evidence', 'ambiguous') ORDER BY created_at").bind(scanId).all<Row>();
   const toResult = (row: Row) => ({
@@ -572,21 +578,37 @@ export async function tailor(request: Request, id: string): Promise<Row> {
       return { id: `tailor:${id}`, scanId: id, status: 'quota_exhausted', suggestions: [], versionId: null, usage: quotaDto(preflightUsage), lineage: { scanId: id, versionId: null } };
     }
     const source = await db().prepare('SELECT d.parsed_text FROM resume_documents d WHERE d.id = ?').bind(scan.document_id).first<Row>();
-    const jd = await db().prepare('SELECT id, encrypted_text, normalized_hash FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
+    const jd = await db().prepare('SELECT id, encrypted_text, normalized_hash, requirements_json FROM job_descriptions WHERE scan_id = ?').bind(id).first<Row>();
     if (!source?.parsed_text || !jd?.encrypted_text) throw safeError('A parsed resume and job description are required.', 409, 'tailoring_source_missing');
-    let generated;
+    let evidenceRequirements: Array<{ id: string; term: string }>;
     try {
-      generated = await generateResumeTailoringSuggestions(String(source.parsed_text), String(jd.encrypted_text), env());
+      const parsed = JSON.parse(String(jd.requirements_json || '[]')) as Array<{ id?: unknown; term?: unknown }>;
+      evidenceRequirements = parsed.flatMap((requirement) => typeof requirement.id === 'string' && typeof requirement.term === 'string' ? [{ id: requirement.id, term: requirement.term }] : []);
+    } catch { evidenceRequirements = []; }
+    const evidenceRows = await db().prepare("SELECT jd_requirement_id, resume_span_ids, state FROM evidence_mappings WHERE analysis_id = ? AND state = 'supported' ORDER BY created_at").bind(id).all<Row>();
+    const evidenceMappings = evidenceRows.results.flatMap((row) => {
+      try {
+        const spanIds = JSON.parse(String(row.resume_span_ids || '[]')) as unknown;
+        return typeof row.jd_requirement_id === 'string' && Array.isArray(spanIds) && spanIds.every((spanId) => typeof spanId === 'string')
+          ? [{ requirementId: row.jd_requirement_id, spanIds: spanIds as string[], state: String(row.state) }]
+          : [];
+      } catch { return []; }
+    });
+    const tailoringInput = buildEvidenceMappedResumeTailoringInput(String(source.parsed_text), evidenceRequirements, evidenceMappings);
+    let generation;
+    try {
+      generation = await generateResumeTailoringResult(tailoringInput, env());
     } catch (error) {
       const code = error instanceof Error ? error.message : 'resume_ai_provider_unavailable';
       throw safeError('AI tailoring is temporarily unavailable. Your allowance was not used.', 503, code === 'resume_ai_invalid_response' ? code : 'resume_ai_provider_unavailable');
     }
+    const generated = generation.suggestions;
     await assertLeaseOwner();
     if (!generated.length) {
+      await persistTailoringGenerationDiagnostics(id, String(jd.normalized_hash), generation.diagnostics);
       throw safeError('We could not generate a validated draft. Your allowance was not used.', 503, 'resume_ai_no_safe_suggestions');
     }
-    const mapped = mapEvidence(String(source.parsed_text), String(jd.encrypted_text));
-    const requirementIdsByTerm = new Map(mapped.requirements.map((requirement) => [requirement.term, requirement.id]));
+    const requirementIdsByTerm = new Map(evidenceRequirements.map((requirement) => [requirement.term.toLowerCase(), requirement.id]));
     const rows = generated.map((proposal) => ({
       id: generateId('sug'),
       sourceSpanIds: [proposal.sourceSpanId],
@@ -605,6 +627,8 @@ export async function tailor(request: Request, id: string): Promise<Row> {
         .bind(reservationStatus, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, subject(session), jd.id, id, jd.normalized_hash),
       env().DB.prepare("UPDATE resume_usage_ledger SET tailoring_used = tailoring_used + 1, updated_at = ? WHERE subject_key = ? AND tailoring_used < 3 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
         .bind(now, subject(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
+      env().DB.prepare("UPDATE analyses SET diagnostic_json = json_set(CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '{}' END, '$.tailoringGeneration', json(?)), updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
+        .bind(JSON.stringify({ ...generation.diagnostics, recordedAt: now }), now, id, jd.id, id, jd.normalized_hash, id),
       ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
         .bind(proposal.id, id, JSON.stringify(proposal.sourceSpanIds), JSON.stringify(proposal.requirementIds), proposal.sourceText, proposal.proposedText, proposal.rationale, TAILORING_POLICY_VERSION, now, jd.id, id, jd.normalized_hash, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)),
       env().DB.prepare("INSERT INTO versions (id, analysis_id, content_hash, content_text, accepted_count, status, created_at, updated_at) SELECT ?, ?, ?, ?, 0, 'version_ready', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
@@ -612,7 +636,7 @@ export async function tailor(request: Request, id: string): Promise<Row> {
     ]);
     if (persisted.some((result) => !result.meta?.changes)) throw safeError('The target or allowance changed while suggestions were being generated. Your allowance was not used.', 409, 'scan_state_changed');
     const quota = quotaDto(await usageRow(session));
-    const { matchedRequirements, evidenceGaps } = await requirementResultsFor(id, new Map(mapped.requirements.map((requirement) => [requirement.id, requirement.term])));
+    const { matchedRequirements, evidenceGaps } = await requirementResultsFor(id, new Map(evidenceRequirements.map((requirement) => [requirement.id, requirement.term])));
     return { id: `tailor:${id}`, scanId: id, status: 'ready', suggestions: rows.map((row) => ({ ...row, decision: 'proposed' })), matchedRequirements, evidenceGaps, versionId, generation: { provider: 'DeepSeek', model: 'deepseek-v4-pro', validated: true }, usage: quota, lineage: { scanId: id, versionId } };
   });
 }

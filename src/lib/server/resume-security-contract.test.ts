@@ -10,6 +10,8 @@ describe('resume backend safety contract', () => {
   const recoveryMigration = read('migrations/0005_resume_release_recovery.sql');
   const unifiedScanMigration = read('migrations/0027_resume_pack_unified_scans.sql');
   const service = read('src/lib/server/resume.ts');
+  const provider = read('src/lib/server/resume-tailoring-provider.ts');
+  const reportProvider = read('src/lib/server/report-provider.ts');
   const tailoringOutcome = read('src/lib/server/resume-tailoring-outcome.ts');
 
   it('uses additive persistence for every PRD resume entity and audit/idempotency controls', () => {
@@ -19,19 +21,25 @@ describe('resume backend safety contract', () => {
   });
   it('keeps resume parsing and exports local while delegating only tailoring to the guarded DeepSeek module', () => {
     expect(service).not.toMatch(/openrouter|openai|fetch\s*\(/i);
-    expect(service).toContain('generateResumeTailoringSuggestions');
-    expect(service).toContain("policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?");
+    expect(service).toContain('generateResumeTailoringResult');
+    expect(service).toContain('buildEvidenceMappedResumeTailoringInput');
+    expect(reportProvider).toContain("https://api.deepseek.com");
+    expect(provider).toContain('The supplied source spans come only from Supported Evidence Map rows.');
     expect(service).toContain('TAILORING_POLICY_VERSION');
-    expect(tailoringOutcome).toContain("deepseek-v4-pro-grounded-v4");
+    expect(tailoringOutcome).toContain("deepseek-v4-pro-grounded-v5");
     expect(service).toContain('AI tailoring is temporarily unavailable. Your allowance was not used.');
     expect(service).toContain("'resume_ai_no_safe_suggestions'");
+    expect(service).toContain("'$.tailoringGeneration'");
+    expect(provider).toContain('providerCandidateCount');
+    expect(provider).toContain('acceptedCandidateCount');
+    expect(provider).toContain('rejectionReasons');
     expect(tailoringOutcome).toContain("'$.tailoringOutcome'");
     expect(tailoringOutcome).toContain('EXISTS (');
     expect(tailoringOutcome).toContain('WHERE scan_id = ? AND normalized_hash = ?');
     expect(service).toContain('single-generation:${id}');
     expect(service).toContain('resume:tailor-generation:${id}');
-    expect(service.indexOf('const preflightUsage = await usageRow(session)')).toBeLessThan(service.indexOf('generated = await generateResumeTailoringSuggestions'));
-    expect(service.indexOf('generated = await generateResumeTailoringSuggestions')).toBeLessThan(service.indexOf('tailoring_used = tailoring_used + 1'));
+    expect(service.indexOf('const preflightUsage = await usageRow(session)')).toBeLessThan(service.indexOf('generation = await generateResumeTailoringResult'));
+    expect(service.indexOf('generation = await generateResumeTailoringResult')).toBeLessThan(service.indexOf('tailoring_used = tailoring_used + 1'));
     expect(service).toContain('extractPdfText');
     expect(service).toContain('extractDocxText');
     expect(service).toContain('buildPdf');
@@ -144,7 +152,7 @@ describe('resume backend safety contract', () => {
     expect(read('src/app/api/v1/resume/scans/[id]/route.ts')).toContain('GET, PATCH, DELETE');
   });
   it('does not persist or charge generated suggestions when the target changes during the provider call', () => {
-    expect(service).toContain("SELECT id, encrypted_text, normalized_hash FROM job_descriptions WHERE scan_id = ?");
+    expect(service).toContain("SELECT id, encrypted_text, normalized_hash, requirements_json FROM job_descriptions WHERE scan_id = ?");
     expect(service).toContain("WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?)");
     expect(service).toContain("if (persisted.some((result) => !result.meta?.changes))");
     expect(service).toContain("tailoring_used = tailoring_used + 1");

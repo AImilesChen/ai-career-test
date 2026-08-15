@@ -462,6 +462,32 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText(/original and proposed wording/i)).toBeInTheDocument();
   });
 
+  it('shows the approved resume as the primary final-output preview and keeps comparison collapsed', async () => {
+    mocked.getVersion.mockResolvedValue({
+      id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 },
+      sourceText: 'ORIGINAL SOURCE ONLY', acceptedText: 'JANE DOE\nSUMMARY\nApproved product leader.\nEXPERIENCE\n• Shipped measurable outcomes.',
+    });
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+
+    const preview = await screen.findByRole('region', { name: 'Final resume preview' });
+    expect(preview).toHaveAttribute('data-template', 'modern');
+    expect(preview).toHaveTextContent('Modern Professional');
+    expect(preview).toHaveTextContent('US Letter');
+    expect(preview).toHaveTextContent('Approved product leader.');
+    expect(preview).not.toHaveTextContent('ORIGINAL SOURCE ONLY');
+
+    const comparison = screen.getByText('Original vs approved').closest('details');
+    expect(comparison).not.toBeNull();
+    expect(comparison).not.toHaveAttribute('open');
+
+    fireEvent.click(screen.getByRole('button', { name: /change template/i }));
+    const selector = screen.getByRole('region', { name: /template browser/i });
+    fireEvent.click(within(selector).getByRole('button', { name: 'Technical' }));
+    fireEvent.click(within(selector).getByText('Tech Compact'));
+    expect(preview).toHaveAttribute('data-template', 'tech');
+    expect(preview).toHaveTextContent('Tech Compact');
+  });
+
   it('keeps export actions visible and filters templates instead of rendering all twelve at once', async () => {
     mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
     render(<VersionExportView scanId="scan-1" versionId="version-1" />);

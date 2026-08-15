@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { type ExportFormat, type ResumeExport, type ResumeExportStatus, type ResumeVersion, resumeApi } from '@/lib/resume-api';
 import { RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
+import { ResumeTemplatePreview } from './ResumeTemplatePreview';
 function requestKey() { return crypto.randomUUID(); }
 const NO_DEDUCTION_EXPORT_ERRORS = new Set(['export_render_failed', 'export_storage_failed', 'export_finalization_failed']);
 function confirmsNoExportDeduction(error: ApiError): boolean { return NO_DEDUCTION_EXPORT_ERRORS.has(error.code); }
@@ -162,7 +163,8 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
           })}
         </section>
         {(['pdf', 'docx'] as const).map((format) => exportResults[format] && <div key={`${format}-result`} aria-label={`${format.toUpperCase()} export result`}><ExportState result={exportResults[format]!} /></div>)}
-        <section className="resume-v5-compare"><header><div><p className="resume-v5-overline">Revision comparison</p><h2>Compare versions</h2></div><span>Original vs approved</span></header><div className="resume-v5-diff"><article><div><strong>Original import</strong><span>Source</span></div><pre>{version.sourceText || 'The service returned no original text for this version.'}</pre></article><article className="approved"><div><strong>Approved edits</strong><span>Current</span></div><pre>{version.acceptedText || 'No accepted version text was returned.'}</pre></article></div></section>
+        <ResumeTemplatePreview text={version.acceptedText || ''} template={template} />
+        <details className="resume-v5-compare"><summary><div><p className="resume-v5-overline">Revision comparison</p><h2>Original vs approved</h2></div><span>Open comparison</span></summary><div className="resume-v5-diff"><article><div><strong>Original import</strong><span>Source</span></div><pre>{version.sourceText || 'The service returned no original text for this version.'}</pre></article><article className="approved"><div><strong>Approved edits</strong><span>Current</span></div><pre>{version.acceptedText || 'No accepted version text was returned.'}</pre></article></div></details>
         <section className="resume-v5-rescan"><div><p className="resume-v5-overline">Re-scan</p><h2>Check the current accepted version</h2><p>Finite usage does not reset. Ownership and active Pack access are checked again.</p></div><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void rescan()}>{busy === 'rescan' ? 'Re-scanning…' : 'Re-scan version'}</button></section>
         <div className="resume-v5-private-note"><strong>Private processing</strong><p>Resume content stays in the private workflow and is not sent to public model training paths.</p></div>
       </section>

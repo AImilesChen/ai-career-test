@@ -12,7 +12,7 @@ vi.mock('./session', async () => {
 });
 
 import { env } from './env';
-import { claimAnonymousResumeResources, consumeResumeScanAllowance, createScan, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
+import { claimAnonymousResumeResources, consumeResumeScanAllowance, createExport, createScan, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
 
 type Ledger = {
   subject_key: string;
@@ -147,10 +147,201 @@ function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
   return { DB: new ClaimSqliteDb(file), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+function exportDb(): {
+  DB: ClaimSqliteDb;
+  bucket: { put(key: string, value: Uint8Array): Promise<void>; get(): Promise<null>; delete(key: string): Promise<void> };
+  controls: { failPut: boolean; puts: number; deletes: number };
+  cleanup: () => void;
+} {
+  const dir = mkdtempSync(path.join(tmpdir(), 'resume-export-'));
+  const file = path.join(dir, 'export.sqlite');
+  execFileSync('sqlite3', [file, `
+    CREATE TABLE analyses(id TEXT PRIMARY KEY, owner_session_id TEXT, owner_user_id TEXT, status TEXT NOT NULL);
+    CREATE TABLE versions(id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, content_text TEXT NOT NULL, content_hash TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT);
+    CREATE TABLE exports(id TEXT PRIMARY KEY, version_id TEXT NOT NULL, analysis_id TEXT NOT NULL, r2_key TEXT NOT NULL, template TEXT NOT NULL, format TEXT NOT NULL, content_hash TEXT NOT NULL, status TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE resume_idempotency_keys(scope TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, lease_token TEXT, PRIMARY KEY(scope, key));
+    CREATE TABLE resume_object_deletions(r2_key TEXT PRIMARY KEY, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
+    INSERT INTO analyses VALUES ('scan-1', 'session-1', NULL, 'version_ready');
+    INSERT INTO versions VALUES ('version-1', 'scan-1', 'Ada Lovelace\nExperience\nBuilt reliable systems.', 'hash-1', 'version_ready', '2026-07-23T11:50:00.000Z');
+    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 0, 0, 0, 0, 0, 'active', '2026-07-23T11:50:00.000Z', 0);
+  `]);
+  const objects = new Map<string, Uint8Array>();
+  const database = new ClaimSqliteDb(file);
+  const controls = { failPut: false, puts: 0, deletes: 0 };
+  const bucket = {
+    async put(key: string, value: Uint8Array) {
+      controls.puts += 1;
+      if (controls.failPut) throw new Error('storage unavailable');
+      objects.set(key, value);
+    },
+    async get() { return null; },
+    async delete(key: string) { controls.deletes += 1; objects.delete(key); },
+  };
+  return { DB: database, bucket, controls, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
 describe('resume scan allowance rollback', () => {
   beforeEach(() => {
     vi.mocked(env).mockReset();
     vi.mocked(getSession).mockReset();
+  });
+
+  const exportRequest = (key: string) => new Request('https://aicareertest.work/v1/resume/versions/version-1/exports', {
+    method: 'POST',
+    headers: { origin: 'https://aicareertest.work', 'sec-fetch-site': 'same-origin', 'Idempotency-Key': key, 'content-type': 'application/json' },
+    body: JSON.stringify({ template: 'modern', format: 'docx' }),
+  });
+
+  it('charges exactly once only after export storage succeeds and replays the same authorized handle', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+
+      const first = await createExport(exportRequest('export-success-123'), 'version-1');
+      const replay = await createExport(exportRequest('export-success-123'), 'version-1');
+
+      expect(replay).toEqual(first);
+      expect(fixture.controls.puts).toBe(1);
+      expect(fixture.DB.query<{ exports_used: number }>('SELECT exports_used FROM resume_usage_ledger')[0].exports_used).toBe(1);
+      expect(fixture.DB.query<{ count: number }>('SELECT COUNT(*) AS count FROM exports')[0].count).toBe(1);
+      expect(fixture.DB.query<{ response_json: string }>('SELECT response_json FROM resume_idempotency_keys')[0].response_json).toContain(String(first.id));
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('does not charge or strand an idempotency claim when storage fails, then allows the exact retry', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      fixture.controls.failPut = true;
+
+      await expect(createExport(exportRequest('export-retry-123'), 'version-1')).rejects.toMatchObject({ code: 'export_storage_failed' });
+      expect(fixture.DB.query<{ exports_used: number }>('SELECT exports_used FROM resume_usage_ledger')[0].exports_used).toBe(0);
+      expect(fixture.DB.query<{ count: number }>('SELECT COUNT(*) AS count FROM exports')[0].count).toBe(0);
+      expect(fixture.DB.query<{ count: number }>('SELECT COUNT(*) AS count FROM resume_idempotency_keys')[0].count).toBe(0);
+
+      fixture.controls.failPut = false;
+      const recovered = await createExport(exportRequest('export-retry-123'), 'version-1');
+      expect(recovered.status).toBe('ready');
+      expect(fixture.DB.query<{ exports_used: number }>('SELECT exports_used FROM resume_usage_ledger')[0].exports_used).toBe(1);
+      expect(fixture.DB.query<{ count: number }>('SELECT COUNT(*) AS count FROM exports')[0].count).toBe(1);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('fences cleanup before queuing deletion when an uncertain storage write cannot be removed', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      fixture.bucket.put = async () => { fixture.controls.puts += 1; throw new Error('put response unavailable'); };
+      fixture.bucket.delete = async () => { fixture.controls.deletes += 1; throw new Error('delete unavailable'); };
+
+      await expect(createExport(exportRequest('export-storage-cleanup-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'export_storage_cleanup_uncertain', preserveIdempotency: true });
+      expect(fixture.DB.query('SELECT status FROM resume_idempotency_keys')).toEqual([{ status: 520 }]);
+      expect(fixture.DB.query('SELECT status FROM resume_object_deletions')).toEqual([{ status: 'queued' }]);
+      await expect(createExport(exportRequest('export-storage-cleanup-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'idempotency_resolution_required' });
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('does not delete a deterministic object after losing its lease during storage', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      fixture.bucket.put = async () => {
+        fixture.controls.puts += 1;
+        await fixture.DB.prepare("UPDATE resume_idempotency_keys SET lease_token = 'replacement-lease' WHERE response_json IS NULL").run();
+        throw new Error('stale put response');
+      };
+
+      await expect(createExport(exportRequest('export-storage-superseded-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'idempotency_lease_lost' });
+      expect(fixture.controls.deletes).toBe(0);
+      expect(fixture.DB.query('SELECT lease_token FROM resume_idempotency_keys')).toEqual([{ lease_token: 'replacement-lease' }]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('recovers the committed export when the finalization response is transport-ambiguous', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const batch = fixture.DB.batch.bind(fixture.DB);
+      let batches = 0;
+      fixture.DB.batch = async (statements: unknown[]) => {
+        const result = await batch(statements);
+        if (++batches === 1) throw new Error('response lost after commit');
+        return result;
+      };
+
+      const recovered = await createExport(exportRequest('export-ambiguous-commit-123'), 'version-1');
+
+      expect(recovered.status).toBe('ready');
+      expect(fixture.controls.puts).toBe(1);
+      expect(fixture.controls.deletes).toBe(0);
+      expect(fixture.DB.query('SELECT exports_used FROM resume_usage_ledger')).toEqual([{ exports_used: 1 }]);
+      expect(fixture.DB.query('SELECT status, response_json IS NOT NULL AS finalized FROM resume_idempotency_keys')).toEqual([{ status: 200, finalized: 1 }]);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('fences an export whose finalization and compensation outcomes cannot be confirmed', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      fixture.DB.batch = async () => { throw new Error('database response unavailable'); };
+
+      await expect(createExport(exportRequest('export-ambiguous-fence-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'export_finalization_uncertain', preserveIdempotency: true });
+      expect(fixture.DB.query('SELECT status, response_json FROM resume_idempotency_keys')).toEqual([{ status: 520, response_json: null }]);
+      await expect(createExport(exportRequest('export-ambiguous-fence-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'idempotency_resolution_required' });
+      expect(fixture.controls.puts).toBe(1);
+      expect(fixture.controls.deletes).toBe(0);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('does not let a superseded executor delete the replacement request object', async () => {
+    const fixture = exportDb();
+    try {
+      vi.mocked(getSession).mockResolvedValue(session);
+      vi.mocked(env).mockReturnValue({ DB: fixture.DB, RESUME_BUCKET: fixture.bucket, BASE_URL: 'https://aicareertest.work' } as never);
+      const batch = fixture.DB.batch.bind(fixture.DB);
+      let stolen = false;
+      fixture.DB.batch = async (statements: unknown[]) => {
+        if (!stolen) {
+          stolen = true;
+          await fixture.DB.prepare("UPDATE resume_idempotency_keys SET lease_token = 'replacement-lease' WHERE response_json IS NULL").run();
+        }
+        return batch(statements);
+      };
+
+      await expect(createExport(exportRequest('export-superseded-123'), 'version-1'))
+        .rejects.toMatchObject({ code: 'idempotency_lease_lost' });
+      expect(fixture.controls.puts).toBe(1);
+      expect(fixture.controls.deletes).toBe(0);
+      expect(fixture.DB.query('SELECT exports_used FROM resume_usage_ledger')).toEqual([{ exports_used: 0 }]);
+      expect(fixture.DB.query('SELECT COUNT(*) AS count FROM exports')).toEqual([{ count: 0 }]);
+      expect(fixture.DB.query('SELECT lease_token FROM resume_idempotency_keys')).toEqual([{ lease_token: 'replacement-lease' }]);
+    } finally {
+      fixture.cleanup();
+    }
   });
 
   it.each([

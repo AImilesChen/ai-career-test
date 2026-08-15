@@ -55,6 +55,29 @@ describe('deterministic private resume pipeline', () => {
     expect(gaps.every((gap) => !gap.label.startsWith('AI '))).toBe(true);
   });
 
+  it('loads only the font families required by the resume text', async () => {
+    const englishFonts: string[] = [];
+    await buildPdf(resume, 'modern', async (key) => {
+      englishFonts.push(key);
+      return testResumeFontLoader(key);
+    });
+    expect(englishFonts).toEqual(['latin']);
+
+    const mixedFonts: string[] = [];
+    await buildPdf(`${resume}\n中文经历 🚀`, 'modern', async (key) => {
+      mixedFonts.push(key);
+      return testResumeFontLoader(key);
+    });
+    expect(mixedFonts).toEqual(['latin', 'cjk', 'emoji']);
+
+    const emojiSequenceFonts: string[] = [];
+    await buildPdf(`${resume}\nAvailable in 🇺🇸 · 1️⃣ · 👩‍💻`, 'modern', async (key) => {
+      emojiSequenceFonts.push(key);
+      return testResumeFontLoader(key);
+    });
+    expect(emojiSequenceFonts).toEqual(['latin', 'emoji']);
+  });
+
   it('creates honest PDF and DOCX files containing resume text', async () => {
     const pdf = await buildPdf(resume, 'classic', testResumeFontLoader);
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-');

@@ -47,6 +47,26 @@ describe('resume backend safety contract', () => {
     expect(service).not.toContain("'parser_not_configured'");
     expect(service).not.toContain("'export_renderer_not_configured'");
   });
+  it('renders exports before charging quota and finalizes storage, ledger, and metadata together', () => {
+    const exportStart = service.indexOf('export async function createExport');
+    const exportEnd = service.indexOf('export async function downloadExport');
+    const exportFlow = service.slice(exportStart, exportEnd);
+    expect(exportFlow.indexOf('const bytes =')).toBeLessThan(exportFlow.indexOf('await bucket().put'));
+    expect(exportFlow.indexOf('await bucket().put')).toBeLessThan(exportFlow.indexOf('exports_used = exports_used + 1'));
+    expect(exportFlow).not.toContain("consume(session, 'exports_used'");
+    expect(exportFlow).toContain("event: 'resume_export_stage'");
+    expect(exportFlow).toContain("'export_finalization_failed'");
+    expect(exportFlow).toContain("'export_finalization_uncertain'");
+    expect(exportFlow).toContain('status = 520');
+    expect(exportFlow).toContain('lease.scope');
+    expect(exportFlow).toContain('lease.requestHash');
+    expect(exportFlow).toContain('if (compensationConfirmed)');
+    expect(exportFlow).toContain('resume_object_deletions');
+    expect(exportFlow).toContain('await bucket().delete(r2Key)');
+    expect(exportFlow).toContain('response_json = ?');
+    expect(exportFlow).toContain('lease.leaseToken');
+    expect(exportFlow.indexOf('response_json = ?')).toBeLessThan(exportFlow.indexOf('return response'));
+  });
   it('enforces ownership, deletion/legal hold, checksum, replay, quotas and revocation server-side', () => {
     for (const marker of ['owner_user_id', 'owner_session_id', 'checksum_mismatch', 'idempotency_mismatch', 'legal_hold', 'export_in_progress', "entitlement_status = 'active'", 'consumeResumeScanAllowance', 'releaseResumeScanAllowance', 'withResumeScanAllowance', "status = 'deleted'"]) {
       expect(service).toContain(marker);
@@ -123,11 +143,14 @@ describe('resume backend safety contract', () => {
     expect(unifiedScanMigration).toContain('MIN(4, role_slots_used + rescans_used)');
     expect(unifiedScanMigration).not.toMatch(/DROP\s+COLUMN/i);
   });
-  it('checks renderer availability before debiting export quota', () => {
+  it('checks renderer availability before finalizing export quota', () => {
     const exportStart = service.indexOf('export async function createExport');
-    const exportService = service.slice(exportStart);
+    const exportEnd = service.indexOf('export async function downloadExport', exportStart);
+    const exportService = service.slice(exportStart, exportEnd);
     expect(exportService.indexOf("const bytes = format === 'pdf'"))
-      .toBeLessThan(exportService.indexOf("await consume(session, 'exports_used'"));
+      .toBeLessThan(exportService.indexOf('exports_used = exports_used + 1'));
+    expect(exportService.indexOf('await bucket().put(r2Key'))
+      .toBeLessThan(exportService.indexOf('exports_used = exports_used + 1'));
   });
   it('adds or replaces the JD on an ungenerated owned scan without spending another scan or tailoring use', () => {
     const start = service.indexOf('export async function addJobDescription');

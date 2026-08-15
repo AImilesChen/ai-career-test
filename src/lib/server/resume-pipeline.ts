@@ -145,11 +145,11 @@ export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
 
 type EmbeddedResumeFonts = {
   latin: PDFFont;
-  cjk: PDFFont;
-  emoji: PDFFont;
+  cjk?: PDFFont;
+  emoji?: PDFFont;
   latinCodePoints: Set<number>;
-  cjkCodePoints: Set<number>;
-  emojiCodePoints: Set<number>;
+  cjkCodePoints?: Set<number>;
+  emojiCodePoints?: Set<number>;
 };
 
 export type ResumeFontKey = 'latin' | 'cjk' | 'emoji';
@@ -172,39 +172,58 @@ async function loadCompressedResumeFont(key: ResumeFontKey, loader?: ResumeFontL
   return new Uint8Array(await response.arrayBuffer());
 }
 
-async function embedResumeFonts(pdf: PDFDocument, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
+function isEmojiSequenceCharacter(character: string): boolean {
+  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u20e3]/u.test(character);
+}
+
+function isPdfFormatCharacter(character: string): boolean {
+  return /[\u200d\ufe0e\ufe0f\u20e3]/u.test(character);
+}
+
+function requiredResumeFontKeys(text: string, latinCodePoints: Set<number>): ResumeFontKey[] {
+  const keys: ResumeFontKey[] = ['latin'];
+  const characters = [...text];
+  if (characters.some((character) => {
+    const codePoint = character.codePointAt(0)!;
+    return !/\s/u.test(character) && !latinCodePoints.has(codePoint) && !isEmojiSequenceCharacter(character);
+  })) keys.push('cjk');
+  if (characters.some(isEmojiSequenceCharacter)) keys.push('emoji');
+  return keys;
+}
+
+async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
   pdf.registerFontkit(fontkit);
-  const [latinBytes, cjkBytes, emojiBytes] = await Promise.all([
-    loadCompressedResumeFont('latin', loader),
-    loadCompressedResumeFont('cjk', loader),
-    loadCompressedResumeFont('emoji', loader),
-  ]);
-  const [latin, cjk, emoji] = await Promise.all([
-    pdf.embedFont(gunzipSync(latinBytes), { subset: true }),
-    pdf.embedFont(gunzipSync(cjkBytes), { subset: true }),
-    pdf.embedFont(gunzipSync(emojiBytes), { subset: true }),
-  ]);
+  const latin = await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('latin', loader)), { subset: true });
+  const latinCodePoints = new Set(latin.getCharacterSet());
+  const required = requiredResumeFontKeys(text, latinCodePoints);
+  const cjk = required.includes('cjk')
+    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('cjk', loader)), { subset: true })
+    : undefined;
+  const emoji = required.includes('emoji')
+    ? await pdf.embedFont(gunzipSync(await loadCompressedResumeFont('emoji', loader)), { subset: true })
+    : undefined;
   return {
     latin,
     cjk,
     emoji,
     latinCodePoints: new Set(latin.getCharacterSet()),
-    cjkCodePoints: new Set(cjk.getCharacterSet()),
-    emojiCodePoints: new Set(emoji.getCharacterSet()),
+    cjkCodePoints: cjk ? new Set(cjk.getCharacterSet()) : undefined,
+    emojiCodePoints: emoji ? new Set(emoji.getCharacterSet()) : undefined,
   };
 }
 
 function fontForCharacter(character: string, fonts: EmbeddedResumeFonts): PDFFont {
   const codePoint = character.codePointAt(0)!;
-  if (codePoint > 0xffff && fonts.emojiCodePoints.has(codePoint)) return fonts.emoji;
+  const { cjk, emoji, cjkCodePoints, emojiCodePoints } = fonts;
+  if (isEmojiSequenceCharacter(character) && emoji && emojiCodePoints?.has(codePoint)) return emoji;
   if (fonts.latinCodePoints.has(codePoint)) return fonts.latin;
-  if (fonts.cjkCodePoints.has(codePoint)) return fonts.cjk;
-  if (fonts.emojiCodePoints.has(codePoint)) return fonts.emoji;
+  if (cjk && cjkCodePoints?.has(codePoint)) return cjk;
+  if (emoji && emojiCodePoints?.has(codePoint)) return emoji;
   throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
 }
 
 function textWidth(value: string, size: number, fonts: EmbeddedResumeFonts): number {
-  return [...value].reduce((width, character) => width + fontForCharacter(character, fonts).widthOfTextAtSize(character, size), 0);
+  return [...value].reduce((width, character) => isPdfFormatCharacter(character) ? width : width + fontForCharacter(character, fonts).widthOfTextAtSize(character, size), 0);
 }
 
 function wrapPdfLine(value: string, width: number, size: number, fonts: EmbeddedResumeFonts): string[] {
@@ -272,7 +291,7 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
   pdf.setProducer('AI Career Test Resume Builder');
   pdf.setCreator('AI Career Test');
   pdf.setSubject(`ATS-friendly ${template} resume layout`);
-  const fonts = await embedResumeFonts(pdf, fontLoader);
+  const fonts = await embedResumeFonts(pdf, text, fontLoader);
   const theme = PDF_THEMES[template];
   const accent = rgb(...theme.accent);
   const bodyColor = rgb(...theme.body);
@@ -299,6 +318,7 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         run = '';
       };
       for (const character of [...line]) {
+        if (isPdfFormatCharacter(character)) continue;
         const nextFont = fontForCharacter(character, fonts);
         if (runFont && nextFont !== runFont) flush();
         runFont = nextFont;

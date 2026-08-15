@@ -66,9 +66,10 @@ async function withIdempotency<T extends Row>(scope: string, key: string | null,
     'INSERT INTO resume_idempotency_keys (scope, key, request_hash, lease_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, key) DO NOTHING',
   ).bind(scope, key, hash, leaseToken, claimedAt, claimedAt).run();
   if (!claimed.meta?.changes) {
-    const existing = await db().prepare('SELECT request_hash, response_json, updated_at, lease_token FROM resume_idempotency_keys WHERE scope = ? AND key = ?').bind(scope, key).first<Row>();
+    const existing = await db().prepare('SELECT request_hash, response_json, updated_at, lease_token, status FROM resume_idempotency_keys WHERE scope = ? AND key = ?').bind(scope, key).first<Row>();
     if (!existing || existing.request_hash !== hash) throw safeError('Idempotency key was reused for a different request.', 409, 'idempotency_mismatch');
     if (existing.response_json) return JSON.parse(String(existing.response_json)) as T;
+    if (Number(existing.status || 0) === 520) throw safeError('This export needs server-side resolution before it can be retried.', 409, 'idempotency_resolution_required');
     const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
     const recovered = await db().prepare('UPDATE resume_idempotency_keys SET lease_token = ?, updated_at = ? WHERE scope = ? AND key = ? AND response_json IS NULL AND lease_token IS ? AND updated_at < ?')
       .bind(leaseToken, claimedAt, scope, key, existing.lease_token ?? null, staleBefore).run();
@@ -95,8 +96,10 @@ async function withIdempotency<T extends Row>(scope: string, key: string | null,
     return response;
   } catch (error) {
     // Only the current owner may release an unfinished claim; superseded workers cannot erase a newer lease.
-    await db().prepare('DELETE FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL AND status IS NULL')
-      .bind(scope, key, hash, leaseToken).run();
+    if (!(error && typeof error === 'object' && 'preserveIdempotency' in error)) {
+      await db().prepare('DELETE FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL AND status IS NULL')
+        .bind(scope, key, hash, leaseToken).run();
+    }
     throw error;
   }
 }
@@ -736,28 +739,162 @@ export async function createExport(request: Request, id: string): Promise<Row> {
   if (!version) throw safeError('Version not found.', 404, 'not_found');
   if (version.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
-  return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner) => {
+  return withIdempotency(`${subject(session)}:export:${id}`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner, lease) => {
+    const preflightUsage = await usageRow(session);
+    if (Number(preflightUsage.exports_used || 0) >= 5) throw safeError('Your export allowance is exhausted.', 403, 'quota_exhausted');
     await assertLeaseOwner();
     const format = body.format as 'pdf'|'docx';
-    const bytes = format === 'pdf' ? await buildPdf(String(version.content_text), template as ResumeTemplate) : buildDocx(String(version.content_text), template as ResumeTemplate);
-    const quota = await consume(session, 'exports_used', 5);
-    const exportId = generateId('exp');
+    // A logical idempotent request always targets the same object key. If a Worker
+    // stops after R2 persistence, a stale-lease retry overwrites instead of orphaning it.
+    const exportId = `exp_${(await sha256(new TextEncoder().encode(`${lease.scope}\0${lease.key}\0${lease.requestHash}`))).slice(0, 32)}`;
     const r2Key = `resume/exports/${exportId}.${format}`;
+    const logStage = (stage: string, details: Record<string, string | number> = {}): void => {
+      console.info(JSON.stringify({ event: 'resume_export_stage', stage, exportId, format, template, ...details }));
+    };
+    const removeStoredObject = async (stage: string): Promise<'deleted' | 'queued' | 'superseded' | 'untracked'> => {
+      const renewed = await db().prepare('UPDATE resume_idempotency_keys SET updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+        .bind(nowIso(), lease.scope, lease.key, lease.requestHash, lease.leaseToken).run().catch(() => null);
+      if (!renewed?.meta?.changes) {
+        logStage(`${stage}_object_superseded`);
+        return 'superseded';
+      }
+      try {
+        await bucket().delete(r2Key);
+        logStage(`${stage}_object_deleted`);
+        return 'deleted';
+      } catch {
+        const frozen = await db().prepare('UPDATE resume_idempotency_keys SET status = 520, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+          .bind(nowIso(), lease.scope, lease.key, lease.requestHash, lease.leaseToken).run().catch(() => null);
+        if (!frozen?.meta?.changes) {
+          logStage(`${stage}_object_untracked`);
+          return 'untracked';
+        }
+        try {
+          await db().prepare("INSERT INTO resume_object_deletions (r2_key, resource_type, resource_id, status, created_at) VALUES (?, 'export', ?, 'queued', ?) ON CONFLICT(r2_key) DO NOTHING")
+            .bind(r2Key, exportId, nowIso()).run();
+          logStage(`${stage}_object_queued`);
+          return 'queued';
+        } catch {
+          logStage(`${stage}_object_untracked`);
+          return 'untracked';
+        }
+      }
+    };
+
+    let bytes: Uint8Array;
+    try {
+      logStage('render_started');
+      bytes = format === 'pdf' ? await buildPdf(String(version.content_text), template as ResumeTemplate) : buildDocx(String(version.content_text), template as ResumeTemplate);
+      logStage('render_completed', { bytes: bytes.byteLength });
+    } catch {
+      logStage('render_failed');
+      throw safeError(`${format.toUpperCase()} rendering stopped before the file was saved. No export use was deducted.`, 503, 'export_render_failed');
+    }
+
+    await assertLeaseOwner();
     try {
       await bucket().put(r2Key, bytes, { httpMetadata: { contentType: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, customMetadata: { contentHash: String(version.content_hash) } });
-      const now = nowIso();
-      const expiresAt = new Date(Date.now() + EXPORT_TTL_MINUTES * 60_000).toISOString();
-      await db().batch([
-        env().DB.prepare("INSERT INTO exports (id, version_id, analysis_id, r2_key, template, format, content_hash, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?)")
-          .bind(exportId, id, version.analysis_id, r2Key, template, format, version.content_hash, expiresAt, now),
-        env().DB.prepare("UPDATE versions SET status = 'exported', updated_at = ? WHERE id = ?").bind(now, id),
-      ]);
-      return { id: exportId, versionId: id, scanId: version.analysis_id, status: 'ready', format, template, expiresAt, downloadUrl: `/v1/resume/exports/${exportId}/download`, usage: quota, lineage: { scanId: version.analysis_id, versionId: id, exportId } };
-    } catch (error) {
-      await bucket().delete(r2Key).catch(() => undefined);
-      await db().prepare('UPDATE resume_usage_ledger SET exports_used = MAX(0, exports_used - 1), updated_at = ? WHERE subject_key = ?').bind(nowIso(), subject(session)).run();
-      throw error;
+      logStage('storage_completed', { bytes: bytes.byteLength });
+    } catch {
+      logStage('storage_failed');
+      const cleanup = await removeStoredObject('storage_cleanup');
+      if (cleanup === 'superseded') throw safeError('A newer worker is already recovering this request.', 409, 'idempotency_lease_lost');
+      if (cleanup !== 'deleted') {
+        throw Object.assign(
+          safeError('The export file cleanup could not be confirmed. Do not start another export; contact support to resolve this request.', 503, 'export_storage_cleanup_uncertain'),
+          { preserveIdempotency: true },
+        );
+      }
+      throw safeError('The export file could not be saved. No export use was deducted.', 503, 'export_storage_failed');
     }
+
+    const now = nowIso();
+    const expiresAt = new Date(Date.now() + EXPORT_TTL_MINUTES * 60_000).toISOString();
+    const subjectKey = subject(session);
+    const response = {
+      id: exportId,
+      versionId: id,
+      scanId: version.analysis_id,
+      status: 'ready',
+      format,
+      template,
+      expiresAt,
+      downloadUrl: `/v1/resume/exports/${exportId}/download`,
+      lineage: { scanId: version.analysis_id, versionId: id, exportId },
+    };
+    const responseJson = JSON.stringify(response);
+    try {
+      await assertLeaseOwner();
+      const results = await db().batch([
+        db().prepare("INSERT INTO exports (id, version_id, analysis_id, r2_key, template, format, content_hash, status, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ? FROM resume_usage_ledger WHERE subject_key = ? AND exports_used < 5 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL)")
+          .bind(exportId, id, version.analysis_id, r2Key, template, format, version.content_hash, expiresAt, now, subjectKey, lease.scope, lease.key, lease.requestHash, lease.leaseToken),
+        db().prepare("UPDATE resume_usage_ledger SET exports_used = exports_used + 1, updated_at = ? WHERE subject_key = ? AND exports_used < 5 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM exports WHERE id = ?)")
+          .bind(now, subjectKey, exportId),
+        db().prepare("UPDATE versions SET status = 'exported', updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM exports WHERE id = ?)")
+          .bind(now, id, exportId),
+        db().prepare("UPDATE resume_idempotency_keys SET status = 200, response_json = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL AND EXISTS (SELECT 1 FROM exports WHERE id = ?)")
+          .bind(responseJson, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, exportId),
+      ]);
+      if (!results.every((result) => Number(result.meta?.changes || 0) === 1)) throw new Error('export_finalization_failed');
+      logStage('export_finalized');
+    } catch (finalizationError) {
+      if ((finalizationError as { code?: string })?.code === 'idempotency_lease_lost') {
+        // A stale executor shares the deterministic object key with its replacement.
+        // It must not compensate or delete the replacement's in-flight object.
+        logStage('finalization_superseded');
+        throw finalizationError;
+      }
+      let currentClaim: Row | null = null;
+      try {
+        currentClaim = await db().prepare('SELECT request_hash, response_json, status, lease_token FROM resume_idempotency_keys WHERE scope = ? AND key = ?')
+          .bind(lease.scope, lease.key).first<Row>();
+      } catch { /* Compensation below remains lease-fenced. */ }
+      if (currentClaim?.response_json && currentClaim.request_hash === lease.requestHash && Number(currentClaim.status) === 200) {
+        logStage('finalization_recovered');
+        return JSON.parse(String(currentClaim.response_json)) as Row;
+      }
+      if (currentClaim && currentClaim.lease_token !== lease.leaseToken) {
+        logStage('finalization_superseded');
+        throw safeError('A newer worker is already recovering this request.', 409, 'idempotency_lease_lost');
+      }
+
+      let compensationConfirmed = false;
+      try {
+        const compensationNow = nowIso();
+        const compensation = await db().batch([
+          db().prepare('UPDATE resume_idempotency_keys SET updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+            .bind(compensationNow, lease.scope, lease.key, lease.requestHash, lease.leaseToken),
+          db().prepare('UPDATE resume_usage_ledger SET exports_used = exports_used - 1, updated_at = ? WHERE subject_key = ? AND exports_used > ? AND EXISTS (SELECT 1 FROM exports WHERE id = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL)')
+            .bind(compensationNow, subjectKey, Number(preflightUsage.exports_used || 0), exportId, lease.scope, lease.key, lease.requestHash, lease.leaseToken),
+          db().prepare('DELETE FROM exports WHERE id = ? AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL)')
+            .bind(exportId, lease.scope, lease.key, lease.requestHash, lease.leaseToken),
+          db().prepare("UPDATE versions SET status = ?, updated_at = ? WHERE id = ? AND status = 'exported' AND NOT EXISTS (SELECT 1 FROM exports WHERE version_id = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL)")
+            .bind(String(version.status), compensationNow, id, id, lease.scope, lease.key, lease.requestHash, lease.leaseToken),
+        ]);
+        const leaseRenewed = Number(compensation[0]?.meta?.changes || 0);
+        const debitReverted = Number(compensation[1]?.meta?.changes || 0);
+        const exportDeleted = Number(compensation[2]?.meta?.changes || 0);
+        compensationConfirmed = leaseRenewed === 1 && debitReverted === exportDeleted && [0, 1].includes(exportDeleted);
+      } catch { /* The outcome is ambiguous and must stay fenced. */ }
+      if (compensationConfirmed) {
+        const cleanup = await removeStoredObject('finalization_cleanup');
+        if (cleanup === 'deleted') {
+          logStage('finalization_compensated');
+          throw safeError('The export could not be finalized. No export use was deducted.', 503, 'export_finalization_failed');
+        }
+        if (cleanup === 'superseded') throw safeError('A newer worker is already recovering this request.', 409, 'idempotency_lease_lost');
+      }
+      logStage('finalization_uncertain');
+
+      await db().prepare('UPDATE resume_idempotency_keys SET status = 520, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL')
+        .bind(nowIso(), lease.scope, lease.key, lease.requestHash, lease.leaseToken).run().catch(() => undefined);
+      throw Object.assign(
+        safeError('The export finalization status could not be confirmed. Do not start a new export; contact support to resolve this request.', 503, 'export_finalization_uncertain'),
+        { preserveIdempotency: true },
+      );
+    }
+
+    return response;
   });
 }
 

@@ -462,6 +462,82 @@ describe('resume frontend contract states', () => {
     expect(screen.getByText(/original and proposed wording/i)).toBeInTheDocument();
   });
 
+  it('keeps export actions visible and filters templates instead of rendering all twelve at once', async () => {
+    mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+
+    const pdf = await screen.findByRole('button', { name: 'Download PDF' });
+    const actionBar = pdf.closest('.resume-v5-export-bar');
+    const comparison = document.querySelector('.resume-v5-compare');
+    expect(actionBar).not.toBeNull();
+    expect(actionBar!.compareDocumentPosition(comparison as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(actionBar).toHaveTextContent('Modern Professional');
+    expect(actionBar).toHaveTextContent('0 / 5 exports used');
+    expect(screen.queryByText('Classic Business')).not.toBeInTheDocument();
+
+    const changeTemplate = screen.getByRole('button', { name: /change template/i });
+    fireEvent.click(changeTemplate);
+    const selector = screen.getByRole('region', { name: /template browser/i });
+    await waitFor(() => expect(within(selector).getByRole('button', { name: 'Professional' })).toHaveFocus());
+    expect(within(selector).getByText('Classic Business')).toBeInTheDocument();
+    expect(within(selector).queryByText('Tech Compact')).not.toBeInTheDocument();
+    fireEvent.click(within(selector).getByRole('button', { name: 'Technical' }));
+    expect(within(selector).getByText('Tech Compact')).toBeInTheDocument();
+    expect(within(selector).queryByText('Classic Business')).not.toBeInTheDocument();
+    fireEvent.click(within(selector).getByText('Tech Compact'));
+    expect(screen.queryByRole('region', { name: /template browser/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(changeTemplate).toHaveFocus());
+    expect(actionBar).toHaveTextContent('Tech Compact');
+  });
+
+  it.each([
+    ['quota_exhausted', 'Your export allowance is exhausted.', 'The export request was rejected.', false],
+    ['network_error', 'The connection was interrupted.', 'Retry PDF to safely resume the same request.', true],
+  ] as const)('classifies %s export failures truthfully', async (code, message, expected, retryable) => {
+    mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
+    mocked.createExport.mockRejectedValue(new ApiError(message, code === 'quota_exhausted' ? 403 : 0, code));
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(expected);
+    expect(within(alert).queryByRole('button', { name: 'Retry PDF' }) !== null).toBe(retryable);
+  });
+
+  it('shows export failures beside the persistent actions and confirms no use was deducted', async () => {
+    mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' });
+    mocked.createExport.mockRejectedValue(new ApiError('PDF rendering stopped before the file was saved.', 503, 'export_render_failed'));
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('PDF download failed');
+    expect(alert).toHaveTextContent('No export use was deducted');
+    expect(alert).toHaveTextContent('PDF rendering stopped before the file was saved.');
+    expect(within(alert).getByRole('button', { name: /retry pdf/i })).toBeEnabled();
+    expect(screen.queryByRole('link', { name: /open authorized download/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps a successful format available when the other format fails and only retries the failed format', async () => {
+    mocked.getVersion
+      .mockResolvedValueOnce({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 }, sourceText: 'Original', acceptedText: 'Approved' })
+      .mockResolvedValueOnce({ id: 'version-1', scanId: 'scan-1', status: 'exported', acceptedCount: 1, usage: { exports: 1 }, sourceText: 'Original', acceptedText: 'Approved' });
+    mocked.createExport
+      .mockResolvedValueOnce({ id: 'export-docx', status: 'ready', url: 'https://aicareertest.work/v1/resume/exports/export-docx/download', expiresAt: '2026-07-24T00:00:00Z' })
+      .mockRejectedValueOnce(new ApiError('PDF rendering stopped before the file was saved.', 503, 'export_render_failed'));
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download DOCX' }));
+    const readyLink = await screen.findByRole('link', { name: /open authorized download/i });
+    expect(readyLink).toHaveAttribute('href', expect.stringContaining('export-docx'));
+    expect(screen.getByLabelText('DOCX export result')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Export actions')).toHaveTextContent('1 / 5 exports used'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('button', { name: 'Retry PDF' })).toBeEnabled();
+    expect(screen.getByLabelText('DOCX export result')).toContainElement(readyLink);
+    expect(screen.queryByRole('button', { name: 'Retry DOCX' })).not.toBeInTheDocument();
+  });
+
   it('exports only after the backend returns an authorized handle', async () => {
     mocked.getVersion.mockResolvedValue({ id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1 });
     mocked.createExport.mockResolvedValue({ id: 'export-1', status: 'ready', url: 'https://aicareertest.work/v1/resume/exports/export-1/download', expiresAt: '2026-07-24T00:00:00Z' });

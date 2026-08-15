@@ -43,6 +43,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   const [tailoringQuotaExhausted, setTailoringQuotaExhausted] = useState(false);
   const [tailoringUsage, setTailoringUsage] = useState<number>();
   const [tailoringBusy, setTailoringBusy] = useState('');
+  const [tailoringRetrying, setTailoringRetrying] = useState(false);
   const [showJobDescription, setShowJobDescription] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
   const [showAllSupported, setShowAllSupported] = useState(false);
@@ -87,12 +88,12 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   }, [applyTailoringResult, scan, scanId]);
   useEffect(() => { if (showJobDescription) jobDescriptionRef.current?.focus(); }, [showJobDescription]);
   useEffect(() => {
-    if (!tailoringError && !tailoringOutcome) return;
+    if (!tailoringError && !tailoringOutcome && !tailoringRetrying) return;
     const feedback = tailoringFeedbackRef.current;
     if (!feedback) return;
     feedback.focus({ preventScroll: true });
     feedback.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  }, [tailoringError, tailoringOutcome]);
+  }, [tailoringError, tailoringOutcome, tailoringRetrying]);
   useEffect(() => {
     const action = tailoringActionRef.current;
     if (!action) { setShowCompactAction(false); return; }
@@ -104,7 +105,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
       window.removeEventListener('scroll', sync);
       window.removeEventListener('resize', sync);
     };
-  }, [scan, showJobDescription, tailoringError, tailoringOutcome, tailoringQuotaExhausted, tailoringReady]);
+  }, [scan, showJobDescription, tailoringError, tailoringOutcome, tailoringQuotaExhausted, tailoringReady, tailoringRetrying]);
   const grouped = useMemo(() => Object.fromEntries(evidenceOrder.map((state) => [state, scan?.evidence?.filter((item) => item.state === state) ?? []])) as Record<EvidenceState, NonNullable<ResumeScan['evidence']>>, [scan]);
   async function deleteScan() { setDeleting(true); try { setDeletion(await resumeApi.deleteScan(scanId, requestKey())); setConfirmDelete(false); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Deletion could not be queued.', 0, 'network_error')); } finally { setDeleting(false); } }
 
@@ -124,6 +125,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     }
     tailoringRequestActiveRef.current = true;
     const previousTailoringError = tailoringError;
+    setTailoringRetrying(Boolean(previousTailoringError) && !withJobDescription);
     setTailoringBusy(withJobDescription ? 'jd' : 'start');
     setTailoringError(null);
     setTailoringOutcome(undefined);
@@ -146,6 +148,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
       await recoverTailoring(caught instanceof ApiError ? caught : new ApiError('Tailoring could not start.', 0, 'network_error'));
     } finally {
       tailoringRequestActiveRef.current = false;
+      setTailoringRetrying(false);
       setTailoringBusy('');
     }
   }
@@ -174,7 +177,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   const allowanceConfirmedUnused = Boolean(tailoringError && confirmedNoUseCodes.has(tailoringError.code));
   const statusCheckRequired = tailoringError?.code === 'resume_ai_outcome_recorded' || !allowanceConfirmedUnused;
   const failureCopy = tailoringError ? tailoringFailureCopy(tailoringError) : null;
-  const showPrimaryTailoringAction = !showJobDescription && !tailoringOutcome && !tailoringError && !tailoringQuotaExhausted;
+  const showPrimaryTailoringAction = !showJobDescription && !tailoringOutcome && !tailoringError && !tailoringRetrying && !tailoringQuotaExhausted;
   const supportedItems = showAllSupported ? grouped.supported : grouped.supported.slice(0, 3);
   const allowanceText = remainingTailoring === null ? 'Tailoring allowance is confirmed before generation' : `${remainingTailoring} of 3 tailoring uses remaining`;
   const compactAllowanceText = remainingTailoring === null ? 'Ready to tailor' : `Ready to tailor · ${remainingTailoring} remaining`;
@@ -186,6 +189,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     {scan.issues?.length ? <section className="resume-v5-priorities"><div className="resume-v5-section-heading"><p className="resume-v5-overline">Priority diagnostics</p><h2>What to review first</h2></div><div>{scan.issues.map((issue) => <article key={issue.id} className={`resume-v5-issue ${issue.priority}`}><span>{issue.priority}</span><div><h3>{issue.title}</h3><p>{issue.detail}</p></div></article>)}</div></section> : null}
     <section id="resume-evidence-map" className="resume-v5-map"><div className="resume-v5-section-heading"><div><p className="resume-v5-overline">Evidence map</p><h2>Requirements and source support</h2></div><p>Missing wording may be rewritten only from existing evidence. Missing evidence can ask for facts—it cannot create a claim.</p></div>
       {noSafeSuggestions || alreadyMatched ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-info resume-v5-scan-tailoring-status" role="status"><strong>{noSafeSuggestions ? 'No source-backed rewrites were generated' : 'Your resume already supports this target well'}</strong><span>{noSafeSuggestions ? 'No wording changes were saved. Your current resume and job description remain ready for another generation attempt.' : 'No useful rewrite was saved because the current resume already supports the target requirements clearly.'}</span><small>No tailoring use was deducted{remainingTailoring === null ? '.' : ` · ${remainingTailoring} of 3 remaining.`}</small><div className="resume-v5-actions">{noSafeSuggestions ? <button className="btn btn-primary" onClick={() => { setTailoringOutcome(undefined); void startTailoring(); }}>Try generation again</button> : <a className="btn btn-primary" href="#resume-evidence-map">Review Evidence Map</a>}<button className="btn btn-secondary" onClick={() => { setShowJobDescription(true); setTailoringOutcome(undefined); }}>Edit job description</button></div></div> : null}
+      {tailoringRetrying ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-info resume-v5-generation-error" role="status" aria-live="polite"><strong>Generating and validating your draft</strong><span>We’re retrying against the supported resume evidence. This may take a moment.</span><small>No use is deducted unless validated suggestions are saved.</small><div className="resume-v5-actions"><button className="btn btn-primary" disabled>Generating and validating…</button></div></div> : null}
       {tailoringError ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-error resume-v5-generation-error" role="alert"><strong>{failureCopy?.title}</strong><span>{failureCopy?.detail}</span><details className="resume-v5-technical-details"><summary>Technical details</summary><span>Error type: {tailoringError.code}</span></details><small>{allowanceConfirmedUnused ? `No use deducted${remainingTailoring === null ? '.' : ` · ${remainingTailoring} of 3 remaining.`}` : 'Usage could not be confirmed. Check the latest status before retrying.'}</small><div className="resume-v5-actions">{statusCheckRequired ? <button className="btn btn-primary" disabled={tailoringBusy === 'status'} onClick={() => void checkLatestStatus()}>{tailoringBusy === 'status' ? 'Checking latest status…' : 'Check latest status'}</button> : <button className="btn btn-primary" disabled={tailoringBusy === 'start'} onClick={() => void startTailoring()}>{tailoringBusy === 'start' ? 'Generating and validating…' : 'Try generation again'}</button>}<button className="btn btn-secondary" aria-expanded={showJobDescription} aria-controls="scan-jd-form" onClick={() => setShowJobDescription(true)}>Edit job description</button></div></div> : null}
       {tailoringQuotaExhausted ? <div className="resume-v5-alert is-info resume-v5-scan-tailoring-status" role="status"><strong>No tailoring uses remain</strong><span>Your ATS scan result remains available. This Pack includes 3 finite tailoring uses.</span><small>3 / 3 tailoring uses used.</small></div> : null}
       {showJobDescription ? <section id="scan-jd-form" className="resume-v5-jd-recovery resume-v5-inline-jd" aria-labelledby="scan-jd-title"><div><p className="resume-v5-overline">Target context</p><h3 id="scan-jd-title">{scan.jobDescriptionStatus === 'AVAILABLE' ? 'Replace the target job description' : 'Add the target job description'}</h3><p>Paste the complete role description. Your ATS result remains available, and saving the JD does not use another scan or tailoring use.</p></div><label htmlFor="scan-job-description">Target job description</label><textarea ref={jobDescriptionRef} id="scan-job-description" value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} maxLength={50000} rows={9} placeholder="Paste the responsibilities, qualifications, and requirements for the role…"/><div className="resume-v5-jd-actions"><small>{jobDescription.length.toLocaleString()} / 50,000 characters</small><div className="resume-v5-actions"><button className="btn btn-quiet" onClick={() => { setShowJobDescription(false); setJobDescription(''); }}>Cancel</button><button className="btn btn-primary" disabled={tailoringBusy === 'jd' || !jobDescription.trim()} onClick={() => void startTailoring(true)}>{tailoringBusy === 'jd' ? 'Saving and generating…' : 'Save JD and generate suggestions'}</button></div></div><p className="resume-v5-no-charge">✓ A tailoring use is counted only after validated suggestions are saved.</p></section> : null}

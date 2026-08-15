@@ -30,6 +30,8 @@ const ESCALATION_CLAIMS = ['led', 'lead', 'mentored', 'mentoring', 'managed', 'o
 const PROTECTED_CLAIM_TOKENS = new Set(['coach', 'coached', 'coaching', 'head', 'headed', 'lead', 'leader', 'leadership', 'manage', 'managed', 'manager', 'managing', 'mentor', 'mentored', 'mentoring', 'oversee', 'oversaw', 'supervise', 'supervised', 'team', 'teams', 'reports']);
 const UNSUPPORTED_FACT_PATTERNS = [/\baward[- ]winning\b/i, /\bglobally distributed\b/i, /\benterprise clients?\b/i, /\b(?:bachelor(?:'s)?|master(?:'s)?|mba|phd|certified|certification|licensed|license)\b/i];
 const EQUIVALENT_ACTION_VERB_SUBSTITUTIONS = new Set(['built>developed', 'developed>built', 'created>developed', 'developed>created']);
+const DEVELOPMENT_ACTION_TOKENS = new Set(['build', 'built', 'create', 'created', 'creating', 'develop', 'developed', 'developing']);
+const COLLABORATION_ACTION_TOKENS = new Set(['collaborate', 'collaborated', 'collaborating', 'coordinate', 'coordinated', 'coordinating', 'partner', 'partnered', 'partnering', 'work', 'worked', 'working']);
 type ParaphraseFamily = {
   supports: (sourceTokens: Set<string>) => boolean;
   allowed: Set<string>;
@@ -128,7 +130,37 @@ function isSupportedTokenEdit(sourceText: string, proposedText: string): boolean
     memo.set(key, result);
     return result;
   };
-  return aligns(0, 0);
+  if (aligns(0, 0)) return true;
+
+  // Permit syntax-level professional rewrites only when every non-style anchor
+  // remains in the same order and multiplicity. Metrics, entities, skills,
+  // qualifiers and relation tokens therefore remain exact anchors.
+  const sourcePlain = tokens(sourceText);
+  const supportsCollaboration = ['collaborated', 'collaboration', 'partnered', 'coordinated'].some((signal) => sourceSet.has(signal))
+    || (sourceSet.has('worked') && sourceSet.has('with') && ['team', 'teams', 'stakeholder', 'stakeholders'].some((signal) => sourceSet.has(signal)));
+  const supportsDevelopmentAction = sourcePlain.some((token) => DEVELOPMENT_ACTION_TOKENS.has(token));
+  const canonicalAnchors = (text: string): string[] => {
+    const plain = tokens(text);
+    return plain.flatMap((token, index) => {
+      if (token === 'to' && supportsDevelopmentAction && DEVELOPMENT_ACTION_TOKENS.has(plain[index + 1] || '')) return [];
+      if (supportsCollaboration && COLLABORATION_ACTION_TOKENS.has(token)) return ['@collaboration'];
+      if (supportsDevelopmentAction && DEVELOPMENT_ACTION_TOKENS.has(token)) return ['@development'];
+      return [token];
+    });
+  };
+  const sourceNumberSequence = numbers(sourceText);
+  const proposedNumberSequence = numbers(proposedText);
+  if (sourceNumberSequence.length !== proposedNumberSequence.length || sourceNumberSequence.some((number, index) => number !== proposedNumberSequence[index])) return false;
+  const structuralSignature = (text: string) => text.match(/[.;:\/|—–()[\]]/gu) || [];
+  const sourceStructure = structuralSignature(sourceText);
+  const proposedStructure = structuralSignature(proposedText);
+  if (sourceStructure.length !== proposedStructure.length || sourceStructure.some((token, index) => token !== proposedStructure[index])) return false;
+  const sourceCommas = (sourceText.match(/,/g) || []).length;
+  const proposedCommas = (proposedText.match(/,/g) || []).length;
+  if (sourceCommas > 0 && sourceCommas !== proposedCommas) return false;
+  const sourceAnchors = canonicalAnchors(sourceText);
+  const proposedAnchors = canonicalAnchors(proposedText);
+  return sourceAnchors.length === proposedAnchors.length && sourceAnchors.every((token, index) => token === proposedAnchors[index]);
 }
 
 function hasUnsupportedProperNoun(sourceText: string, proposedText: string): boolean {

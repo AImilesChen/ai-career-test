@@ -130,6 +130,9 @@ describe('resume frontend contract states', () => {
     fireEvent.click(retry);
     const pending = await screen.findByRole('button', { name: /generating and validating/i });
     expect(pending).toBeDisabled();
+    const retryProgress = screen.getByRole('status');
+    expect(retryProgress).toHaveTextContent('Generating and validating your draft');
+    expect(within(retryProgress).getByRole('button', { name: /generating and validating/i })).toBe(pending);
     expect(mocked.startTailoring).toHaveBeenCalledTimes(2);
     fireEvent.click(pending);
     expect(mocked.startTailoring).toHaveBeenCalledTimes(2);

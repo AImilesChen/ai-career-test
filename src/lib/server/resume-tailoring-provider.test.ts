@@ -91,6 +91,21 @@ describe('DeepSeek resume tailoring provider', () => {
     }])).toHaveLength(1);
   });
 
+  it('allows a syntax-level professional rewrite when the factual anchors and relationships are unchanged', () => {
+    const input = buildResumeTailoringInput(
+      'Experience\nWorked with product and design teams to build customer-facing software applications.',
+      'Seeking customer-facing software application delivery with product and design collaboration.',
+    );
+    const span = input.sourceSpans.find((item) => item.text.includes('customer-facing'));
+    expect(span).toBeDefined();
+    expect(validateResumeTailoringSuggestions(input, [{
+      sourceSpanId: span!.id,
+      proposedText: 'Partnered with product and design teams, developing customer-facing software applications.',
+      rationale: 'Improves ATS readability while preserving the supported teams, work, and application delivery.',
+      requirementTerms: ['customer', 'software', 'application', 'product', 'design'],
+    }])).toHaveLength(1);
+  });
+
   it('allows only one-for-one equivalent professional action verb replacements', () => {
     for (const [sourceText, proposedText] of [
       ['Developed APIs for customer workflows.', 'Built APIs for customer workflows.'],

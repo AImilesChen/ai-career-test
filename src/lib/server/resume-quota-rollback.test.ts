@@ -138,10 +138,10 @@ function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
     CREATE TABLE job_descriptions(id TEXT PRIMARY KEY, scan_id TEXT, encrypted_text TEXT, normalized_hash TEXT, requirements_json TEXT, delete_at TEXT, created_at TEXT);
     CREATE TABLE evidence_mappings(id TEXT PRIMARY KEY, analysis_id TEXT, jd_requirement_id TEXT, resume_span_ids TEXT, state TEXT, rationale TEXT, created_at TEXT);
     CREATE TABLE orders(id TEXT PRIMARY KEY, plan TEXT, session_id TEXT, user_id TEXT, entitlement TEXT, updated_at TEXT);
-    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0, ats_scans_limit INTEGER NOT NULL DEFAULT 4);
     CREATE TABLE resume_idempotency_keys(scope TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, lease_token TEXT, PRIMARY KEY(scope, key));
     INSERT INTO sessions VALUES ('session-1', NULL, 2000000000);
-    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z', 0);
+    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z', 0, 4);
     ${seedSql}
   `]);
   return { DB: new ClaimSqliteDb(file), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -159,12 +159,12 @@ function exportDb(): {
     CREATE TABLE analyses(id TEXT PRIMARY KEY, owner_session_id TEXT, owner_user_id TEXT, status TEXT NOT NULL);
     CREATE TABLE versions(id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, content_text TEXT NOT NULL, content_hash TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT);
     CREATE TABLE exports(id TEXT PRIMARY KEY, version_id TEXT NOT NULL, analysis_id TEXT NOT NULL, r2_key TEXT NOT NULL, template TEXT NOT NULL, format TEXT NOT NULL, content_hash TEXT NOT NULL, status TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
-    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE resume_usage_ledger(subject_key TEXT PRIMARY KEY, anonymous_scans_used INTEGER NOT NULL DEFAULT 0, role_slots_used INTEGER NOT NULL DEFAULT 0, tailoring_used INTEGER NOT NULL DEFAULT 0, rescans_used INTEGER NOT NULL DEFAULT 0, exports_used INTEGER NOT NULL DEFAULT 0, entitlement_status TEXT NOT NULL DEFAULT 'none', updated_at TEXT NOT NULL, ats_scans_used INTEGER NOT NULL DEFAULT 0, ats_scans_limit INTEGER NOT NULL DEFAULT 4);
     CREATE TABLE resume_idempotency_keys(scope TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER, response_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, lease_token TEXT, PRIMARY KEY(scope, key));
     CREATE TABLE resume_object_deletions(r2_key TEXT PRIMARY KEY, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
     INSERT INTO analyses VALUES ('scan-1', 'session-1', NULL, 'version_ready');
     INSERT INTO versions VALUES ('version-1', 'scan-1', 'Ada Lovelace\nExperience\nBuilt reliable systems.', 'hash-1', 'version_ready', '2026-07-23T11:50:00.000Z');
-    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 0, 0, 0, 0, 0, 'active', '2026-07-23T11:50:00.000Z', 0);
+    INSERT INTO resume_usage_ledger VALUES ('session:session-1', 0, 0, 0, 0, 0, 'active', '2026-07-23T11:50:00.000Z', 0, 4);
   `]);
   const objects = new Map<string, Uint8Array>();
   const database = new ClaimSqliteDb(file);
@@ -501,10 +501,10 @@ describe('resume scan allowance rollback', () => {
     expect(DB.row.anonymous_scans_used).toBe(0);
   });
 
-  it('atomically finalizes scan persistence so the exact key replays one analysis and one debit', async () => {
+  it('atomically finalizes a topped-up paid scan so the exact key replays one analysis and one debit', async () => {
     vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
     const { DB, cleanup } = claimDb(`
-      UPDATE resume_usage_ledger SET anonymous_scans_used = 0;
+      UPDATE resume_usage_ledger SET anonymous_scans_used = 1, ats_scans_used = 4, ats_scans_limit = 14, entitlement_status = 'active';
       INSERT INTO resume_documents VALUES ('doc-1','session-1',NULL,'parsed','Built reliable APIs and led platform delivery.','sha-doc','2026-07-23T11:00:00.000Z');
     `);
     const request = () => new Request('https://example.com/api/resume/scans', {
@@ -520,8 +520,22 @@ describe('resume scan allowance rollback', () => {
 
       expect(replay).toEqual(first);
       expect(DB.query('SELECT COUNT(*) AS count FROM analyses')).toEqual([{ count: 1 }]);
-      expect(DB.query('SELECT anonymous_scans_used FROM resume_usage_ledger')).toEqual([{ anonymous_scans_used: 1 }]);
+      expect(DB.query('SELECT anonymous_scans_used, ats_scans_used, ats_scans_limit FROM resume_usage_ledger')).toEqual([{ anonymous_scans_used: 1, ats_scans_used: 5, ats_scans_limit: 14 }]);
       expect(DB.query('SELECT status, response_json IS NOT NULL AS finalized FROM resume_idempotency_keys')).toEqual([{ status: 200, finalized: 1 }]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('honors a topped-up paid scan limit through the exact boundary', async () => {
+    vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
+    const { DB, cleanup } = claimDb("UPDATE resume_usage_ledger SET ats_scans_used=13, ats_scans_limit=14, entitlement_status='active';");
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      await expect(consumeResumeScanAllowance(session)).resolves.toMatchObject({ paid: true });
+      expect(DB.query('SELECT ats_scans_used,ats_scans_limit FROM resume_usage_ledger')).toEqual([{ ats_scans_used: 14, ats_scans_limit: 14 }]);
+      await expect(consumeResumeScanAllowance(session)).rejects.toMatchObject({ code: 'quota_exhausted' });
+      expect(DB.query('SELECT ats_scans_used FROM resume_usage_ledger')).toEqual([{ ats_scans_used: 14 }]);
     } finally {
       cleanup();
     }
@@ -624,17 +638,17 @@ describe('resume scan allowance rollback', () => {
     }
   });
 
-  it('merges legacy role and rescan audit counters before deleting the session ledger', async () => {
+  it('merges legacy counters without reducing a topped-up account limit or usage', async () => {
     vi.setSystemTime(new Date('2026-07-23T12:00:00.000Z'));
     const { DB, cleanup } = claimDb(`
-      UPDATE resume_usage_ledger SET role_slots_used=2, rescans_used=3;
-      INSERT INTO resume_usage_ledger VALUES ('user:user-1',0,4,0,5,0,'none','2026-07-23T11:00:00.000Z',0);
+      UPDATE resume_usage_ledger SET role_slots_used=2, rescans_used=3, ats_scans_used=2;
+      INSERT INTO resume_usage_ledger VALUES ('user:user-1',0,4,0,5,0,'none','2026-07-23T11:00:00.000Z',8,14);
     `);
     try {
       vi.mocked(env).mockReturnValue({ DB } as never);
       await claimAnonymousResumeResources(session, 'user-1');
-      expect(DB.query('SELECT subject_key,role_slots_used,rescans_used FROM resume_usage_ledger'))
-        .toEqual([{ subject_key: 'user:user-1', role_slots_used: 6, rescans_used: 8 }]);
+      expect(DB.query('SELECT subject_key,role_slots_used,rescans_used,ats_scans_used,ats_scans_limit FROM resume_usage_ledger'))
+        .toEqual([{ subject_key: 'user:user-1', role_slots_used: 6, rescans_used: 8, ats_scans_used: 10, ats_scans_limit: 14 }]);
     } finally {
       cleanup();
     }

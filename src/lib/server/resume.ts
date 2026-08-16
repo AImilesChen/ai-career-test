@@ -112,9 +112,10 @@ async function usageRow(session: Session): Promise<Row> {
 }
 function quotaDto(row: Row): Row {
   const atsScansUsed = Number(row.ats_scans_used || 0);
+  const atsScansLimit = Number(row.ats_scans_limit || 4);
   return {
     anonymousScans: { used: Number(row.anonymous_scans_used || 0), limit: 1 },
-    atsScans: { used: atsScansUsed, limit: 4 },
+    atsScans: { used: atsScansUsed, limit: atsScansLimit },
     // Deprecated v2.2 compatibility fields. New clients must use atsScans.
     roleSlots: { used: Math.min(1, atsScansUsed), limit: 1 },
     rescans: { used: Math.max(0, atsScansUsed - 1), limit: 3 },
@@ -144,7 +145,7 @@ export async function consumeResumeScanAllowance(session: Session, lease?: Idemp
   const existingReservation = lease
     ? await db().prepare('SELECT status FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL').bind(lease.scope, lease.key, lease.requestHash, lease.leaseToken).first<Row>()
     : null;
-  const ledger = await db().prepare('SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?').bind(key).first<Row>();
+  const ledger = await db().prepare('SELECT entitlement_status, ats_scans_limit FROM resume_usage_ledger WHERE subject_key = ?').bind(key).first<Row>();
   const paid = existingReservation?.status === 103 || (existingReservation?.status !== 102 && ledger?.entitlement_status === 'active');
   const field = paid ? 'ats_scans_used' : 'anonymous_scans_used';
   const allocation: ResumeScanAllocation = { paid, usage: {}, subjectKey: key, lease };
@@ -165,7 +166,7 @@ export async function consumeResumeScanAllowance(session: Session, lease?: Idemp
   };
   if (existingReservation?.status === 102 || existingReservation?.status === 103) return finish();
 
-  const limit = paid ? 4 : 1;
+  const limit = paid ? Number(ledger?.ats_scans_limit || 4) : 1;
   if (lease) {
     const reservationStatus = paid ? 103 : 102;
     const reserved = await db().batch([
@@ -242,7 +243,7 @@ export async function claimAnonymousResumeResources(session: Session, userId: st
     // scan lease. Cancel a stale reservation only when no analysis was persisted;
     // status NULL means the Worker died before debit and must not alter prior usage.
     env().DB.prepare("UPDATE resume_usage_ledger SET anonymous_scans_used = CASE WHEN EXISTS (SELECT 1 FROM resume_idempotency_keys k WHERE k.scope = ? AND k.status = 102 AND k.response_json IS NULL AND k.updated_at < ? AND NOT EXISTS (SELECT 1 FROM analyses a WHERE a.owner_session_id = ? AND a.created_at >= k.created_at)) THEN MAX(0, anonymous_scans_used - 1) ELSE anonymous_scans_used END, ats_scans_used = CASE WHEN EXISTS (SELECT 1 FROM resume_idempotency_keys k WHERE k.scope = ? AND k.status = 103 AND k.response_json IS NULL AND k.updated_at < ? AND NOT EXISTS (SELECT 1 FROM analyses a WHERE a.owner_session_id = ? AND a.created_at >= k.created_at)) THEN MAX(0, ats_scans_used - 1) ELSE ats_scans_used END, updated_at = ? WHERE subject_key = ? AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys k WHERE k.scope = ? AND k.status IN (102, 103) AND k.response_json IS NULL AND k.updated_at < ? AND NOT EXISTS (SELECT 1 FROM analyses a WHERE a.owner_session_id = ? AND a.created_at >= k.created_at))").bind(scanScope, staleBefore, session.id, scanScope, staleBefore, session.id, now, `session:${session.id}`, session.id, userId, scanScope, staleBefore, session.id),
-    env().DB.prepare("INSERT INTO resume_usage_ledger (subject_key, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, entitlement_status, updated_at, ats_scans_used) SELECT ?, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'none' END, ?, ats_scans_used FROM resume_usage_ledger WHERE subject_key = ? AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ?) AND NOT EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND response_json IS NULL AND updated_at >= ?) ON CONFLICT(subject_key) DO UPDATE SET anonymous_scans_used = MIN(1, resume_usage_ledger.anonymous_scans_used + excluded.anonymous_scans_used), ats_scans_used = MIN(4, resume_usage_ledger.ats_scans_used + excluded.ats_scans_used), role_slots_used = resume_usage_ledger.role_slots_used + excluded.role_slots_used, rescans_used = resume_usage_ledger.rescans_used + excluded.rescans_used, tailoring_used = MIN(3, resume_usage_ledger.tailoring_used + excluded.tailoring_used), exports_used = MIN(5, resume_usage_ledger.exports_used + excluded.exports_used), entitlement_status = CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'revoked' END, updated_at = excluded.updated_at").bind(`user:${userId}`, userId, now, `session:${session.id}`, session.id, userId, scanScope, staleBefore, userId),
+    env().DB.prepare("INSERT INTO resume_usage_ledger (subject_key, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, entitlement_status, updated_at, ats_scans_used, ats_scans_limit) SELECT ?, anonymous_scans_used, role_slots_used, tailoring_used, rescans_used, exports_used, CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'none' END, ?, ats_scans_used, ats_scans_limit FROM resume_usage_ledger WHERE subject_key = ? AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ?) AND NOT EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND response_json IS NULL AND updated_at >= ?) ON CONFLICT(subject_key) DO UPDATE SET anonymous_scans_used = MIN(1, resume_usage_ledger.anonymous_scans_used + excluded.anonymous_scans_used), ats_scans_used = MIN(resume_usage_ledger.ats_scans_limit, resume_usage_ledger.ats_scans_used + excluded.ats_scans_used), role_slots_used = resume_usage_ledger.role_slots_used + excluded.role_slots_used, rescans_used = resume_usage_ledger.rescans_used + excluded.rescans_used, tailoring_used = MIN(3, resume_usage_ledger.tailoring_used + excluded.tailoring_used), exports_used = MIN(5, resume_usage_ledger.exports_used + excluded.exports_used), entitlement_status = CASE WHEN EXISTS (SELECT 1 FROM orders WHERE plan = 'resume' AND user_id = ? AND entitlement = 'active') THEN 'active' ELSE 'revoked' END, updated_at = excluded.updated_at").bind(`user:${userId}`, userId, now, `session:${session.id}`, session.id, userId, scanScope, staleBefore, userId),
     env().DB.prepare('DELETE FROM resume_usage_ledger WHERE subject_key = ? AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ?) AND NOT EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND response_json IS NULL AND updated_at >= ?)').bind(`session:${session.id}`, session.id, userId, scanScope, staleBefore),
     env().DB.prepare('DELETE FROM resume_idempotency_keys WHERE scope = ? AND response_json IS NULL AND updated_at < ? AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ?)').bind(scanScope, staleBefore, session.id, userId),
   ]);
@@ -703,9 +704,9 @@ export async function rescanVersion(request: Request, id: string): Promise<Row> 
     if (existing?.status !== reservationStatus) {
       const reservedAt = nowIso();
       const reserved = await db().batch([
-        env().DB.prepare("UPDATE resume_idempotency_keys SET status = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS NULL AND response_json IS NULL AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND ats_scans_used < 4 AND entitlement_status = 'active')")
+        env().DB.prepare("UPDATE resume_idempotency_keys SET status = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS NULL AND response_json IS NULL AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND ats_scans_used < ats_scans_limit AND entitlement_status = 'active')")
           .bind(reservationStatus, reservedAt, lease.scope, lease.key, lease.requestHash, lease.leaseToken, subject(session)),
-        env().DB.prepare("UPDATE resume_usage_ledger SET ats_scans_used = ats_scans_used + 1, updated_at = ? WHERE subject_key = ? AND ats_scans_used < 4 AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
+        env().DB.prepare("UPDATE resume_usage_ledger SET ats_scans_used = ats_scans_used + 1, updated_at = ? WHERE subject_key = ? AND ats_scans_used < ats_scans_limit AND entitlement_status = 'active' AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
           .bind(reservedAt, subject(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
       ]);
       if (!reserved[0]?.meta?.changes || !reserved[1]?.meta?.changes) {

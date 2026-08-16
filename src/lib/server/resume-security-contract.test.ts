@@ -136,9 +136,10 @@ describe('resume backend safety contract', () => {
     expect(legal).not.toContain('one Pack role/JD slot');
     expect(pricing).toContain('4 complete ATS scans');
     expect(pricing).not.toMatch(/role\s*\/\s*JD slot/i);
-    expect(service).toContain('atsScans: { used: atsScansUsed, limit: 4 }');
+    expect(service).toContain('atsScans: { used: atsScansUsed, limit: atsScansLimit }');
     expect(service).toContain("const field = paid ? 'ats_scans_used' : 'anonymous_scans_used';");
-    expect(service).toContain('const limit = paid ? 4 : 1;');
+    expect(service).toContain('const limit = paid ? Number(ledger?.ats_scans_limit || 4) : 1;');
+    expect(service).toContain('ats_scans_used < ats_scans_limit');
     expect(read('docs/resume-api-contract.v2.2.json')).toContain('"atsScans": 4');
     expect(unifiedScanMigration).toContain('MIN(4, role_slots_used + rescans_used)');
     expect(unifiedScanMigration).not.toMatch(/DROP\s+COLUMN/i);

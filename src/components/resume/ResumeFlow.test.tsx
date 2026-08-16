@@ -87,11 +87,11 @@ describe('resume frontend contract states', () => {
     expect(screen.queryByText('No items in this evidence class.')).not.toBeInTheDocument();
   });
 
-  it('shows one unified four-scan Pack allowance without role or rescan counters', async () => {
-    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'scan_ready', fileName: 'resume.pdf', usage: { atsScans: 2, atsScanLimit: 4 } });
+  it('shows the account ATS scan allowance without legacy role or rescan counters', async () => {
+    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'scan_ready', fileName: 'resume.pdf', usage: { atsScans: 4, atsScanLimit: 14 } });
     render(<ResumeScanView scanId="scan-1" />);
     expect(await screen.findByText('ATS scans used')).toBeInTheDocument();
-    expect(screen.getByText('2 / 4')).toBeInTheDocument();
+    expect(screen.getByText('4 / 14')).toBeInTheDocument();
     expect(screen.queryByText(/role \/ JD slot/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/re-scans/i)).not.toBeInTheDocument();
   });

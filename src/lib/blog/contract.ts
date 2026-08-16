@@ -10,6 +10,28 @@ export type BlogRole = 'editor' | 'publisher' | 'admin';
 export type BlogAction = 'view' | 'edit' | 'submit' | 'publish' | 'unpublish' | 'archive' | 'restore' | 'manage_access';
 export type BlogStatus = 'draft' | 'in_review' | 'scheduled' | 'published' | 'unpublished' | 'archived';
 export type ValidationError = { field: string; code: string; message: string };
+export function normalizeNewBlogPostInput(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...value,
+    category_id: value.category_id || 'career-planning',
+    tags_json: JSON.stringify(value.tags || []),
+    author_name: value.author_name || null,
+    author_bio: value.author_bio || null,
+    cover_image_key: value.cover_image_key || null,
+    cover_image_alt: value.cover_image_alt || null,
+    seo_title: value.seo_title || null,
+    meta_description: value.meta_description || null,
+    og_title: value.og_title || null,
+    og_description: value.og_description || null,
+    og_image_key: value.og_image_key || null,
+    primary_query_intent: value.primary_query_intent || null,
+    intent_conflict_checked_at: value.intent_conflict_checked_at || null,
+    disclaimer: value.disclaimer || null,
+    sources_json: JSON.stringify(value.sources || []),
+    related_post_ids_json: JSON.stringify(value.related_post_ids || []),
+    related_existing_routes_json: JSON.stringify(value.related_existing_routes || []),
+  };
+}
 const RESERVED = new Set(['admin', 'api', 'new', 'edit', 'preview', 'category', 'tag', 'page']);
 const transitions: Record<BlogStatus, BlogStatus[]> = {
   draft: ['in_review', 'published', 'scheduled', 'archived'],

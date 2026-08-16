@@ -1,7 +1,7 @@
 import { env } from './env';
 import { BlogAccessError, blogPrivateHeaders, requireBlog, requireBlogWrite } from './blog-auth';
 import { withBlogIdempotency } from './blog-idempotency';
-import { renderSafeMarkdown, transitionAllowed, validatePostInput, type BlogAction, type BlogStatus } from '@/lib/blog/contract';
+import { normalizeNewBlogPostInput, renderSafeMarkdown, transitionAllowed, validatePostInput, type BlogAction, type BlogStatus } from '@/lib/blog/contract';
 
 export function blogApiError(error: unknown): Response {
   const e = error instanceof BlogAccessError ? error : new BlogAccessError(503, 'BLOG_UNAVAILABLE', 'Blog operation unavailable.');
@@ -43,17 +43,16 @@ export async function adminCreate(request: Request): Promise<Response> {
       const input = await jsonBody(request);
       const errors = validatePostInput(input, false);
       if (errors.length) return blogPrivateHeaders(Response.json({ error: { code: 'VALIDATION_FAILED', fields: errors } }, { status: 400 }));
+      const post = normalizeNewBlogPostInput(input);
       const postId = id(), revisionId = id(), auditId = id(), time = now();
       const snapshotData = {
-        id: postId, title: input.title, slug: input.slug, excerpt: input.excerpt,
-        content_source: input.content_source, category_id: input.category_id || 'career-planning',
-        tags_json: JSON.stringify(input.tags || []), status: 'draft', version: 1,
+        id: postId, ...post, status: 'draft', version: 1,
         created_by: session.userId, updated_by: session.userId, created_at: time, updated_at: time,
-        content_html: renderSafeMarkdown(String(input.content_source || '')),
+        content_html: renderSafeMarkdown(String(post.content_source || '')),
       };
       await env().DB.batch([
-        env().DB.prepare("INSERT INTO blog_posts(id,title,slug,excerpt,content_source,category_id,tags_json,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'draft',1,?,?,?,?)")
-          .bind(postId, input.title, input.slug, input.excerpt, input.content_source, input.category_id || 'career-planning', JSON.stringify(input.tags || []), session.userId, session.userId, time, time),
+        env().DB.prepare("INSERT INTO blog_posts(id,title,slug,excerpt,content_source,category_id,tags_json,author_name,author_bio,cover_image_key,cover_image_alt,seo_title,meta_description,og_title,og_description,og_image_key,primary_query_intent,intent_conflict_checked_at,disclaimer,sources_json,related_post_ids_json,related_existing_routes_json,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',1,?,?,?,?)")
+          .bind(postId, post.title, post.slug, post.excerpt, post.content_source, post.category_id, post.tags_json, post.author_name, post.author_bio, post.cover_image_key, post.cover_image_alt, post.seo_title, post.meta_description, post.og_title, post.og_description, post.og_image_key, post.primary_query_intent, post.intent_conflict_checked_at, post.disclaimer, post.sources_json, post.related_post_ids_json, post.related_existing_routes_json, session.userId, session.userId, time, time),
         env().DB.prepare("INSERT INTO blog_revisions(id,post_id,parent_revision_id,snapshot_json,status,action,change_summary,created_by,created_at) VALUES(?,?,NULL,?,'draft','create','Initial draft',?,?)")
           .bind(revisionId, postId, JSON.stringify(snapshotData), session.userId, time),
         env().DB.prepare('UPDATE blog_posts SET working_revision_id=? WHERE id=?').bind(revisionId, postId),

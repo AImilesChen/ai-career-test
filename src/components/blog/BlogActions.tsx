@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { blogActionErrorMessage } from './blog-action-error';
 
 function csrfToken() {
   return decodeURIComponent(document.cookie.split(';').map((value) => value.trim()).find((value) => value.startsWith('__aict_csrf='))?.slice(12) || '');
@@ -27,7 +28,7 @@ export function BlogActions({ id }: { id: string }) {
         body: JSON.stringify({ change_summary: action, ...body }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result?.error?.message || `${action} failed.`);
+      if (!response.ok) throw new Error(blogActionErrorMessage(result, `${action} failed.`));
       setMessage(`Article moved to ${result.status}.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `${action} failed.`);

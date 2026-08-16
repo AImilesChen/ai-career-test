@@ -11,13 +11,27 @@ const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@/lib/resume-api', async (original) => {
   const actual = await original<typeof import('@/lib/resume-api')>();
-  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn(), getExportStatus: vi.fn() } };
+  return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn(), getExportStatus: vi.fn(), getResumeHealth: vi.fn(), createResumeHealth: vi.fn(), enhanceResumeHealth: vi.fn() } };
 });
 
 const mocked = vi.mocked(resumeApi);
+const healthFixture = {
+  id: 'health-scan-1', scanId: 'scan-1', status: 'ready' as const, aiStatus: 'not_requested' as const,
+  rulesVersion: 'resume-health-v2.1', hasJobDescription: false,
+  targetContext: { status: 'NOT_AVAILABLE_NO_JD' as const, message: 'No job description was provided.' },
+  summary: { total: 0, high: 0, medium: 0, low: 0 },
+  snapshot: {
+    sections: ['Experience'],
+    metrics: { wordCount: 80, bulletCount: 2, quantifiedStatementCount: 1, datedEntryCount: 1 },
+    highlights: ['Built analytics used by 12 teams.'],
+    strengths: [{ code: 'quantified_impact', title: 'Quantified impact is visible', detail: 'Specific result found.', evidence: ['Built analytics used by 12 teams.'] }],
+  },
+  findings: [],
+};
 beforeEach(() => {
   vi.resetAllMocks();
   mocked.getTailoring.mockResolvedValue({ id: 'tailor-default', scanId: 'scan-1', status: 'not_started', suggestions: [] });
+  mocked.getResumeHealth.mockResolvedValue(healthFixture);
 });
 
 describe('resume frontend contract states', () => {
@@ -34,14 +48,14 @@ describe('resume frontend contract states', () => {
   });
 
   it('renders all four Evidence Map states from a real service response', async () => {
-    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', evidence: [
+    mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', jobDescriptionStatus: 'AVAILABLE', evidence: [
       { id: '1', label: 'Roadmap', state: 'supported', rationale: 'Source span found' },
       { id: '2', label: 'Analytics', state: 'missing_wording', rationale: 'Evidence exists' },
       { id: '3', label: 'Revenue', state: 'missing_evidence', rationale: 'No factual source' },
       { id: '4', label: 'Leadership', state: 'ambiguous', rationale: 'Needs review' },
     ] });
     render(<ResumeScanView scanId="scan-1" />);
-    await screen.findByRole('heading', { name: /requirements and source support/i });
+    await screen.findByRole('heading', { name: /target requirements and resume evidence/i });
     for (const state of ['Supported', 'Missing wording', 'Missing evidence', 'Ambiguous']) expect(screen.getByText(state)).toBeInTheDocument();
     expect(screen.getByText(/cannot create a claim/i)).toBeInTheDocument();
   });
@@ -119,7 +133,7 @@ describe('resume frontend contract states', () => {
     expect(status).toHaveTextContent('We couldn’t generate a validated draft');
     expect(status).toHaveTextContent('No use deducted');
     expect(status).toHaveFocus();
-    expect(screen.getByRole('heading', { name: /requirements and source support/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /target requirements and resume evidence/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /upload updated resume/i })).not.toBeInTheDocument();
     const retry = within(status).getByRole('button', { name: /try generation again/i });
     expect(retry).toBeEnabled();
@@ -152,7 +166,7 @@ describe('resume frontend contract states', () => {
     expect(alert).toHaveTextContent('Usage could not be confirmed');
     expect(within(alert).getByRole('button', { name: /check latest status/i })).toBeEnabled();
     expect(within(alert).queryByRole('button', { name: /try generation again/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /requirements and source support/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /target requirements and resume evidence/i })).toBeInTheDocument();
   });
 
   it('adds a missing JD and generates from the ATS result in one explicit action', async () => {

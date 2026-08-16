@@ -1,11 +1,43 @@
 import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildDeterministicResumeHealthFindings } from './resume-health';
+import { buildDeterministicResumeHealthFindings, buildResumeHealthSnapshot } from './resume-health';
 import { generateResumeHealthFindings, redactResumeHealthInput, selectJobRequirementExcerpts, selectResumeHealthExcerpts } from './resume-health-provider';
 
 const environment = { DEEPSEEK_API_KEY: 'test-key', DEEPSEEK_BASE_URL: 'https://api.deepseek.com', DEEPSEEK_MODEL: 'deepseek-v4-pro' };
 
 describe('Resume Health V2 isolated diagnostic contract', () => {
+  it('builds a concrete no-JD snapshot and grounded strengths from parsed resume text', () => {
+    const result = buildResumeHealthSnapshot(`JANE DOE\nPRODUCT MANAGER\n\nSUMMARY\nProduct leader focused on measurable customer outcomes.\n\nEXPERIENCE\n• Increased activation by 24% across 3 onboarding journeys.\n• Built analytics dashboards used by 12 finance teams.\n\nEDUCATION\nBSc Computer Science | 2016 - 2020\n\nSKILLS\nSQL, Analytics, Roadmapping`);
+
+    expect(result.sections).toEqual(['Summary', 'Experience', 'Education', 'Skills']);
+    expect(result.metrics).toMatchObject({ bulletCount: 2, quantifiedStatementCount: 2, datedEntryCount: 1 });
+    expect(result.highlights).toContain('• Increased activation by 24% across 3 onboarding journeys.');
+    expect(result.strengths).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'quantified_impact', evidence: expect.arrayContaining(['• Increased activation by 24% across 3 onboarding journeys.']) }),
+      expect.objectContaining({ code: 'action_led_experience' }),
+      expect.objectContaining({ code: 'recognizable_structure', evidence: expect.arrayContaining(['SUMMARY']) }),
+    ]));
+  });
+
+  it('does not present numbered skills as quantified experience outcomes', () => {
+    const text = ['SKILLS', '• Python 3', '• SQL 2'].join('\n');
+    const snapshot = buildResumeHealthSnapshot(text);
+    const findings = buildDeterministicResumeHealthFindings(text);
+
+    expect(snapshot.metrics.quantifiedStatementCount).toBe(2);
+    expect(snapshot.strengths.some((strength) => strength.code === 'quantified_impact')).toBe(false);
+    expect(findings.some((finding) => finding.code === 'outcomes_not_quantified')).toBe(false);
+  });
+
+  it('flags concrete improvement opportunities without inventing missing facts', () => {
+    const findings = buildDeterministicResumeHealthFindings(`EXPERIENCE\n• Responsible for customer onboarding and reporting across the business.\n• Worked on product launches and internal dashboards for several teams.\nEDUCATION\nBSc Computer Science | 2016 - 2020`);
+
+    expect(findings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'outcomes_not_quantified', evidence: expect.arrayContaining(['• Responsible for customer onboarding and reporting across the business.']) }),
+      expect.objectContaining({ code: 'passive_bullet_opening', detail: expect.stringContaining('only when the fact is true') }),
+    ]));
+  });
+
   it('detects only concrete deterministic problems without a JD assumption', () => {
     const findings = buildDeterministicResumeHealthFindings(`EXPERIENCE\n• Built the reporting workflow for finance teams.\n• Built the reporting workflow for finance teams.\nProduct Manager | 2025 - 2023\n[TBD: insert metric here]\nResponsible for various tasks.`);
     expect(findings.map((finding) => finding.code)).toEqual([
@@ -70,5 +102,7 @@ describe('Resume Health V2 isolated diagnostic contract', () => {
     expect(route).toContain('createResumeHealth');
     expect(alias).toContain("@/app/v1/resume/scans/[id]/health/route");
     expect(canonical).not.toContain('resume_health_');
+    expect(service).toContain('if (existing && !sourceChanged');
+    expect(service.indexOf('const sourceChanged')).toBeLessThan(service.indexOf('if (existing && !sourceChanged'));
   });
 });

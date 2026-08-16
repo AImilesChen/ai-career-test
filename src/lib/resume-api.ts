@@ -11,7 +11,9 @@ export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; tit
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: 3; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: 5 };
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type ResumeHealthFinding = { id: string; category: 'consistency' | 'clarity' | 'chronology' | 'duplication' | 'target_context'; severity: 'high' | 'medium' | 'low'; code: string; title: string; detail: string; evidence: string[]; source: 'deterministic' | 'ai' };
-export type ResumeHealth = { id: string; scanId: string; status: 'analyzing' | 'ready' | 'partial'; aiStatus: 'not_requested' | 'pending' | 'ready' | 'unavailable' | 'invalid'; rulesVersion: string; hasJobDescription: boolean; targetContext: { status: 'AVAILABLE' | 'NOT_AVAILABLE_NO_JD'; message: string }; summary: { total: number; high: number; medium: number; low: number }; findings: ResumeHealthFinding[]; updatedAt?: string };
+export type ResumeHealthStrength = { code: string; title: string; detail: string; evidence: string[] };
+export type ResumeHealthSnapshot = { sections: string[]; metrics: { wordCount: number; bulletCount: number; quantifiedStatementCount: number; datedEntryCount: number }; highlights: string[]; strengths: ResumeHealthStrength[] };
+export type ResumeHealth = { id: string; scanId: string; status: 'analyzing' | 'ready' | 'partial'; aiStatus: 'not_requested' | 'pending' | 'ready' | 'unavailable' | 'invalid'; rulesVersion: string; hasJobDescription: boolean; targetContext: { status: 'AVAILABLE' | 'NOT_AVAILABLE_NO_JD'; message: string }; summary: { total: number; high: number; medium: number; low: number }; snapshot: ResumeHealthSnapshot; findings: ResumeHealthFinding[]; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
 export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
@@ -160,15 +162,31 @@ function mapResumeHealth(value: unknown): ResumeHealth {
     || !['not_requested', 'pending', 'ready', 'unavailable', 'invalid'].includes(String(value.aiStatus))
     || typeof value.rulesVersion !== 'string' || typeof value.hasJobDescription !== 'boolean'
     || !value.targetContext || typeof value.targetContext !== 'object'
-    || !value.summary || typeof value.summary !== 'object' || !Array.isArray(value.findings)) {
+    || !value.summary || typeof value.summary !== 'object' || !value.snapshot || typeof value.snapshot !== 'object' || !Array.isArray(value.findings)) {
     throw new ApiError('The service returned an invalid Resume Health result.', 502, 'invalid_response');
   }
   const target = value.targetContext as JsonRecord;
   const summary = value.summary as JsonRecord;
+  const snapshot = value.snapshot as JsonRecord;
+  const metrics = snapshot.metrics && typeof snapshot.metrics === 'object' ? snapshot.metrics as JsonRecord : undefined;
+  const strictStrings = (input: unknown): string[] => {
+    if (!Array.isArray(input) || input.some((item) => typeof item !== 'string')) throw new ApiError('The service returned an invalid resume snapshot.', 502, 'invalid_response');
+    return input;
+  };
   if (!['AVAILABLE', 'NOT_AVAILABLE_NO_JD'].includes(String(target.status)) || typeof target.message !== 'string'
     || !['total', 'high', 'medium', 'low'].every((key) => typeof summary[key] === 'number' && Number.isInteger(summary[key]) && Number(summary[key]) >= 0)) {
     throw new ApiError('The service returned an invalid Resume Health summary.', 502, 'invalid_response');
   }
+  if (!Array.isArray(snapshot.sections) || !Array.isArray(snapshot.highlights) || !Array.isArray(snapshot.strengths) || !metrics
+    || !['wordCount', 'bulletCount', 'quantifiedStatementCount', 'datedEntryCount'].every((key) => typeof metrics[key] === 'number' && Number.isInteger(metrics[key]) && Number(metrics[key]) >= 0)) {
+    throw new ApiError('The service returned an invalid resume snapshot.', 502, 'invalid_response');
+  }
+  const strengths = snapshot.strengths.map((item): ResumeHealthStrength => {
+    if (!item || typeof item !== 'object') throw new ApiError('The service returned an invalid resume strength.', 502, 'invalid_response');
+    const row = item as JsonRecord;
+    if (typeof row.code !== 'string' || typeof row.title !== 'string' || typeof row.detail !== 'string') throw new ApiError('The service returned an invalid resume strength.', 502, 'invalid_response');
+    return { code: row.code, title: row.title, detail: row.detail, evidence: strictStrings(row.evidence) };
+  });
   const findings = value.findings.map((item): ResumeHealthFinding => {
     if (!item || typeof item !== 'object') throw new ApiError('The service returned an invalid Resume Health finding.', 502, 'invalid_response');
     const row = item as JsonRecord;
@@ -184,6 +202,10 @@ function mapResumeHealth(value: unknown): ResumeHealth {
     rulesVersion: value.rulesVersion, hasJobDescription: value.hasJobDescription,
     targetContext: { status: target.status as ResumeHealth['targetContext']['status'], message: target.message },
     summary: { total: summary.total as number, high: summary.high as number, medium: summary.medium as number, low: summary.low as number },
+    snapshot: {
+      sections: strictStrings(snapshot.sections), highlights: strictStrings(snapshot.highlights), strengths,
+      metrics: { wordCount: metrics.wordCount as number, bulletCount: metrics.bulletCount as number, quantifiedStatementCount: metrics.quantifiedStatementCount as number, datedEntryCount: metrics.datedEntryCount as number },
+    },
     findings, updatedAt: optionalString(value.updatedAt),
   };
 }

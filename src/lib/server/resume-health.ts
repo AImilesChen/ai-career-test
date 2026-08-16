@@ -7,7 +7,7 @@ type Row = Record<string, unknown>;
 type Statement = { first<T = Row>(): Promise<T | null>; run(): Promise<{ meta?: { changes?: number } }>; all<T = Row>(): Promise<{ results: T[] }> };
 type Db = { prepare(sql: string): { bind(...values: unknown[]): Statement }; batch(statements: unknown[]): Promise<Array<{ meta?: { changes?: number } }>> };
 
-const RULES_VERSION = 'resume-health-v2.0';
+const RULES_VERSION = 'resume-health-v2.1';
 const nowIso = () => new Date().toISOString();
 const futureIso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const safeError = (message: string, status: number, code: string) => Object.assign(new Error(message), { status, code });
@@ -74,6 +74,90 @@ function normalizeLine(line: string): string {
   return line.toLowerCase().replace(/^[\s•●▪◦*-]+/, '').replace(/[^\p{L}\p{N}%+#]+/gu, ' ').trim();
 }
 
+export type ResumeHealthStrength = {
+  code: string;
+  title: string;
+  detail: string;
+  evidence: string[];
+};
+
+export type ResumeHealthSnapshot = {
+  sections: string[];
+  metrics: { wordCount: number; bulletCount: number; quantifiedStatementCount: number; datedEntryCount: number };
+  highlights: string[];
+  strengths: ResumeHealthStrength[];
+};
+
+const bulletPattern = /^[\s]*[•●▪◦*-]\s+/;
+const actionOpeningPattern = /^(?:[•●▪◦*-]\s*)?(?:achieved|accelerated|automated|built|created|cut|delivered|designed|developed|drove|established|expanded|generated|grew|improved|increased|launched|led|managed|optimized|reduced|shipped|streamlined)\b/i;
+const passiveOpeningPattern = /^(?:[•●▪◦*-]\s*)?(?:responsible for|worked on|helped with|assisted with|participated in)\b/i;
+const quantifiedPattern = /(?:\b\d+(?:[.,]\d+)?\b|[$£€¥]\s*\d+)/i;
+const dateRangePattern = /\b(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:19|20)\d{2}|present|current|now)\b/i;
+
+const sectionMatchers: Array<[string, RegExp]> = [
+  ['Summary', /^(?:professional\s+)?(?:summary|profile|objective|about)$/i],
+  ['Experience', /^(?:professional\s+|work\s+)?(?:experience|employment|work history|career history)$/i],
+  ['Education', /^(?:education|academic background|qualifications)$/i],
+  ['Skills', /^(?:technical\s+|core\s+)?(?:skills|competencies|expertise|technologies)$/i],
+  ['Projects', /^(?:selected\s+|key\s+)?projects$/i],
+  ['Certifications', /^(?:certifications|certificates|licenses)$/i],
+  ['Languages', /^languages$/i],
+  ['Awards', /^(?:awards|honors|achievements)$/i],
+];
+
+export function buildResumeHealthSnapshot(resumeText: string): ResumeHealthSnapshot {
+  const lines = resumeText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const recognized = lines.flatMap((line, index) => {
+    const match = sectionMatchers.find(([, matcher]) => matcher.test(line.replace(/[:：]\s*$/, '')));
+    return match ? [{ label: match[0], line, index }] : [];
+  }).filter((section, index, all) => all.findIndex((candidate) => candidate.label === section.label) === index);
+  const bulletEntries = lines.flatMap((line, index) => bulletPattern.test(line) ? [{ line, index }] : []);
+  const experienceStart = recognized.find((section) => section.label === 'Experience')?.index;
+  const experienceEnd = experienceStart === undefined ? undefined : recognized.find((section) => section.index > experienceStart)?.index ?? lines.length;
+  const experienceLines = bulletEntries
+    .filter((entry) => experienceStart === undefined
+      ? actionOpeningPattern.test(entry.line) || passiveOpeningPattern.test(entry.line)
+      : entry.index > experienceStart && entry.index < Number(experienceEnd))
+    .map((entry) => entry.line);
+  const bulletLines = bulletEntries.map((entry) => entry.line);
+  const quantifiedLines = experienceLines.filter((line) => quantifiedPattern.test(line));
+  const actionLines = experienceLines.filter((line) => actionOpeningPattern.test(line));
+  const sections = recognized.map((section) => section.label);
+  const highlights = [...quantifiedLines, ...actionLines, ...bulletLines]
+    .filter((line, index, all) => all.indexOf(line) === index)
+    .slice(0, 3);
+  const strengths: ResumeHealthStrength[] = [];
+  if (quantifiedLines.length) strengths.push({
+    code: 'quantified_impact',
+    title: 'Quantified impact is visible',
+    detail: 'Specific results make the contribution easier to understand.',
+    evidence: quantifiedLines.slice(0, 2),
+  });
+  if (actionLines.length) strengths.push({
+    code: 'action_led_experience',
+    title: 'Action-led experience statements',
+    detail: 'These statements begin with clear ownership or delivery actions.',
+    evidence: actionLines.slice(0, 2),
+  });
+  if (sections.length >= 2) strengths.push({
+    code: 'recognizable_structure',
+    title: 'Recognizable resume structure',
+    detail: `The parser recognized ${sections.length} core sections.`,
+    evidence: recognized.slice(0, 4).map((section) => section.line),
+  });
+  return {
+    sections,
+    metrics: {
+      wordCount: resumeText.match(/[\p{L}\p{N}+#%]+/gu)?.length || 0,
+      bulletCount: bulletLines.length,
+      quantifiedStatementCount: bulletLines.filter((line) => quantifiedPattern.test(line)).length,
+      datedEntryCount: lines.filter((line) => dateRangePattern.test(line)).length,
+    },
+    highlights,
+    strengths,
+  };
+}
+
 export function buildDeterministicResumeHealthFindings(resumeText: string): ResumeHealthFindingDraft[] {
   const lines = resumeText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const findings: ResumeHealthFindingDraft[] = [];
@@ -106,6 +190,29 @@ export function buildDeterministicResumeHealthFindings(resumeText: string): Resu
   const vague = lines.find((line) => /^(?:[-•*]\s*)?(?:responsible for|worked on|helped with)\s+(?:various|multiple|many|different)?\s*(?:tasks|things|projects|activities)\.?$/i.test(line));
   if (vague) findings.push({ category: 'clarity', severity: 'low', code: 'vague_responsibility_statement', title: 'Vague responsibility statement', detail: 'This statement does not identify the work or outcome. Clarify it only with facts you can support.', evidence: [vague], source: 'deterministic' });
 
+  const headingIndexes = lines.flatMap((line, index) => sectionMatchers.some(([, matcher]) => matcher.test(line.replace(/[:：]\s*$/, ''))) ? [index] : []);
+  const experienceMatcher = sectionMatchers.find(([label]) => label === 'Experience')?.[1];
+  const experienceHeading = experienceMatcher ? lines.findIndex((line) => experienceMatcher.test(line.replace(/[:：]\s*$/, ''))) : -1;
+  const nextHeading = experienceHeading < 0 ? -1 : headingIndexes.find((index) => index > experienceHeading) ?? lines.length;
+  const bulletLines = lines.filter((line, index) => bulletPattern.test(line) && (experienceHeading < 0
+    ? actionOpeningPattern.test(line) || passiveOpeningPattern.test(line)
+    : index > experienceHeading && index < nextHeading));
+  const nonQuantifiedBullets = bulletLines.filter((line) => !quantifiedPattern.test(line));
+  if (bulletLines.length >= 2 && nonQuantifiedBullets.length === bulletLines.length
+    && !findings.some((finding) => finding.code === 'exact_duplicate_statement')) {
+    findings.push({
+      category: 'clarity', severity: 'low', code: 'outcomes_not_quantified', title: 'Results are not yet quantified',
+      detail: 'These experience statements describe work but do not show scale or outcome. Add a number or measurable result only when the fact is true and supportable.',
+      evidence: nonQuantifiedBullets.slice(0, 2), source: 'deterministic',
+    });
+  }
+  const passiveBullets = bulletLines.filter((line) => passiveOpeningPattern.test(line));
+  if (passiveBullets.length) findings.push({
+    category: 'clarity', severity: 'low', code: 'passive_bullet_opening', title: 'Ownership could be clearer',
+    detail: 'These statements open with passive responsibility language. Name the action, scope, or result only when the fact is true and supportable.',
+    evidence: passiveBullets.slice(0, 2), source: 'deterministic',
+  });
+
   return findings;
 }
 
@@ -133,6 +240,7 @@ async function dto(scanId: string, session: Session): Promise<Row> {
     ORDER BY CASE severity WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, created_at, id`)
     .bind(run.id, run.id).all<Row>();
   const summary = JSON.parse(String(run.summary_json || '{}')) as Record<string, unknown>;
+  const snapshot = summary.snapshot && typeof summary.snapshot === 'object' ? summary.snapshot as ResumeHealthSnapshot : undefined;
   return {
     id: run.id,
     scanId,
@@ -147,6 +255,7 @@ async function dto(scanId: string, session: Session): Promise<Row> {
       total: Number(summary.total || 0), high: Number(summary.high || 0),
       medium: Number(summary.medium || 0), low: Number(summary.low || 0),
     },
+    snapshot: snapshot || { sections: [], metrics: { wordCount: 0, bulletCount: 0, quantifiedStatementCount: 0, datedEntryCount: 0 }, highlights: [], strengths: [] },
     findings: rows.results.map((row) => ({
       id: row.id, category: row.category, severity: row.severity, code: row.code,
       title: row.title, detail: row.detail, evidence: JSON.parse(String(row.evidence_json || '[]')), source: row.source,
@@ -158,12 +267,12 @@ async function dto(scanId: string, session: Session): Promise<Row> {
 export async function getResumeHealth(request: Request, scanId: string): Promise<Row> {
   const session = await sessionFor(request);
   const source = await sourceRow(scanId, session);
-  const stored = await db().prepare('SELECT status, source_checksum, context_checksum, updated_at FROM resume_health_runs WHERE analysis_id = ?').bind(scanId).first<Row>();
+  const stored = await db().prepare('SELECT status, rules_version, source_checksum, context_checksum, updated_at FROM resume_health_runs WHERE analysis_id = ?').bind(scanId).first<Row>();
   if (stored) {
     const hasJobDescription = typeof source.job_description === 'string' && Boolean(source.job_description.trim());
     const contextChecksum = await sha256(hasJobDescription ? String(source.job_description) : 'NO_JOB_DESCRIPTION');
     const staleAnalyzing = stored.status === 'analyzing' && String(stored.updated_at) < new Date(Date.now() - 120_000).toISOString();
-    if (stored.source_checksum !== source.source_checksum || stored.context_checksum !== contextChecksum || staleAnalyzing) {
+    if (stored.rules_version !== RULES_VERSION || stored.source_checksum !== source.source_checksum || stored.context_checksum !== contextChecksum || staleAnalyzing) {
       throw safeError('Resume Health V2 needs an isolated refresh.', 409, 'resume_health_stale');
     }
   }
@@ -187,17 +296,17 @@ export async function createResumeHealth(request: Request, scanId: string): Prom
   const now = nowIso();
   const hasJobDescription = typeof source.job_description === 'string' && Boolean(source.job_description.trim());
   const contextChecksum = await sha256(hasJobDescription ? String(source.job_description) : 'NO_JOB_DESCRIPTION');
-  const existing = await db().prepare('SELECT status, ai_status, source_checksum, context_checksum, updated_at FROM resume_health_runs WHERE analysis_id = ?')
+  const existing = await db().prepare('SELECT status, ai_status, rules_version, source_checksum, context_checksum, updated_at FROM resume_health_runs WHERE analysis_id = ?')
     .bind(scanId).first<Row>();
-  if (existing && existing.status !== 'analyzing' && (!wantsAi || existing.ai_status === 'ready')) return dto(scanId, session);
+  const sourceChanged = Boolean(existing) && (existing?.rules_version !== RULES_VERSION || existing?.source_checksum !== source.source_checksum || existing?.context_checksum !== contextChecksum);
+  if (existing && !sourceChanged && existing.status !== 'analyzing' && (!wantsAi || existing.ai_status === 'ready')) return dto(scanId, session);
   if (wantsAi) await checkAiRateLimit(session, scanId);
-  const sourceChanged = Boolean(existing) && (existing?.source_checksum !== source.source_checksum || existing?.context_checksum !== contextChecksum);
   const staleCutoff = new Date(Date.now() - 120_000).toISOString();
   const leaseToken = generateId('health_lease');
 
   if (sourceChanged) {
-    await db().prepare(`UPDATE resume_health_runs SET status = 'analyzing', ai_status = ?, has_job_description = ?, source_checksum = ?, context_checksum = ?, lease_token = ?, summary_json = '{}', updated_at = ? WHERE analysis_id = ?`)
-      .bind(wantsAi ? 'pending' : 'not_requested', hasJobDescription ? 1 : 0, source.source_checksum, contextChecksum, leaseToken, now, scanId).run();
+    await db().prepare(`UPDATE resume_health_runs SET status = 'analyzing', ai_status = ?, has_job_description = ?, rules_version = ?, source_checksum = ?, context_checksum = ?, lease_token = ?, summary_json = '{}', updated_at = ? WHERE analysis_id = ?`)
+      .bind(wantsAi ? 'pending' : 'not_requested', hasJobDescription ? 1 : 0, RULES_VERSION, source.source_checksum, contextChecksum, leaseToken, now, scanId).run();
   } else if (existing) {
     if (existing.status === 'analyzing' && String(existing.updated_at) >= staleCutoff) return dto(scanId, session);
     const reclaimed = await db().prepare(`UPDATE resume_health_runs SET status = 'analyzing', ai_status = ?, lease_token = ?, updated_at = ?
@@ -215,6 +324,7 @@ export async function createResumeHealth(request: Request, scanId: string): Prom
   }
 
   const deterministic = buildDeterministicResumeHealthFindings(String(source.parsed_text));
+  const snapshot = buildResumeHealthSnapshot(String(source.parsed_text));
   let ai: ResumeHealthFindingDraft[] = [];
   let aiStatus: 'not_requested' | 'ready' | 'unavailable' | 'invalid' = wantsAi ? 'ready' : 'not_requested';
   if (wantsAi) {
@@ -225,7 +335,7 @@ export async function createResumeHealth(request: Request, scanId: string): Prom
     }
   }
   const unique = [...deterministic, ...ai].filter((finding, index, all) => all.findIndex((candidate) => findingKey(candidate) === findingKey(finding)) === index);
-  const summary = summaryFor(unique);
+  const summary = { ...summaryFor(unique), snapshot };
   const finished = nowIso();
   const finalStatus = wantsAi && aiStatus !== 'ready' ? 'partial' : 'ready';
   const staged = unique.map((finding) => env().DB.prepare(`INSERT INTO resume_health_findings

@@ -155,9 +155,8 @@ const answerPrinciples = [
 
 const answerChecklist = [
   'My answers reflect my usual pattern, not one exceptional day.',
-  'I separated what I enjoy, value, do, and can do.',
-  'I used the full response scale when it fit my experience.',
-  'I changed only clearly accidental or misunderstood responses.',
+  'I separated ability, interest, values, and current job duties.',
+  'I did not change answers to force a preferred career result.',
 ] as const;
 
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -174,7 +173,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
     author: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     datePublished: '2026-08-08',
-    dateModified: '2026-08-16',
+    dateModified: guide.slug === 'how-to-answer-career-test-questions' ? '2026-08-17' : '2026-08-16',
   };
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -186,7 +185,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
   };
 
   if (guide.slug === 'what-is-a-career-test') {
-    return <main id="main" className="career-guide-page-featured career-guide-page-explainer">
+    return <main id="main" className="career-guide-page-featured">
       <ContentAnalytics contentType="career_test_guide" />
       <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
 
@@ -350,7 +349,9 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
           <p className="eyebrow">{guide.eyebrow}</p>
           <h1>{guide.h1}</h1>
           <p className="page-intro">{guide.intro}</p>
+          <p className="career-answer-byline">Reviewed by the AI Career Test editorial team · Updated August 17, 2026 · <Link href="/methodology">Read our methodology</Link></p>
           <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink>
+          <p className="career-answer-trust">Private by design · Evidence-led guidance</p>
         </div>
         <aside className="career-answer-short" aria-labelledby="career-answer-short-heading">
           <p className="career-guide-card-label">The principle to remember</p>
@@ -363,11 +364,6 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
         <header><p className="eyebrow">A quick decision tool</p><h2 id="career-answer-framework-heading">The 60-second answer framework</h2><p>Use these four checks whenever a question feels ambiguous.</p></header>
         <ol>{answerFramework.map((item) => <li key={item.title}><span>{item.index}</span><div><h3>{item.title}</h3><p>{item.body}</p></div></li>)}</ol>
       </div></section>
-
-      <nav className="career-guide-toc" aria-label="On this page"><div className="shell">
-        <strong>On this page</strong>
-        {answerPrinciples.map((item) => <a href={`#answer-${item.index}`} key={item.kind}><span>{item.index}</span>{item.title}</a>)}
-      </div></nav>
 
       {answerPrinciples.map((item) => <section className="career-answer-principle" data-answer-kind={item.kind} id={`answer-${item.index}`} key={item.kind}><div className="shell career-answer-principle-grid">
         <header><p className="eyebrow">{item.index} · Answering principle</p><h2>{item.title}</h2><p>{item.summary}</p></header>
@@ -385,9 +381,9 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
         <article className="career-answer-submit"><p className="career-guide-card-label">Final accuracy check</p><h2>Before you submit</h2><ul>{answerChecklist.map((item) => <li key={item}>{item}</li>)}</ul></article>
       </div></section>
 
-      <section className="career-answer-final"><div className="shell career-answer-final-grid"><div><p className="eyebrow">Answer without performing</p><h2>Ready to answer as yourself?</h2><p>Use your usual patterns, keep ability separate from enjoyment, and let the result reflect you—not an imaginary employer.</p><p className="career-answer-byline">Reviewed by the AI Career Test editorial team · Updated August 16, 2026 · <Link href="/methodology">Read our methodology</Link></p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink></div></div></section>
+      <section className="career-answer-final"><div className="shell career-answer-final-grid"><div><p className="eyebrow">Answer without performing</p><h2>Ready to answer as yourself?</h2><p>Use your usual patterns, keep ability separate from enjoyment, and let the result reflect you—not an imaginary employer.</p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink></div></div></section>
 
-      <section className="career-guide-related career-answer-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><p className="career-guide-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} href="/report/sample">See a sample career report</TrackedLink> or <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} href="/test">take the free career test</TrackedLink>.</p></div></section>
+      <section className="career-guide-related career-answer-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><div className="career-guide-actions career-answer-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink></div></div></section>
 
       <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
       <FAQSchema items={guide.faq} />

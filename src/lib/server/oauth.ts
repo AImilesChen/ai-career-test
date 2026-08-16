@@ -109,12 +109,13 @@ export async function exchangeGoogleCode(code: string, stored: OAuthState): Prom
   if (!idToken) throw new Error('Missing id_token');
   // Verify id_token claims (issuer, audience, nonce) via Google's public keys
   const payload = await verifyGoogleIdToken(idToken, stored.nonce);
-  return { sub: payload.sub, email: payload.email, name: payload.name, picture: payload.picture ?? null };
+  return { sub: payload.sub, email: requireVerifiedGoogleEmail(payload), name: payload.name, picture: payload.picture ?? null };
 }
 
 export interface GoogleIdTokenPayload {
   sub: string;
   email: string;
+  email_verified: boolean;
   name: string;
   picture?: string;
   nonce?: string;
@@ -150,7 +151,13 @@ export async function verifyGoogleIdToken(idToken: string, expectedNonce: string
   if (payload.aud !== e.GOOGLE_CLIENT_ID) throw new Error('Invalid aud');
   if (payload.nonce !== expectedNonce) throw new Error('Invalid nonce');
   if (payload.exp < Math.floor(Date.now() / 1000)) throw new Error('id_token expired');
+  requireVerifiedGoogleEmail(payload);
   return payload;
+}
+
+export function requireVerifiedGoogleEmail(payload: Pick<GoogleIdTokenPayload, 'email' | 'email_verified'>): string {
+  if (payload.email_verified !== true) throw new Error('Google email is not verified');
+  return payload.email.trim().toLowerCase();
 }
 
 function base64UrlToArrayBuffer(input: string): ArrayBuffer {
@@ -172,16 +179,37 @@ function base64UrlDecode(input: string): string {
 export async function findOrCreateUser(sub: string, email: string, name: string, picture: string | null): Promise<string> {
   const e = env();
   const existing = await e.DB.prepare('SELECT id FROM users WHERE provider_id = ?').bind(sub).first();
-  if (existing) return existing.id as string;
-  const id = `usr_${generateToken(8)}`;
-  const now = Math.floor(Date.now() / 1000);
-  await e.DB.prepare(
-    `INSERT INTO users (id, provider, provider_id, email, name, picture, created_at, updated_at)
-     VALUES (?, 'google', ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(id, sub, email, name, picture, now, now)
-    .run();
+  const id = existing ? String(existing.id) : `usr_${generateToken(8)}`;
+  if (!existing) {
+    const now = Math.floor(Date.now() / 1000);
+    await e.DB.prepare(
+      `INSERT INTO users (id, provider, provider_id, email, name, picture, created_at, updated_at)
+       VALUES (?, 'google', ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, sub, email, name, picture, now, now)
+      .run();
+  }
+  await activatePendingBlogRoles(id, email);
   return id;
+}
+
+async function activatePendingBlogRoles(userId: string, email: string): Promise<void> {
+  const e = env();
+  const accountEmail = email.trim().toLowerCase();
+  const pending = await e.DB.prepare("SELECT role,granted_by,granted_at FROM blog_role_email_grants WHERE account_email=? AND status='pending'")
+    .bind(accountEmail).all();
+  const grants = (pending.results || []) as Array<{ role: string; granted_by: string; granted_at: string }>;
+  if (!grants.length) return;
+  const activatedAt = new Date().toISOString();
+  const statements = grants.flatMap((grant) => [
+    e.DB.prepare("INSERT INTO blog_role_assignments(user_id,role,status,granted_by,granted_at,revoked_by,revoked_at) VALUES(?,?,'active',?,?,NULL,NULL) ON CONFLICT(user_id,role) DO UPDATE SET status='active',granted_by=excluded.granted_by,granted_at=excluded.granted_at,revoked_by=NULL,revoked_at=NULL")
+      .bind(userId, grant.role, grant.granted_by, grant.granted_at),
+    e.DB.prepare("UPDATE blog_role_email_grants SET status='activated',activated_user_id=?,activated_at=? WHERE account_email=? AND role=? AND status='pending'")
+      .bind(userId, activatedAt, accountEmail, grant.role),
+  ]);
+  statements.push(e.DB.prepare("INSERT INTO blog_audit_log(id,actor_user_id,action,resource_type,resource_id,metadata_json,created_at) VALUES(?,?,'access_activate','role_email_grant',?,?,?)")
+    .bind(crypto.randomUUID(), userId, accountEmail, JSON.stringify({ roles: grants.map((grant) => grant.role) }), activatedAt));
+  await e.DB.batch(statements);
 }
 
 import { generateToken as gt } from './crypto';

@@ -80,14 +80,22 @@ describe('Blog access account resolution', () => {
     expect(lookup?.binds).toEqual(['writer@example.com']);
   });
 
-  it('requires the account to have signed in with Google before roles can be granted', async () => {
-    const { db } = database();
+  it('stores roles as pending when the Google account has not signed in yet', async () => {
+    const { db, statements } = database();
     envMock.mockReturnValue({ DB: db, BLOG_ADMIN_USER_IDS: 'admin-1' });
 
-    const response = await accessPut(updateRequest({ account_email: 'missing@example.com', roles: ['editor'] }));
+    const response = await accessPut(updateRequest({ account_email: ' Writer@Example.com ', roles: ['publisher'] }));
 
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toMatchObject({ error: { code: 'USER_NOT_FOUND' } });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      user_id: null,
+      account_email: 'writer@example.com',
+      name: null,
+      roles: ['publisher'],
+      status: 'pending',
+    });
+    const pendingGrant = statements.find((statement) => statement.sql.startsWith('INSERT INTO blog_role_email_grants'));
+    expect(pendingGrant?.binds).toEqual(['writer@example.com', 'publisher', 'admin-1', expect.any(String)]);
   });
 
   it('rejects internal user IDs and ambiguous email matches instead of guessing an account', async () => {

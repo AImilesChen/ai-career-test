@@ -14,7 +14,7 @@ vi.mock('./blog-idempotency', () => ({
   replayAtomicPublisherIdempotency: vi.fn(),
 }));
 
-import { createPostForActor, publisherTransitionAllowed } from './blog-admin';
+import { createPostForActor, publisherTransitionAllowed, transitionPostForActor } from './blog-admin';
 
 const actor = { tokenId: 'tok-1', label: '圆圆', persistenceUserId: 'admin-1', scopes: ['posts:create'] as never[] };
 
@@ -39,5 +39,16 @@ describe('Publisher request bounds', () => {
       const request = new Request('https://example.test/v1/blog/publisher/posts', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'key-1' }, body });
       await expect(createPostForActor(request, actor, '/v1/blog/publisher/posts')).rejects.toMatchObject({ status: 400, code: 'INVALID_JSON' });
     }
+  });
+
+  it('requires the client to supply If-Match before publish or unpublish', async () => {
+    const request = new Request('https://example.test/v1/blog/publisher/posts/post-1/publish', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'publish-key-1' },
+      body: JSON.stringify({ change_summary: 'Publish approved draft' }),
+    });
+
+    await expect(transitionPostForActor(request, 'post-1', 'published', actor, '/v1/blog/publisher/posts/post-1/publish'))
+      .rejects.toMatchObject({ status: 400, code: 'IF_MATCH_REQUIRED' });
   });
 });

@@ -36,6 +36,32 @@ describe('blog publisher CLI idempotency', () => {
     }
   });
 
+  it('requires and sends the current version when publishing', async () => {
+    let observed = { method: '', path: '', key: '', ifMatch: '' };
+    const server = createServer((request, response) => {
+      observed = {
+        method: request.method || '',
+        path: request.url || '',
+        key: String(request.headers['idempotency-key'] || ''),
+        ifMatch: String(request.headers['if-match'] || ''),
+      };
+      request.resume();
+      request.on('end', () => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"id":"post-1","status":"published"}'); });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      await execFileAsync(process.execPath, ['scripts/blog-publisher.mjs', 'publish', 'post-1', '--version', '2', '--idempotency-key', 'publish-key-123'], {
+        cwd: process.cwd(),
+        env: { ...process.env, BLOG_PUBLISH_TOKEN: 'aict_pub_test_secret', BLOG_PUBLISH_API_BASE: `http://127.0.0.1:${address.port}` },
+      });
+      expect(observed).toEqual({ method: 'POST', path: '/v1/blog/publisher/posts/post-1/publish', key: 'publish-key-123', ifMatch: '2' });
+    } finally {
+      server.close();
+    }
+  });
+
   it('uploads a local image as multipart media with alt text and idempotency', async () => {
     let observed = { method: '', path: '', contentType: '', key: '', body: '' };
     const server = createServer((request, response) => {

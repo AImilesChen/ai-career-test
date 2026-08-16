@@ -46,7 +46,7 @@ if (command === 'list' && args.length === 1) await call('/v1/blog/publisher/post
 else if (command === 'get' && id && args.length === 2) await call(`/v1/blog/publisher/posts/${encodeURIComponent(id)}`);
 else if (command === 'create' && id && args.length === 2) await call('/v1/blog/publisher/posts', { method: 'POST', headers: { ...jsonHeaders, 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify(await bodyFrom(id)) });
 else if (command === 'update' && id && option === '--version' && value && file && args.length === 5) await call(`/v1/blog/publisher/posts/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { ...jsonHeaders, 'If-Match': value }, body: JSON.stringify(await bodyFrom(file)) });
-else if ((command === 'publish' || command === 'unpublish') && id && args.length === 2) await call(`/v1/blog/publisher/posts/${encodeURIComponent(id)}/${command}`, { method: 'POST', headers: { ...jsonHeaders, 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ change_summary: `Publisher tool ${command}` }) });
+else if ((command === 'publish' || command === 'unpublish') && id && option === '--version' && value && args.length === 4) await call(`/v1/blog/publisher/posts/${encodeURIComponent(id)}/${command}`, { method: 'POST', headers: { ...jsonHeaders, 'If-Match': value, 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ change_summary: `Publisher tool ${command}` }) });
 else if (command === 'upload' && id && args.length === 2) {
   const form = new FormData();
   form.set('file', new Blob([await readFile(id)], { type: imageMime(id) }), basename(id));
@@ -54,6 +54,6 @@ else if (command === 'upload' && id && args.length === 2) {
   await call('/v1/blog/publisher/media', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: form });
 }
 else {
-  console.error('Usage:\n  blog-publisher.mjs list\n  blog-publisher.mjs get <post-id>\n  blog-publisher.mjs create <article.json> [--idempotency-key <key>]\n  blog-publisher.mjs upload <image> [--alt <text>] [--idempotency-key <key>]\n  blog-publisher.mjs update <post-id> --version <n> <article.json>\n  blog-publisher.mjs publish <post-id> [--idempotency-key <key>]\n  blog-publisher.mjs unpublish <post-id> [--idempotency-key <key>]');
+  console.error('Usage:\n  blog-publisher.mjs list\n  blog-publisher.mjs get <post-id>\n  blog-publisher.mjs create <article.json> [--idempotency-key <key>]\n  blog-publisher.mjs upload <image> [--alt <text>] [--idempotency-key <key>]\n  blog-publisher.mjs update <post-id> --version <n> <article.json>\n  blog-publisher.mjs publish <post-id> --version <n> [--idempotency-key <key>]\n  blog-publisher.mjs unpublish <post-id> --version <n> [--idempotency-key <key>]');
   process.exit(2);
 }

@@ -21,11 +21,29 @@
     "/v1/admin/blog/media": { "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "multipart/form-data": { "schema": { "type": "object", "required": ["file"], "properties": { "file": { "type": "string", "format": "binary" }, "alt_text": { "type": "string", "maxLength": 160 } } } } } }, "responses": { "201": { "description": "Blog R2 media created" }, "409": { "$ref": "#/components/responses/Conflict" }, "413": { "description": "Media exceeds 5 MB" } } } },
     "/v1/admin/blog/access": {
       "get": { "security": [{ "cookieSession": [] }], "responses": { "200": { "description": "Role assignments" }, "403": { "$ref": "#/components/responses/Forbidden" } } },
-      "put": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["user_id", "roles"], "properties": { "user_id": { "type": "string" }, "roles": { "type": "array", "uniqueItems": true, "items": { "enum": ["editor", "publisher", "admin"] } } } } } } }, "responses": { "200": { "description": "Immediate role replacement" }, "404": { "description": "User has not signed in" }, "409": { "description": "Cannot revoke final effective Admin" } } }
-    }
+      "put": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["account_email", "roles"], "properties": { "account_email": { "type": "string", "format": "email" }, "roles": { "type": "array", "uniqueItems": true, "items": { "enum": ["editor", "publisher", "admin"] } } } } } } }, "responses": { "200": { "description": "Immediate or pending role replacement" }, "409": { "description": "Cannot revoke final effective Admin" } } }
+    },
+    "/v1/admin/blog/tokens": {
+      "get": { "security": [{ "cookieSession": [] }], "responses": { "200": { "description": "Publisher token metadata; never plaintext or hashes" } } },
+      "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Csrf" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["label"], "properties": { "label": { "type": "string", "minLength": 1, "maxLength": 80 } } } } } }, "responses": { "201": { "description": "Token plaintext disclosed once" } } }
+    },
+    "/v1/admin/blog/tokens/{id}/{token_action}": { "post": { "security": [{ "cookieSession": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/TokenAction" }, { "$ref": "#/components/parameters/Csrf" }], "responses": { "200": { "description": "Token revoked" }, "201": { "description": "Replacement token disclosed once" }, "404": { "description": "Active token not found" } } } },
+    "/v1/blog/publisher/posts": {
+      "get": { "security": [{ "publisherBearer": [] }], "responses": { "200": { "description": "Only posts owned by this Publisher token lineage" } } },
+      "post": { "security": [{ "publisherBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "./schemas/blog-post-input.schema.json" } } } }, "responses": { "201": { "description": "Owned draft created" }, "413": { "description": "Request exceeds 320000 bytes" } } }
+    },
+    "/v1/blog/publisher/posts/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": { "security": [{ "publisherBearer": [] }], "responses": { "200": { "description": "Owned post" }, "404": { "description": "Not owned or not found" } } },
+      "patch": { "security": [{ "publisherBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/IfMatch" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "./schemas/blog-post-input.schema.json" } } } }, "responses": { "200": { "description": "Owned working revision updated" }, "404": { "description": "Not owned or not found" }, "409": { "$ref": "#/components/responses/Conflict" }, "413": { "description": "Request exceeds 320000 bytes" } } }
+    },
+    "/v1/blog/publisher/posts/{id}/{publisher_action}": { "post": { "security": [{ "publisherBearer": [] }], "parameters": [{ "$ref": "#/components/parameters/Id" }, { "$ref": "#/components/parameters/PublisherAction" }, { "$ref": "#/components/parameters/IdempotencyKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "change_summary": { "type": "string", "maxLength": 500 } } } } } }, "responses": { "200": { "description": "Owned post published/unpublished or original replay" }, "400": { "description": "A JSON object body is required" }, "404": { "description": "Not owned or not found" }, "409": { "$ref": "#/components/responses/Conflict" }, "413": { "description": "Request exceeds 10000 bytes" }, "422": { "description": "Publish gate failed" } } } }
   },
   "components": {
-    "securitySchemes": { "cookieSession": { "type": "apiKey", "in": "cookie", "name": "__aict_session" } },
+    "securitySchemes": {
+      "cookieSession": { "type": "apiKey", "in": "cookie", "name": "__aict_session" },
+      "publisherBearer": { "type": "http", "scheme": "bearer", "bearerFormat": "aict_pub token" }
+    },
     "parameters": {
       "Page": { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
       "Category": { "name": "category", "in": "query", "schema": { "type": "string" } },
@@ -33,6 +51,8 @@
       "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "RevisionId": { "name": "revision_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "Action": { "name": "action", "in": "path", "required": true, "schema": { "enum": ["submit", "schedule", "publish", "unpublish", "archive", "draft"] } },
+      "TokenAction": { "name": "token_action", "in": "path", "required": true, "schema": { "enum": ["revoke", "rotate"] } },
+      "PublisherAction": { "name": "publisher_action", "in": "path", "required": true, "schema": { "enum": ["publish", "unpublish"] } },
       "IfMatch": { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "integer", "minimum": 1 } },
       "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 120 } },
       "Csrf": { "name": "X-CSRF-Token", "in": "header", "required": true, "schema": { "type": "string" } }

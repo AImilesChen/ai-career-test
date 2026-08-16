@@ -52,9 +52,13 @@ describe('Blog stage 4 frozen contract', () => {
   it('freezes the complete admin API, idempotency, R2, and cron contracts', () => {
     const openapi = JSON.parse(readFileSync('contracts/blog/openapi.json', 'utf8')) as { paths: Record<string, unknown> };
     expect(Object.keys(openapi.paths)).toEqual(expect.arrayContaining([
-      '/v1/admin/blog/media', '/v1/admin/blog/access',
+      '/v1/admin/blog/media', '/v1/admin/blog/access', '/v1/admin/blog/tokens',
       '/v1/admin/blog/posts/{id}/revisions', '/v1/admin/blog/posts/{id}/revisions/{revision_id}/restore',
+      '/v1/blog/publisher/posts', '/v1/blog/publisher/posts/{id}', '/v1/blog/publisher/posts/{id}/{publisher_action}',
     ]));
+    const publisherPost = openapi.paths['/v1/blog/publisher/posts/{id}'] as Record<string, unknown>;
+    expect(publisherPost).not.toHaveProperty('delete');
+    expect(JSON.stringify(openapi.paths)).not.toContain('publisher_action\":[\"delete');
     const migration = readFileSync('migrations/0026_blog_additive.sql', 'utf8');
     expect(migration).toContain('blog_idempotency_keys');
     expect(migration).toContain('working_status');

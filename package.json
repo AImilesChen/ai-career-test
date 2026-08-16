@@ -13,6 +13,7 @@
     "generate:sample-pdf": "vite-node scripts/generate-sample-report-pdf.ts",
     "validate:catalog": "vite-node scripts/validate-journey-catalog-import.mts",
     "build:catalog-sql": "vite-node scripts/build-journey-catalog-sql.mts",
+    "blog:publisher": "node scripts/blog-publisher.mjs",
     "cf:build": "NEXT_PUBLIC_GROWTH_ENABLED=true opennextjs-cloudflare build"
   },
   "dependencies": {

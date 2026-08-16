@@ -1,7 +1,8 @@
 import { env } from './env';
 import { BlogAccessError, blogPrivateHeaders, requireBlog, requireBlogWrite } from './blog-auth';
-import { withBlogIdempotency } from './blog-idempotency';
+import { atomicPublisherIdempotencyStatement, prepareAtomicPublisherIdempotency, replayAtomicPublisherIdempotency, withBlogIdempotency } from './blog-idempotency';
 import { normalizeNewBlogPostInput, renderSafeMarkdown, transitionAllowed, validatePostInput, type BlogAction, type BlogStatus } from '@/lib/blog/contract';
+import type { PublisherTokenActor } from './blog-publisher-token';
 
 export function blogApiError(error: unknown): Response {
   const e = error instanceof BlogAccessError ? error : new BlogAccessError(503, 'BLOG_UNAVAILABLE', 'Blog operation unavailable.');
@@ -12,6 +13,33 @@ const now = () => new Date().toISOString();
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   try { return await request.json() as Record<string, unknown>; }
   catch { throw new BlogAccessError(400, 'INVALID_JSON', 'A JSON body is required.'); }
+}
+async function publisherRequestBytes(request: Request, maxBytes = 320_000): Promise<ArrayBuffer> {
+  const reader = request.clone().body?.getReader();
+  if (!reader) throw new BlogAccessError(400, 'INVALID_JSON', 'A JSON body is required.');
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      void reader.cancel();
+      throw new BlogAccessError(413, 'PUBLISHER_BODY_TOO_LARGE', `Request body must be ${maxBytes} bytes or less.`);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes.buffer;
+}
+function publisherJson(bytes: ArrayBuffer): Record<string, unknown> {
+  try {
+    const value = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
+    return value as Record<string, unknown>;
+  } catch { throw new BlogAccessError(400, 'INVALID_JSON', 'A JSON object body is required.'); }
 }
 async function audit(actor: string, action: string, resourceId: string | null, metadata: unknown = {}) {
   await env().DB.prepare('INSERT INTO blog_audit_log(id,actor_user_id,action,resource_type,resource_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)')
@@ -180,4 +208,129 @@ export async function restore(request: Request, postId: string, revisionId: stri
       return blogPrivateHeaders(Response.json({ id: postId, status: 'draft', working_revision_id: restored }));
     });
   } catch (error) { return blogApiError(error); }
+}
+
+// Machine publishers reuse the same validation, revisions, idempotency, and public-state
+// invariants as the interactive CMS, while persistence remains attributed to the Admin
+// who issued the token because existing post/revision actor columns reference users.
+export async function listPostsForToken(actor: PublisherTokenActor): Promise<Response> {
+  const rows = await env().DB.prepare("SELECT p.id,p.title,p.slug,p.status,p.version,p.published_at,p.updated_at FROM blog_posts p INNER JOIN blog_publisher_post_owners o ON o.post_id=p.id WHERE o.token_id=? ORDER BY p.updated_at DESC LIMIT 100").bind(actor.tokenId).all();
+  await audit(actor.persistenceUserId, 'publisher_token_list_posts', null, { publisher_token_id: actor.tokenId, publisher_label: actor.label, result: 'success' });
+  return blogPrivateHeaders(Response.json({ posts: rows.results || [] }));
+}
+
+export async function getPostForActor(_request: Request, postId: string, actor: PublisherTokenActor): Promise<Response> {
+  const row = await env().DB.prepare('SELECT id,title,slug,excerpt,content_source,category_id,tags_json,author_name,author_bio,cover_image_key,cover_image_alt,seo_title,meta_description,og_title,og_description,og_image_key,primary_query_intent,intent_conflict_checked_at,disclaimer,sources_json,related_post_ids_json,related_existing_routes_json,status,version,published_at,updated_at FROM blog_posts WHERE id=?').bind(postId).first();
+  if (!row) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+  await audit(actor.persistenceUserId, 'publisher_token_get_post', postId, { publisher_token_id: actor.tokenId, publisher_label: actor.label, result: 'success' });
+  return blogPrivateHeaders(Response.json({ post: row }));
+}
+
+export function publisherTransitionAllowed(from: BlogStatus, target: 'published' | 'unpublished'): boolean {
+  return transitionAllowed(from, target, ['publisher']) || (from === 'unpublished' && target === 'published');
+}
+
+export async function createPostForActor(request: Request, actor: PublisherTokenActor, endpoint: string): Promise<Response> {
+  const requestBytes = await publisherRequestBytes(request);
+  const prepared = await prepareAtomicPublisherIdempotency(request, `publisher-token:${actor.tokenId}`, endpoint, '', requestBytes);
+  if (prepared.replay) return prepared.replay;
+  const claim = prepared.claim!;
+  const input = publisherJson(requestBytes);
+  const errors = validatePostInput(input, false);
+  if (errors.length) return blogPrivateHeaders(Response.json({ error: { code: 'VALIDATION_FAILED', fields: errors } }, { status: 400 }));
+  const post = normalizeNewBlogPostInput(input);
+  const postId = id(), revisionId = id(), auditId = id(), time = now();
+  const responseJson = JSON.stringify({ id: postId, status: 'draft', version: 1 });
+  const snapshotData = { id: postId, ...post, status: 'draft', version: 1, created_by: actor.persistenceUserId, updated_by: actor.persistenceUserId, created_at: time, updated_at: time, content_html: renderSafeMarkdown(String(post.content_source || '')) };
+  try {
+    await env().DB.batch([
+      env().DB.prepare("INSERT INTO blog_posts(id,title,slug,excerpt,content_source,category_id,tags_json,author_name,author_bio,cover_image_key,cover_image_alt,seo_title,meta_description,og_title,og_description,og_image_key,primary_query_intent,intent_conflict_checked_at,disclaimer,sources_json,related_post_ids_json,related_existing_routes_json,status,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',1,?,?,?,?)")
+        .bind(postId, post.title, post.slug, post.excerpt, post.content_source, post.category_id, post.tags_json, post.author_name, post.author_bio, post.cover_image_key, post.cover_image_alt, post.seo_title, post.meta_description, post.og_title, post.og_description, post.og_image_key, post.primary_query_intent, post.intent_conflict_checked_at, post.disclaimer, post.sources_json, post.related_post_ids_json, post.related_existing_routes_json, actor.persistenceUserId, actor.persistenceUserId, time, time),
+      env().DB.prepare("INSERT INTO blog_revisions(id,post_id,parent_revision_id,snapshot_json,status,action,change_summary,created_by,created_at) VALUES(?,?,NULL,?,'draft','create','Initial token draft',?,?)").bind(revisionId, postId, JSON.stringify(snapshotData), actor.persistenceUserId, time),
+      env().DB.prepare('UPDATE blog_posts SET working_revision_id=? WHERE id=?').bind(revisionId, postId),
+      env().DB.prepare('INSERT INTO blog_publisher_post_owners(token_id,post_id,created_at) VALUES(?,?,?)').bind(actor.tokenId, postId, time),
+      env().DB.prepare("INSERT INTO blog_audit_log(id,actor_user_id,action,resource_type,resource_id,metadata_json,created_at) VALUES(?,?,'publisher_token_create_post','post',?,?,?)").bind(auditId, actor.persistenceUserId, postId, JSON.stringify({ publisher_token_id: actor.tokenId, publisher_label: actor.label, result: 'success' }), time),
+      atomicPublisherIdempotencyStatement(claim, 201, responseJson),
+    ]);
+  } catch (error) {
+    const replay = await replayAtomicPublisherIdempotency(claim);
+    if (replay) return replay;
+    throw error;
+  }
+  return blogPrivateHeaders(new Response(responseJson, { status: 201, headers: { 'Content-Type': 'application/json' } }));
+}
+
+export async function patchPostForActor(request: Request, postId: string, actor: PublisherTokenActor): Promise<Response> {
+  const expected = Number(request.headers.get('if-match'));
+  if (!Number.isInteger(expected) || expected < 1) throw new BlogAccessError(400, 'IF_MATCH_REQUIRED', 'If-Match is required.');
+  const input = publisherJson(await publisherRequestBytes(request)), errors = validatePostInput(input, false);
+  if (errors.length) return blogPrivateHeaders(Response.json({ error: { code: 'VALIDATION_FAILED', fields: errors } }, { status: 400 }));
+  const current = await env().DB.prepare('SELECT * FROM blog_posts WHERE id=?').bind(postId).first();
+  if (!current) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+  if (current.status === 'archived') throw new BlogAccessError(409, 'POST_ARCHIVED', 'Archived posts cannot be edited by a Publisher token.');
+  if (Number(current.version) !== expected) throw new BlogAccessError(409, 'EDIT_CONFLICT', 'The post changed; reload before editing.');
+  if (current.locked_slug && input.slug !== current.locked_slug) throw new BlogAccessError(409, 'SLUG_LOCKED', 'Published slugs cannot change.');
+  const revisionId = id(), guardId = id(), time = now();
+  const snapshotData = { ...current, content_html: renderSafeMarkdown(String(current.content_source || '')) };
+  try {
+    await env().DB.batch([
+      env().DB.prepare("INSERT INTO blog_publisher_operation_guards(id,ok) SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM blog_posts WHERE id=? AND version=? AND status!='archived' AND (locked_slug IS NULL OR locked_slug=?)) THEN 1 ELSE 0 END").bind(guardId, postId, expected, input.slug),
+      env().DB.prepare("INSERT INTO blog_revisions(id,post_id,parent_revision_id,snapshot_json,status,action,change_summary,created_by,created_at) VALUES(?,?,?,?, 'draft','edit',?,?,?)").bind(revisionId, postId, current.working_revision_id || current.published_revision_id || null, JSON.stringify(snapshotData), `Token edit by ${actor.label}`, actor.persistenceUserId, time),
+      env().DB.prepare("UPDATE blog_posts SET title=?,slug=?,excerpt=?,content_source=?,category_id=?,tags_json=?,author_name=?,author_bio=?,cover_image_key=?,cover_image_alt=?,seo_title=?,meta_description=?,og_title=?,og_description=?,og_image_key=?,primary_query_intent=?,intent_conflict_checked_at=?,disclaimer=?,sources_json=?,related_post_ids_json=?,related_existing_routes_json=?,working_revision_id=?,working_status=CASE WHEN status='published' THEN 'draft' ELSE working_status END,version=version+1,updated_by=?,updated_at=? WHERE id=? AND version=?")
+        .bind(input.title, input.slug, input.excerpt, input.content_source, input.category_id, JSON.stringify(input.tags || []), input.author_name || null, input.author_bio || null, input.cover_image_key || null, input.cover_image_alt || null, input.seo_title || null, input.meta_description || null, input.og_title || null, input.og_description || null, input.og_image_key || null, input.primary_query_intent || null, input.intent_conflict_checked_at || null, input.disclaimer || null, JSON.stringify(input.sources || []), JSON.stringify(input.related_post_ids || []), JSON.stringify(input.related_existing_routes || []), revisionId, actor.persistenceUserId, time, postId, expected),
+      env().DB.prepare("INSERT INTO blog_audit_log(id,actor_user_id,action,resource_type,resource_id,metadata_json,created_at) VALUES(?,?,'publisher_token_edit','post',?,?,?)").bind(id(), actor.persistenceUserId, postId, JSON.stringify({ publisher_token_id: actor.tokenId, publisher_label: actor.label, result: 'success' }), time),
+      env().DB.prepare('DELETE FROM blog_publisher_operation_guards WHERE id=?').bind(guardId),
+    ]);
+  } catch (error) {
+    const latest = await env().DB.prepare('SELECT version,status,locked_slug FROM blog_posts WHERE id=?').bind(postId).first();
+    if (!latest) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+    if (latest.status === 'archived') throw new BlogAccessError(409, 'POST_ARCHIVED', 'Archived posts cannot be edited by a Publisher token.');
+    if (Number(latest.version) !== expected) throw new BlogAccessError(409, 'EDIT_CONFLICT', 'The post changed; reload before editing.');
+    if (latest.locked_slug && input.slug !== latest.locked_slug) throw new BlogAccessError(409, 'SLUG_LOCKED', 'Published slugs cannot change.');
+    throw error;
+  }
+  return blogPrivateHeaders(Response.json({ id: postId, version: expected + 1, working_revision_id: revisionId }));
+}
+
+export async function transitionPostForActor(request: Request, postId: string, target: 'published' | 'unpublished', actor: PublisherTokenActor, endpoint: string): Promise<Response> {
+  const requestBytes = await publisherRequestBytes(request, 10_000);
+  const prepared = await prepareAtomicPublisherIdempotency(request, `publisher-token:${actor.tokenId}`, endpoint, postId, requestBytes);
+  if (prepared.replay) return prepared.replay;
+  const claim = prepared.claim!;
+  const input = publisherJson(requestBytes);
+  const post = await env().DB.prepare('SELECT * FROM blog_posts WHERE id=?').bind(postId).first();
+  if (!post) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+  const hasPublicRevision = Boolean(post.published_revision_id) && post.status === 'published';
+  const logicalFrom = hasPublicRevision && post.working_status ? post.working_status as BlogStatus : post.status as BlogStatus;
+  if (!publisherTransitionAllowed(logicalFrom, target)) throw new BlogAccessError(409, 'INVALID_TRANSITION', 'State transition is not allowed.');
+  if (target === 'published') {
+    const errors = validatePostInput(post as Record<string, unknown>, true);
+    if (errors.length) return blogPrivateHeaders(Response.json({ error: { code: 'PUBLISH_GATE_FAILED', fields: errors } }, { status: 422 }));
+  }
+  const revisionId = id(), guardId = id(), time = now(), expectedVersion = Number(post.version);
+  const responseJson = JSON.stringify({ id: postId, status: target, revision_id: revisionId });
+  const snapshotData = { ...post, content_html: renderSafeMarkdown(String(post.content_source || '')) };
+  const parent = post.working_revision_id || post.published_revision_id || null;
+  const revisionStatement = env().DB.prepare('INSERT INTO blog_revisions(id,post_id,parent_revision_id,snapshot_json,status,action,change_summary,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(revisionId, postId, parent, JSON.stringify(snapshotData), target, target, String(input.change_summary || target), actor.persistenceUserId, time);
+  const updateStatement = target === 'published'
+    ? env().DB.prepare("UPDATE blog_posts SET status='published',working_status=NULL,published_revision_id=?,working_revision_id=NULL,scheduled_revision_id=NULL,scheduled_at=NULL,locked_slug=COALESCE(locked_slug,slug),published_at=COALESCE(published_at,?),republished_at=CASE WHEN published_at IS NULL THEN NULL ELSE ? END,reviewed_by=?,version=version+1,updated_at=? WHERE id=? AND version=?").bind(revisionId, time, time, actor.persistenceUserId, time, postId, expectedVersion)
+    : env().DB.prepare("UPDATE blog_posts SET status='unpublished',working_status=NULL,scheduled_revision_id=NULL,scheduled_at=NULL,unpublished_at=?,unpublished_by=?,version=version+1,updated_at=? WHERE id=? AND version=?").bind(time, actor.persistenceUserId, time, postId, expectedVersion);
+  try {
+    await env().DB.batch([
+      env().DB.prepare('INSERT INTO blog_publisher_operation_guards(id,ok) SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM blog_posts WHERE id=? AND version=?) THEN 1 ELSE 0 END').bind(guardId, postId, expectedVersion),
+      revisionStatement,
+      updateStatement,
+      env().DB.prepare('INSERT INTO blog_audit_log(id,actor_user_id,action,resource_type,resource_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(id(), actor.persistenceUserId, `publisher_token_${target}`, 'post', postId, JSON.stringify({ revisionId, publisher_token_id: actor.tokenId, publisher_label: actor.label, result: 'success' }), time),
+      atomicPublisherIdempotencyStatement(claim, 200, responseJson),
+      env().DB.prepare('DELETE FROM blog_publisher_operation_guards WHERE id=?').bind(guardId),
+    ]);
+  } catch (error) {
+    const replay = await replayAtomicPublisherIdempotency(claim);
+    if (replay) return replay;
+    const latest = await env().DB.prepare('SELECT version FROM blog_posts WHERE id=?').bind(postId).first();
+    if (!latest) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+    if (Number(latest.version) !== expectedVersion) throw new BlogAccessError(409, 'EDIT_CONFLICT', 'The post changed; reload before publishing.');
+    throw error;
+  }
+  return blogPrivateHeaders(new Response(responseJson, { status: 200, headers: { 'Content-Type': 'application/json' } }));
 }

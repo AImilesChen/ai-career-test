@@ -10,6 +10,8 @@ export type EvidenceItem = { id: string; label: string; state: EvidenceState; ra
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: 3; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: 5 };
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
+export type ResumeHealthFinding = { id: string; category: 'consistency' | 'clarity' | 'chronology' | 'duplication' | 'target_context'; severity: 'high' | 'medium' | 'low'; code: string; title: string; detail: string; evidence: string[]; source: 'deterministic' | 'ai' };
+export type ResumeHealth = { id: string; scanId: string; status: 'analyzing' | 'ready' | 'partial'; aiStatus: 'not_requested' | 'pending' | 'ready' | 'unavailable' | 'invalid'; rulesVersion: string; hasJobDescription: boolean; targetContext: { status: 'AVAILABLE' | 'NOT_AVAILABLE_NO_JD'; message: string }; summary: { total: number; high: number; medium: number; low: number }; findings: ResumeHealthFinding[]; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
 export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
@@ -151,6 +153,41 @@ function mapTailoring(value: unknown): TailoringSet {
   const outcome = value.outcome === 'needs_more_detail' || value.outcome === 'already_matched' ? value.outcome : undefined;
   return { id: value.id, scanId: value.scanId, status: value.status as TailoringSet['status'], targetChanged: typeof value.targetChanged === 'boolean' ? value.targetChanged : undefined, outcome, suggestions, matchedRequirements, evidenceGaps, versionId: optionalString(value.versionId), generation, inputs, context: contextRow ? { fileName: optionalString(contextRow.fileName) } : undefined, usage: mapUsage(value.usage) };
 }
+
+function mapResumeHealth(value: unknown): ResumeHealth {
+  assertId(value);
+  if (typeof value.scanId !== 'string' || !['analyzing', 'ready', 'partial'].includes(String(value.status))
+    || !['not_requested', 'pending', 'ready', 'unavailable', 'invalid'].includes(String(value.aiStatus))
+    || typeof value.rulesVersion !== 'string' || typeof value.hasJobDescription !== 'boolean'
+    || !value.targetContext || typeof value.targetContext !== 'object'
+    || !value.summary || typeof value.summary !== 'object' || !Array.isArray(value.findings)) {
+    throw new ApiError('The service returned an invalid Resume Health result.', 502, 'invalid_response');
+  }
+  const target = value.targetContext as JsonRecord;
+  const summary = value.summary as JsonRecord;
+  if (!['AVAILABLE', 'NOT_AVAILABLE_NO_JD'].includes(String(target.status)) || typeof target.message !== 'string'
+    || !['total', 'high', 'medium', 'low'].every((key) => typeof summary[key] === 'number' && Number.isInteger(summary[key]) && Number(summary[key]) >= 0)) {
+    throw new ApiError('The service returned an invalid Resume Health summary.', 502, 'invalid_response');
+  }
+  const findings = value.findings.map((item): ResumeHealthFinding => {
+    if (!item || typeof item !== 'object') throw new ApiError('The service returned an invalid Resume Health finding.', 502, 'invalid_response');
+    const row = item as JsonRecord;
+    if (typeof row.id !== 'string' || !['consistency', 'clarity', 'chronology', 'duplication', 'target_context'].includes(String(row.category))
+      || !['high', 'medium', 'low'].includes(String(row.severity)) || typeof row.code !== 'string'
+      || typeof row.title !== 'string' || typeof row.detail !== 'string' || !['deterministic', 'ai'].includes(String(row.source))) {
+      throw new ApiError('The service returned an invalid Resume Health finding.', 502, 'invalid_response');
+    }
+    return { id: row.id, category: row.category as ResumeHealthFinding['category'], severity: row.severity as ResumeHealthFinding['severity'], code: row.code, title: row.title, detail: row.detail, evidence: strings(row.evidence), source: row.source as ResumeHealthFinding['source'] };
+  });
+  return {
+    id: value.id, scanId: value.scanId, status: value.status as ResumeHealth['status'], aiStatus: value.aiStatus as ResumeHealth['aiStatus'],
+    rulesVersion: value.rulesVersion, hasJobDescription: value.hasJobDescription,
+    targetContext: { status: target.status as ResumeHealth['targetContext']['status'], message: target.message },
+    summary: { total: summary.total as number, high: summary.high as number, medium: summary.medium as number, low: summary.low as number },
+    findings, updatedAt: optionalString(value.updatedAt),
+  };
+}
+
 function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   assertId(value);
   if (typeof value.scanId !== 'string' || !['version_ready', 'rescanned', 'exported', 'entitlement_revoked'].includes(String(value.status))) throw new ApiError('The service returned an invalid resume version.', 502, 'invalid_response');
@@ -187,6 +224,9 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
       return mapScan(await request('/v1/resume/scans', { method: 'POST', body: JSON.stringify({ documentId: uploadValue.id, ...(jobDescription.trim() ? { jobDescription: jobDescription.trim() } : {}) }), headers: idempotencyHeaders(idempotencyKey) }));
     },
     async getScan(id: string): Promise<ResumeScan> { return mapScan(await request(`/v1/resume/scans/${encodeURIComponent(id)}`)); },
+    async getResumeHealth(id: string): Promise<ResumeHealth> { return mapResumeHealth(await request(`/v1/resume/scans/${encodeURIComponent(id)}/health`)); },
+    async createResumeHealth(id: string): Promise<ResumeHealth> { return mapResumeHealth(await request(`/v1/resume/scans/${encodeURIComponent(id)}/health`, { method: 'POST', body: JSON.stringify({ ai: false }) })); },
+    async enhanceResumeHealth(id: string): Promise<ResumeHealth> { return mapResumeHealth(await request(`/v1/resume/scans/${encodeURIComponent(id)}/health`, { method: 'POST', body: JSON.stringify({ ai: true }) })); },
     async deleteScan(id: string, idempotencyKey: string): Promise<ResumeDeletion> {
       const value = await request(`/v1/resume/scans/${encodeURIComponent(id)}?confirm=true`, { method: 'DELETE', headers: idempotencyHeaders(idempotencyKey) }); assertId(value);
       if (typeof value.scanId !== 'string' || !['queued', 'completed'].includes(String(value.status))) throw new ApiError('The service returned an invalid deletion job.', 502, 'invalid_response');

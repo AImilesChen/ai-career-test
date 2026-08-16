@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { type EvidenceState, type ResumeDeletion, type ResumeScan, type TailoringSet, resumeApi } from '@/lib/resume-api';
+import { type EvidenceState, type ResumeDeletion, type ResumeHealth, type ResumeScan, type TailoringSet, resumeApi } from '@/lib/resume-api';
 
 const evidenceMeta: Record<EvidenceState, { label: string; icon: string }> = {
   supported: { label: 'Supported', icon: '✓' }, missing_wording: { label: 'Missing wording', icon: '↔' },
@@ -36,6 +36,10 @@ function ErrorState({ error, scanId, retry }: { error: ApiError; scanId: string;
 export function ResumeScanView({ scanId }: { scanId: string }) {
   const router = useRouter();
   const [scan, setScan] = useState<ResumeScan | null>(null);
+  const [health, setHealth] = useState<ResumeHealth | null>(null);
+  const [healthError, setHealthError] = useState<ApiError | null>(null);
+  const [healthAiRunning, setHealthAiRunning] = useState(false);
+  const healthRequestActiveRef = useRef(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [tailoringError, setTailoringError] = useState<ApiError | null>(null);
   const [tailoringOutcome, setTailoringOutcome] = useState<TailoringSet['outcome']>();
@@ -57,6 +61,30 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletion, setDeletion] = useState<ResumeDeletion | null>(null);
   const load = useCallback(async () => { try { setScan(await resumeApi.getScan(scanId)); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('The scan could not be loaded.', 0, 'network_error')); } }, [scanId]);
+  const loadHealth = useCallback(async () => {
+    if (healthRequestActiveRef.current) return;
+    healthRequestActiveRef.current = true;
+    try {
+      let result: ResumeHealth;
+      try { result = await resumeApi.getResumeHealth(scanId); }
+      catch (caught) {
+        if (!(caught instanceof ApiError) || !['resume_health_not_ready', 'resume_health_stale'].includes(caught.code)) throw caught;
+        result = await resumeApi.createResumeHealth(scanId);
+      }
+      setHealth(result);
+      setHealthError(null);
+    } catch (caught) {
+      setHealthError(caught instanceof ApiError ? caught : new ApiError('Resume Health is temporarily unavailable.', 0, 'network_error'));
+    } finally { healthRequestActiveRef.current = false; }
+  }, [scanId]);
+  const runHealthAi = useCallback(async () => {
+    if (healthAiRunning) return;
+    setHealthAiRunning(true);
+    setHealthError(null);
+    try { setHealth(await resumeApi.enhanceResumeHealth(scanId)); }
+    catch (caught) { setHealthError(caught instanceof ApiError ? caught : new ApiError('AI semantic review is temporarily unavailable.', 0, 'network_error')); }
+    finally { setHealthAiRunning(false); }
+  }, [healthAiRunning, scanId]);
   const applyTailoringResult = useCallback((result: TailoringSet, navigate = true) => {
     if (typeof result.usage?.tailoring === 'number') setTailoringUsage(result.usage.tailoring);
     if (result.status === 'ready' && result.suggestions.length > 0) {
@@ -79,6 +107,15 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     return false;
   }, [router, scanId]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!scan || !['scan_ready', 'no_jd_result', 'jd_mapped_result'].includes(scan.status) || health || healthError) return;
+    void loadHealth();
+  }, [scan, health, healthError, loadHealth]);
+  useEffect(() => {
+    if (health?.status !== 'analyzing') return;
+    const timer = window.setTimeout(() => { setHealth(null); void loadHealth(); }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [health, loadHealth]);
   useEffect(() => { if (!scan || !processing.has(scan.status)) return; const timer = window.setTimeout(() => void load(), 2200); return () => window.clearTimeout(timer); }, [scan, load]);
   useEffect(() => {
     if (!scan || !['scan_ready', 'no_jd_result', 'jd_mapped_result'].includes(scan.status)) return;
@@ -187,6 +224,19 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     <section className="resume-v5-document-row"><div className="resume-v5-doc-icon" aria-hidden="true">▤</div><div><span className="resume-v5-overline">Document</span><strong>{scan.fileName || 'Private resume'}</strong><small>PDF or DOCX · 10 MB maximum</small></div><span className="resume-v5-status">Analysis complete</span></section>
     <div className="resume-v5-scan-summary"><section className="resume-v5-target"><div><p className="resume-v5-overline">Target context</p><h2>{scan.jobTitle || 'No target job description provided'}</h2></div><span className="resume-v5-status">{scan.jobDescriptionStatus === 'AVAILABLE' ? 'Active' : 'General'}</span><p>{scan.jobDescriptionStatus === 'AVAILABLE' ? 'Requirements are mapped against source evidence below.' : 'JD-specific matching is unavailable. General readability and evidence diagnostics remain available.'}</p></section>{typeof scan.diagnosticScore === 'number' && <section className="resume-v5-score" aria-label={`Semantic evidence match ${scan.diagnosticScore} percent`}><strong>{scan.diagnosticScore}<span>%</span></strong><b>Semantic evidence match</b><p>Diagnostic analysis—not an official employer ATS score.</p></section>}</div>
     {scan.issues?.length ? <section className="resume-v5-priorities"><div className="resume-v5-section-heading"><p className="resume-v5-overline">Priority diagnostics</p><h2>What to review first</h2></div><div>{scan.issues.map((issue) => <article key={issue.id} className={`resume-v5-issue ${issue.priority}`}><span>{issue.priority}</span><div><h3>{issue.title}</h3><p>{issue.detail}</p></div></article>)}</div></section> : null}
+    <section className="resume-v5-health" aria-labelledby="resume-health-title">
+      <div className="resume-v5-section-heading"><div><p className="resume-v5-overline">Resume Health V2</p><h2 id="resume-health-title">Independent semantic review</h2></div><p>Sidecar diagnostics only. This module does not change your ATS result, usage, JD, tailoring, versions, or exports.</p></div>
+      {!health && !healthError ? <div className="resume-v5-health-state" role="status"><div className="resume-spinner"/><div><strong>Checking concrete semantic risks…</strong><p>The existing ATS result remains available while the independent review completes.</p></div></div> : null}
+      {healthError ? <div className="resume-v5-alert is-info" role="status"><strong>Resume Health is temporarily unavailable</strong><span>The ATS result above is unaffected. No scan or tailoring use was deducted.</span><button className="btn btn-secondary" type="button" onClick={() => { setHealthError(null); void loadHealth(); }}>Try Resume Health again</button></div> : null}
+      {health ? <>
+        <div className="resume-v5-health-summary"><div><small>Supported findings</small><strong>{health.summary.total}</strong></div><div><small>High</small><strong>{health.summary.high}</strong></div><div><small>Medium</small><strong>{health.summary.medium}</strong></div><div><small>Low</small><strong>{health.summary.low}</strong></div></div>
+        <div className={`resume-v5-health-context ${health.hasJobDescription ? 'has-target' : 'no-target'}`}><strong>{health.hasJobDescription ? 'Target context included' : 'No target job description'}</strong><p>{health.targetContext.message}</p></div>
+        {health.aiStatus === 'not_requested' ? <div className="resume-v5-health-ai"><div><strong>Optional AI evidence review</strong><p>Only selected non-contact resume excerpts and extracted JD requirement excerpts are sent to DeepSeek after you choose this action. Your full document is not sent, and no usage is deducted.</p></div><button className="btn btn-secondary" type="button" disabled={healthAiRunning} onClick={() => void runHealthAi()}>{healthAiRunning ? 'Reviewing…' : 'Run optional AI review'}</button></div> : null}
+        {health.aiStatus === 'ready' ? <p className="resume-v5-health-ai-complete">AI evidence review included · every AI finding is checked against an exact supplied excerpt.</p> : null}
+        {health.status === 'partial' ? <div className="resume-v5-alert is-info" role="status"><strong>Deterministic review complete</strong><span>AI semantic review was unavailable or invalid, so only locally supported findings are shown. The ATS result is unaffected.</span><button className="btn btn-secondary" type="button" disabled={healthAiRunning} onClick={() => void runHealthAi()}>{healthAiRunning ? 'Retrying…' : 'Retry optional AI review'}</button></div> : null}
+        {health.findings.length ? <div className="resume-v5-health-findings">{health.findings.map((finding) => <article key={finding.id} className={`resume-v5-health-finding ${finding.severity}`}><header><span>{finding.severity}</span><small>{finding.source === 'ai' ? 'AI · evidence checked' : 'Deterministic rule'}</small></header><h3>{finding.title}</h3><p>{finding.detail}</p>{finding.evidence.length ? <details><summary>Source evidence</summary>{finding.evidence.map((quote, index) => <blockquote key={`${finding.id}:${index}`}>{quote}</blockquote>)}</details> : null}</article>)}</div> : health.status === 'analyzing' ? <div className="resume-v5-health-state" role="status"><div className="resume-spinner"/><p>Independent review is still processing.</p></div> : <div className="resume-v5-health-empty"><strong>No concrete semantic problem was supported</strong><p>This is not a truth check or employer ATS score. It means the available deterministic and evidence-grounded checks did not support a specific finding.</p></div>}
+      </> : null}
+    </section>
     <section id="resume-evidence-map" className="resume-v5-map"><div className="resume-v5-section-heading"><div><p className="resume-v5-overline">Evidence map</p><h2>Requirements and source support</h2></div><p>Missing wording may be rewritten only from existing evidence. Missing evidence can ask for facts—it cannot create a claim.</p></div>
       {noSafeSuggestions || alreadyMatched ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-info resume-v5-scan-tailoring-status" role="status"><strong>{noSafeSuggestions ? 'No source-backed rewrites were generated' : 'Your resume already supports this target well'}</strong><span>{noSafeSuggestions ? 'No wording changes were saved. Your current resume and job description remain ready for another generation attempt.' : 'No useful rewrite was saved because the current resume already supports the target requirements clearly.'}</span><small>No tailoring use was deducted{remainingTailoring === null ? '.' : ` · ${remainingTailoring} of 3 remaining.`}</small><div className="resume-v5-actions">{noSafeSuggestions ? <button className="btn btn-primary" onClick={() => { setTailoringOutcome(undefined); void startTailoring(); }}>Try generation again</button> : <a className="btn btn-primary" href="#resume-evidence-map">Review Evidence Map</a>}<button className="btn btn-secondary" onClick={() => { setShowJobDescription(true); setTailoringOutcome(undefined); }}>Edit job description</button></div></div> : null}
       {tailoringRetrying ? <div ref={tailoringFeedbackRef} tabIndex={-1} className="resume-v5-alert is-info resume-v5-generation-error" role="status" aria-live="polite"><strong>Generating and validating your draft</strong><span>We’re retrying against the supported resume evidence. This may take a moment.</span><small>No use is deducted unless validated suggestions are saved.</small><div className="resume-v5-actions"><button className="btn btn-primary" disabled>Generating and validating…</button></div></div> : null}

@@ -484,7 +484,7 @@ describe('resume frontend contract states', () => {
     const selector = screen.getByRole('region', { name: /template browser/i });
     fireEvent.click(within(selector).getByRole('button', { name: 'Technical' }));
     fireEvent.click(within(selector).getByText('Tech Compact'));
-    expect(preview).toHaveAttribute('data-template', 'tech');
+    await waitFor(() => expect(preview).toHaveAttribute('data-template', 'tech'));
     expect(preview).toHaveTextContent('Tech Compact');
   });
 
@@ -577,7 +577,7 @@ describe('resume frontend contract states', () => {
     expect(classic).not.toHaveTextContent('Applied');
 
     fireEvent.click(within(classic).getByRole('radio', { name: /classic business/i }));
-    expect(preview).toHaveAttribute('data-template', 'classic');
+    await waitFor(() => expect(preview).toHaveAttribute('data-template', 'classic'));
     expect(preview).toHaveTextContent('Classic Business');
   });
 

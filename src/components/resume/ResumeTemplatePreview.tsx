@@ -1,3 +1,6 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import { buildResumePreviewPages, type ResumePreviewLine } from '@/lib/resume-preview';
 import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_OPTIONS, RESUME_TEMPLATE_THEMES, resumeTemplateFontCss, type ResumeTemplate } from '@/lib/resume-templates';
 
@@ -68,29 +71,84 @@ export function ResumeTemplateThumbnail({ template, name }: { template: ResumeTe
   </svg>;
 }
 
+type PreviewZoom = 'fit' | number;
+const ACTUAL_LETTER_WIDTH_PX = RESUME_PAGE_SIZE.width * (96 / 72);
+const MIN_ZOOM = 50;
+const MAX_ZOOM = 200;
+const ZOOM_STEP = 25;
+
 export function ResumeTemplatePreview({ text, template, previewOnly = false }: { text: string; template: ResumeTemplate; previewOnly?: boolean }) {
-  const theme = RESUME_TEMPLATE_THEMES[template];
-  const selected = RESUME_TEMPLATE_OPTIONS.find((item) => item.key === template)!;
+  const [renderedTemplate, setRenderedTemplate] = useState(template);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [zoom, setZoom] = useState<PreviewZoom>('fit');
+  const rendering = renderedTemplate !== template;
+
+  useEffect(() => {
+    if (!rendering) return;
+    const timer = window.setTimeout(() => {
+      setRenderedTemplate(template);
+      setCurrentPage(0);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [rendering, template]);
+
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [text, previewOnly]);
+
+  const theme = RESUME_TEMPLATE_THEMES[renderedTemplate];
+  const selected = RESUME_TEMPLATE_OPTIONS.find((item) => item.key === renderedTemplate)!;
+  const requested = RESUME_TEMPLATE_OPTIONS.find((item) => item.key === template)!;
   const accent = color(theme.accent);
   const body = color(theme.body);
-  const pages = buildResumePreviewPages(text || (previewOnly ? 'No original source text was returned.' : 'No approved version text was returned.'), template);
-  return <section className="resume-v5-final-preview" role="region" aria-label="Final resume preview" data-template={template}>
-    <header><div><p className="resume-v5-overline">{previewOnly ? 'Original import · Preview only' : 'Final output preview'}</p><h2>{selected.name}</h2></div><span>{RESUME_PAGE_SIZE.label} · {pages.length} {pages.length === 1 ? 'page' : 'pages'}</span></header>
-    <div className="resume-v5-preview-pages">
-      {pages.map((lines, pageIndex) => <figure key={`${template}-${pageIndex}`}>
+  const pages = buildResumePreviewPages(text || (previewOnly ? 'No original source text was returned.' : 'No approved version text was returned.'), renderedTemplate);
+  const pageIndex = Math.min(currentPage, pages.length - 1);
+  const lines = pages[pageIndex];
+  const numericZoom = zoom === 'fit' ? 100 : zoom;
+  const pageWidth = zoom === 'fit' ? '100%' : `${ACTUAL_LETTER_WIDTH_PX * (zoom / 100)}px`;
+
+  function changeZoom(direction: -1 | 1) {
+    setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, numericZoom + direction * ZOOM_STEP)));
+  }
+
+  return <section className="resume-v5-final-preview" role="region" aria-label="Final resume preview" data-template={renderedTemplate} data-render-state={rendering ? 'rendering' : 'rendered'}>
+    <header>
+      <div><p className="resume-v5-overline">{previewOnly ? 'Original import · Preview only' : 'Final output preview'}</p><h2>{selected.name}</h2></div>
+      <div className="resume-v5-preview-meta">
+        <span>{RESUME_PAGE_SIZE.label} · {pages.length} {pages.length === 1 ? 'page' : 'pages'}</span>
+        <strong className={`resume-v5-preview-parity ${previewOnly || rendering ? 'is-pending' : 'is-matched'}`}><span aria-hidden="true">{previewOnly ? 'i' : rendering ? '↻' : '✓'}</span> {previewOnly ? 'Original source preview — not exportable' : rendering ? 'Updating preview to match the selected template…' : 'Preview matches exported PDF'}</strong>
+        <small role="status" aria-label="Template rendering status" aria-live="polite">{rendering ? `Rendering ${requested.name}…` : `Rendered ${selected.name}`}</small>
+      </div>
+    </header>
+    <div className="resume-v5-preview-toolbar" role="toolbar" aria-label="Preview controls">
+      <div className="resume-v5-zoom-controls">
+        <button type="button" aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')}>Fit width</button>
+        <button type="button" aria-pressed={zoom === 100} onClick={() => setZoom(100)}>100%</button>
+        <button type="button" aria-label="Zoom out" disabled={zoom !== 'fit' && zoom <= MIN_ZOOM} onClick={() => changeZoom(-1)}>−</button>
+        <output aria-live="polite">{zoom === 'fit' ? 'Fit width' : `${zoom}%`}</output>
+        <button type="button" aria-label="Zoom in" disabled={zoom !== 'fit' && zoom >= MAX_ZOOM} onClick={() => changeZoom(1)}>+</button>
+      </div>
+      <div className="resume-v5-page-controls">
+        <button type="button" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => setCurrentPage((page) => Math.max(0, page - 1))}>‹</button>
+        <output aria-label="Current page" aria-live="polite">Page {pageIndex + 1} of {pages.length}</output>
+        <button type="button" aria-label="Next page" disabled={pageIndex >= pages.length - 1} onClick={() => setCurrentPage((page) => Math.min(pages.length - 1, page + 1))}>›</button>
+      </div>
+    </div>
+    <div className="resume-v5-preview-viewport">
+      <figure data-testid="resume-preview-page" data-preview-zoom={zoom} style={{ width: pageWidth }}>
         <svg viewBox={`0 0 ${RESUME_PAGE_SIZE.width} ${RESUME_PAGE_SIZE.height}`} role="img" aria-label={`Resume preview page ${pageIndex + 1} of ${pages.length}`}>
           <rect width={RESUME_PAGE_SIZE.width} height={RESUME_PAGE_SIZE.height} fill="#fff" />
-          <PageChrome template={template} firstPage={pageIndex === 0} />
+          <PageChrome template={renderedTemplate} firstPage={pageIndex === 0} />
           {lines.map((line, lineIndex) => {
             const inverted = theme.headerInverted && (line.role === 'name' || line.role === 'contact') && lineY(line) <= (theme.topBand || 0);
             return <g key={`${pageIndex}-${lineIndex}`} data-role={line.role} data-section={line.section || undefined}>
-              <LineDecoration template={template} line={line} />
-              <text x={line.x} y={lineY(line)} fontFamily={resumeTemplateFontCss(template)} fontWeight={line.role === 'name' || line.role === 'section-heading' || line.role === 'experience-heading' ? '700' : '400'} fontSize={line.size} fill={inverted ? '#fff' : line.heading || line.role === 'name' ? accent : body}>{line.text}</text>
+              <LineDecoration template={renderedTemplate} line={line} />
+              <text x={line.x} y={lineY(line)} fontFamily={resumeTemplateFontCss(renderedTemplate)} fontWeight={line.role === 'name' || line.role === 'section-heading' || line.role === 'experience-heading' ? '700' : '400'} fontSize={line.size} fill={inverted ? '#fff' : line.heading || line.role === 'name' ? accent : body}>{line.text}</text>
             </g>;
           })}
         </svg>
         <figcaption>Page {pageIndex + 1} of {pages.length}</figcaption>
-      </figure>)}
+      </figure>
     </div>
   </section>;
 }

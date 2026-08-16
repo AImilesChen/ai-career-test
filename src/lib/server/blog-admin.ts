@@ -255,6 +255,15 @@ export async function createPostForActor(request: Request, actor: PublisherToken
   } catch (error) {
     const replay = await replayAtomicPublisherIdempotency(claim);
     if (replay) return replay;
+    let conflict: Record<string, unknown> | null = null;
+    try {
+      conflict = await env().DB.prepare('SELECT slug,seo_title FROM blog_posts WHERE slug=? OR (? IS NOT NULL AND seo_title=? COLLATE NOCASE) LIMIT 1')
+        .bind(post.slug, post.seo_title, post.seo_title).first();
+    } catch { /* Preserve the original write failure when conflict lookup is unavailable. */ }
+    if (conflict?.slug === post.slug) throw new BlogAccessError(409, 'POST_SLUG_CONFLICT', 'A post already uses this slug.');
+    if (post.seo_title && String(conflict?.seo_title || '').toLocaleLowerCase() === String(post.seo_title).toLocaleLowerCase()) {
+      throw new BlogAccessError(409, 'POST_SEO_TITLE_CONFLICT', 'A post already uses this SEO title.');
+    }
     throw error;
   }
   return blogPrivateHeaders(new Response(responseJson, { status: 201, headers: { 'Content-Type': 'application/json' } }));

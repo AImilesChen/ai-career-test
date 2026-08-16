@@ -8,6 +8,7 @@ export const PUBLISHER_SCOPES = [
   'posts:update-own',
   'posts:publish-own',
   'posts:unpublish-own',
+  'media:upload',
 ] as const;
 export type PublisherScope = typeof PUBLISHER_SCOPES[number];
 export type PublisherTokenActor = {

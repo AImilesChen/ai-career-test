@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { DataTable } from './AdminDashboard';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import AdminDashboard, { DataTable } from './AdminDashboard';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const rows = Array.from({ length: 12 }, (_, index) => ({
   id: `order-${index + 1}`,
@@ -40,5 +42,21 @@ describe('admin record tables', () => {
     fireEvent.click(toggle);
     expect(screen.getAllByRole('row')).toHaveLength(8);
     expect(screen.getByText('Showing 7 of 12 records')).toBeInTheDocument();
+  });
+
+  it('shows a Blog publishing card with the approved management paths', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      generatedAt: '2026-08-16T00:00:00.000Z',
+      summary: {},
+      runtime: { appEnv: 'production', stripeMode: 'test', integrations: { status: 'configuration_ready', missing: [] }, resend: { status: 'verified', domain: 'example.com' } },
+      users: [], orders: [], reports: [], refunds: [],
+    }), { status: 200, headers: { 'content-type': 'application/json' } })));
+
+    render(<AdminDashboard />);
+
+    expect(await screen.findByRole('heading', { name: 'Blog Publishing' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Blog CMS' })).toHaveAttribute('href', '/admin/blog');
+    expect(screen.getByRole('link', { name: 'New article' })).toHaveAttribute('href', '/admin/blog/posts/new');
+    expect(screen.getByRole('link', { name: 'Manage Blog Access' })).toHaveAttribute('href', '/admin/blog/access');
   });
 });

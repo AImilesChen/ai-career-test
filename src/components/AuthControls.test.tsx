@@ -59,4 +59,82 @@ describe('header authentication actions', () => {
     expect(screen.getByRole('link', { name: 'Start Free Test' })).toHaveAttribute('href', '/test');
     expect(screen.queryByRole('link', { name: 'Workspace' })).not.toBeInTheDocument();
   });
+
+  it('shows only server-authorized admin and Blog entry points in the account menu', async () => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
+      capabilities: {
+        fullSiteAdmin: true,
+        blog: { roles: ['editor', 'publisher', 'admin'], canView: true, canEdit: true, canPublish: true, canManageAccess: true },
+      },
+    });
+
+    render(<SessionProvider><AuthControls /></SessionProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /account menu for owner/i }));
+
+    expect(screen.getByRole('link', { name: 'Admin Console' })).toHaveAttribute('href', '/admin');
+    expect(screen.getByRole('link', { name: 'Blog CMS' })).toHaveAttribute('href', '/admin/blog');
+    expect(screen.getByRole('link', { name: 'New article' })).toHaveAttribute('href', '/admin/blog/posts/new');
+    expect(screen.getByRole('link', { name: 'Manage Blog Access' })).toHaveAttribute('href', '/admin/blog/access');
+  });
+
+  it('does not expose management links to a regular signed-in user', async () => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: 'user-2', email: 'member@example.com', name: 'Member' },
+      capabilities: {
+        fullSiteAdmin: false,
+        blog: { roles: [], canView: false, canEdit: false, canPublish: false, canManageAccess: false },
+      },
+    });
+
+    render(<SessionProvider><AuthControls /></SessionProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /account menu for member/i }));
+
+    expect(screen.queryByRole('link', { name: 'Admin Console' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Blog CMS' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New article' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage Blog Access' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: 'Editor',
+      fullSiteAdmin: false,
+      blog: { roles: ['editor'] as const, canView: true, canEdit: true, canPublish: false, canManageAccess: false },
+      visible: ['Blog CMS', 'New article'],
+      hidden: ['Admin Console', 'Manage Blog Access'],
+    },
+    {
+      name: 'Publisher',
+      fullSiteAdmin: false,
+      blog: { roles: ['publisher'] as const, canView: true, canEdit: true, canPublish: true, canManageAccess: false },
+      visible: ['Blog CMS'],
+      hidden: ['Admin Console', 'New article', 'Manage Blog Access'],
+    },
+    {
+      name: 'Blog Admin',
+      fullSiteAdmin: false,
+      blog: { roles: ['admin'] as const, canView: true, canEdit: true, canPublish: true, canManageAccess: true },
+      visible: ['Blog CMS', 'New article', 'Manage Blog Access'],
+      hidden: ['Admin Console'],
+    },
+    {
+      name: 'Site Admin',
+      fullSiteAdmin: true,
+      blog: { roles: [] as const, canView: false, canEdit: false, canPublish: false, canManageAccess: false },
+      visible: ['Admin Console'],
+      hidden: ['Blog CMS', 'New article', 'Manage Blog Access'],
+    },
+  ])('renders only the approved management entries for $name', async ({ name, fullSiteAdmin, blog, visible, hidden }) => {
+    mockedApi.getSession.mockResolvedValue({
+      user: { id: `user-${name}`, email: `${name.toLowerCase().replace(' ', '-')}@example.com`, name },
+      capabilities: { fullSiteAdmin, blog: { ...blog, roles: [...blog.roles] } },
+    });
+
+    render(<SessionProvider><AuthControls /></SessionProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`account menu for ${name}`, 'i') }));
+
+    for (const link of visible) expect(screen.getByRole('link', { name: link })).toBeInTheDocument();
+    for (const link of hidden) expect(screen.queryByRole('link', { name: link })).not.toBeInTheDocument();
+  });
 });

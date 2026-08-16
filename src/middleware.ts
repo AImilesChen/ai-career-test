@@ -77,7 +77,12 @@ async function blogAdminAccessResponse(request: NextRequest): Promise<Response |
   if (!isBlogEnabled(env().BLOG_ENABLED)) return notFoundResponse();
   try {
     const session = await getSession(request);
-    if (!session?.userId) return notFoundResponse();
+    if (!session?.userId) {
+      const signIn = new URL('/api/v1/auth/google/start', request.url);
+      const returnTo = new URL(`${request.nextUrl.pathname}${request.nextUrl.search}`, request.url);
+      signIn.searchParams.set('return_to', returnTo.toString());
+      return NextResponse.redirect(signIn);
+    }
     if (!(await blogRoles(session.userId)).length) return notFoundResponse();
     return null;
   } catch {

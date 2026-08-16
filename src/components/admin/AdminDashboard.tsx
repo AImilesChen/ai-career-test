@@ -52,6 +52,16 @@ export default function AdminDashboard() {
       {Object.entries(data.summary).map(([key, value]) => <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" key={key}><p className="text-xs text-slate-500">{label(key)}</p><p className="mt-1 text-2xl font-bold">{value}</p></article>)}
     </section>
 
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="text-xl font-bold">Blog Publishing</h2>
+      <p className="mt-2 text-sm text-slate-600">Open the existing CMS, create an article, or manage Blog roles.</p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Link className="inline-flex min-h-11 items-center rounded-lg bg-slate-950 px-4 py-2 font-semibold text-white" href="/admin/blog">Open Blog CMS</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-800" href="/admin/blog/posts/new">New article</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-800" href="/admin/blog/access">Manage Blog Access</Link>
+      </div>
+    </section>
+
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-xl font-bold">Runtime status</h2><div className="mt-4 grid gap-3 sm:grid-cols-3"><div><p className="text-xs text-slate-500">Environment</p><p>{data.runtime.appEnv || 'unknown'}</p></div><div><p className="text-xs text-slate-500">Stripe mode</p><Status value={data.runtime.stripeMode} /></div><div><p className="text-xs text-slate-500">Configuration</p><Status value={data.runtime.integrations.status} /></div><div><p className="text-xs text-slate-500">Resend domain</p><p>{data.runtime.resend.domain || 'not configured'}</p></div><div><p className="text-xs text-slate-500">Resend verification</p><Status value={data.runtime.resend.status} /></div></div>{data.runtime.integrations.missing.length > 0 && <p className="mt-4 text-sm text-amber-800">Missing configuration names: {data.runtime.integrations.missing.join(', ')}</p>}</section>
 
     <DataTable title="Recent registrations / logins" columns={['email', 'provider', 'createdAt', 'updatedAt']} rows={data.users} />

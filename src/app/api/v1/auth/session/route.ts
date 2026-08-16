@@ -3,6 +3,9 @@ import { getSession, createAnonymousSession, signSession, createSessionCookieHea
 import { jsonResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { env } from '@/lib/server/env';
 import { getResumeDirectionPackAccess, type JourneyDb } from '@/lib/server/journey';
+import { blogRoles } from '@/lib/server/blog-auth';
+import { isAdminUser } from '@/lib/server/admin-auth';
+import { canBlog, type BlogRole } from '@/lib/blog/contract';
 
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -15,11 +18,19 @@ export async function GET(request: NextRequest): Promise<Response> {
     cookie = createSessionCookieHeader(signed);
   }
   let resumeDirectionPack: 'required' | 'activation_required' | 'active' = 'required';
+  let roles: BlogRole[] = [];
   if (session.userId) {
     try {
       resumeDirectionPack = (await getResumeDirectionPackAccess(env().DB as JourneyDb, session.userId)).state;
     } catch {
       // Keep authentication available and fail closed when entitlement lookup is unavailable.
+    }
+    if (env().BLOG_ENABLED === 'true') {
+      try {
+        roles = await blogRoles(session.userId);
+      } catch {
+        // Keep authentication available and fail Blog navigation closed when role lookup is unavailable.
+      }
     }
   }
   const body = {
@@ -27,6 +38,16 @@ export async function GET(request: NextRequest): Promise<Response> {
       ? { id: session.userId, email: session.email, name: session.name, image: session.picture }
       : null,
     access: { resumeDirectionPack },
+    capabilities: {
+      fullSiteAdmin: session.userId ? isAdminUser(session.userId, env().ADMIN_USER_IDS) : false,
+      blog: {
+        roles,
+        canView: canBlog(roles, 'view'),
+        canEdit: canBlog(roles, 'edit'),
+        canPublish: canBlog(roles, 'publish'),
+        canManageAccess: canBlog(roles, 'manage_access'),
+      },
+    },
   };
   const cookies = [csrfCookieHeader(session.csrfToken)];
   if (cookie) cookies.unshift(cookie);

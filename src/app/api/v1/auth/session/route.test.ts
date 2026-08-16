@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getSession, createAnonymousSession, signSession, createSessionCookieHeader, getResumeDirectionPackAccess, csrfCookieHeader } = vi.hoisted(() => ({
+const { getSession, createAnonymousSession, signSession, createSessionCookieHeader, getResumeDirectionPackAccess, csrfCookieHeader, blogRoles, isAdminUser } = vi.hoisted(() => ({
   getSession: vi.fn(),
   createAnonymousSession: vi.fn(),
   signSession: vi.fn(),
   createSessionCookieHeader: vi.fn(() => '__aict_session=signed; Path=/'),
   getResumeDirectionPackAccess: vi.fn(),
   csrfCookieHeader: vi.fn((token: string) => `__aict_csrf=${token}; Path=/`),
+  blogRoles: vi.fn(),
+  isAdminUser: vi.fn(),
 }));
 
 vi.mock('@/lib/server/session', () => ({
@@ -18,8 +20,10 @@ vi.mock('@/lib/server/session', () => ({
   csrfCookieHeader,
   revokeSession: vi.fn(),
 }));
-vi.mock('@/lib/server/env', () => ({ env: () => ({ DB: {}, SESSION_SECRET: 'test-secret' }) }));
+vi.mock('@/lib/server/env', () => ({ env: () => ({ DB: {}, SESSION_SECRET: 'test-secret', ADMIN_USER_IDS: 'user-1', BLOG_ENABLED: 'true' }) }));
 vi.mock('@/lib/server/journey', () => ({ getResumeDirectionPackAccess }));
+vi.mock('@/lib/server/blog-auth', () => ({ blogRoles }));
+vi.mock('@/lib/server/admin-auth', () => ({ isAdminUser }));
 
 import { GET } from './route';
 
@@ -31,6 +35,10 @@ describe('auth session access summary', () => {
     createSessionCookieHeader.mockClear();
     getResumeDirectionPackAccess.mockReset();
     csrfCookieHeader.mockClear();
+    blogRoles.mockReset();
+    blogRoles.mockResolvedValue([]);
+    isAdminUser.mockReset();
+    isAdminUser.mockReturnValue(false);
   });
 
   it('returns the signed-in user and their current Resume Direction Pack access state', async () => {
@@ -42,6 +50,46 @@ describe('auth session access summary', () => {
     await expect(response.json()).resolves.toMatchObject({
       user: { id: 'user-1', email: 'owner@example.com' },
       access: { resumeDirectionPack: 'active' },
+    });
+  });
+
+  it('returns server-derived full-site and Blog capabilities for account navigation', async () => {
+    getSession.mockResolvedValue({ id: 'session-1', userId: 'user-1', email: 'owner@example.com', name: 'Owner', picture: null, csrfToken: 'csrf-signed-in' });
+    getResumeDirectionPackAccess.mockResolvedValue({ state: 'active', direct: true, planDays: 90 });
+    isAdminUser.mockReturnValue(true);
+    blogRoles.mockResolvedValue(['editor', 'publisher', 'admin']);
+
+    const response = await GET(new Request('https://example.test/v1/auth/session') as never);
+
+    await expect(response.json()).resolves.toMatchObject({
+      capabilities: {
+        fullSiteAdmin: true,
+        blog: {
+          roles: ['editor', 'publisher', 'admin'],
+          canView: true,
+          canEdit: true,
+          canPublish: true,
+          canManageAccess: true,
+        },
+      },
+    });
+    expect(isAdminUser).toHaveBeenCalledWith('user-1', 'user-1');
+    expect(blogRoles).toHaveBeenCalledWith('user-1');
+  });
+
+  it('fails Blog capabilities closed when role lookup is unavailable', async () => {
+    getSession.mockResolvedValue({ id: 'session-1', userId: 'user-1', email: 'owner@example.com', name: 'Owner', picture: null, csrfToken: 'csrf-signed-in' });
+    getResumeDirectionPackAccess.mockResolvedValue({ state: 'active', direct: true, planDays: 90 });
+    isAdminUser.mockReturnValue(true);
+    blogRoles.mockRejectedValue(new Error('database unavailable'));
+
+    const response = await GET(new Request('https://example.test/v1/auth/session') as never);
+
+    await expect(response.json()).resolves.toMatchObject({
+      capabilities: {
+        fullSiteAdmin: true,
+        blog: { roles: [], canView: false, canEdit: false, canPublish: false, canManageAccess: false },
+      },
     });
   });
 

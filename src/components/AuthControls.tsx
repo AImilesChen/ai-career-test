@@ -72,6 +72,7 @@ export function AuthControls() {
   if (state === 'loading' || signingOut) return <span className="auth-status">Checking account…</span>;
   if (user) {
     const displayName = user.name || user.email;
+    const capabilities = session?.capabilities;
     return (
       <div className="auth-controls auth-controls-signed-in">
         <Link className="btn btn-primary" href="/workspace">Workspace</Link>
@@ -92,6 +93,10 @@ export function AuthControls() {
             <div className="account-menu-panel" id="account-menu-panel" aria-label="Account actions">
               <span>Signed in as {displayName}</span>
               <small>{user.email}</small>
+              {capabilities?.fullSiteAdmin && <Link href="/admin">Admin Console</Link>}
+              {capabilities?.blog.canView && <Link href="/admin/blog">Blog CMS</Link>}
+              {(capabilities?.blog.roles.includes('editor') || capabilities?.blog.roles.includes('admin')) && <Link href="/admin/blog/posts/new">New article</Link>}
+              {capabilities?.blog.canManageAccess && <Link href="/admin/blog/access">Manage Blog Access</Link>}
               <button type="button" onClick={signOut}>Sign out</button>
             </div>
           )}

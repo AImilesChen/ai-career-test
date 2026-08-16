@@ -4,6 +4,16 @@ export type SessionUser = { id: string; email: string; name?: string; image?: st
 export type Session = {
   user: SessionUser | null;
   access?: { resumeDirectionPack: 'required' | 'activation_required' | 'active' };
+  capabilities?: {
+    fullSiteAdmin: boolean;
+    blog: {
+      roles: Array<'editor' | 'publisher' | 'admin'>;
+      canView: boolean;
+      canEdit: boolean;
+      canPublish: boolean;
+      canManageAccess: boolean;
+    };
+  };
 };
 export type AssessmentResult = {
   id: string;

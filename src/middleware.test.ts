@@ -4,8 +4,18 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({
   getPublicCatalogEntry: vi.fn(),
   isPublicCatalogEnabled: vi.fn(() => true),
+  getSession: vi.fn(),
+  blogRoles: vi.fn(),
+  isBlogEnabled: vi.fn(() => true),
 }));
 vi.mock("@/lib/server/journey-catalog", () => mocks);
+vi.mock("@/lib/server/session", () => ({ getSession: mocks.getSession }));
+vi.mock("@/lib/server/blog-auth", () => ({ blogRoles: mocks.blogRoles }));
+vi.mock("@/lib/blog/contract", async (original) => ({
+  ...await original<typeof import('@/lib/blog/contract')>(),
+  isBlogEnabled: mocks.isBlogEnabled,
+}));
+vi.mock("@/lib/server/env", () => ({ env: () => ({ BLOG_ENABLED: 'true' }) }));
 
 import { middleware } from "./middleware";
 
@@ -13,6 +23,37 @@ afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isPublicCatalogEnabled.mockReturnValue(true);
+  mocks.getSession.mockResolvedValue(null);
+  mocks.blogRoles.mockResolvedValue([]);
+  mocks.isBlogEnabled.mockReturnValue(true);
+});
+
+describe('Blog CMS authentication return path', () => {
+  it.each([
+    '/admin/blog',
+    '/admin/blog/posts/new',
+    '/admin/blog/posts/post-1/edit?tab=review',
+  ])('redirects a signed-out visitor to Google sign-in and preserves %s', async (path) => {
+    const response = await middleware(new NextRequest(`https://aicareertest.work${path}`, {
+      headers: { 'x-forwarded-proto': 'https' },
+    }));
+
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get('location')!);
+    expect(location.pathname).toBe('/api/v1/auth/google/start');
+    expect(location.searchParams.get('return_to')).toBe(`https://aicareertest.work${path}`);
+  });
+
+  it('keeps the CMS fail-closed for a signed-in account without a Blog role', async () => {
+    mocks.getSession.mockResolvedValue({ userId: 'user-2' });
+    mocks.blogRoles.mockResolvedValue([]);
+
+    const response = await middleware(new NextRequest('https://aicareertest.work/admin/blog', {
+      headers: { 'x-forwarded-proto': 'https' },
+    }));
+
+    expect(response.status).toBe(404);
+  });
 });
 
 describe("HTTPS redirect middleware", () => {

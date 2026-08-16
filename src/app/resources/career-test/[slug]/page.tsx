@@ -103,6 +103,63 @@ const chooserChecklist = [
   { title: 'Concrete next steps for real-world investigation', body: 'A result should lead to research and evidence, not end the decision.' },
 ] as const;
 
+const answerFramework = [
+  { index: '01', title: 'Name the signal', body: 'Is the question asking about interest, ability, values, or usual behavior?' },
+  { index: '02', title: 'Think across situations', body: 'Use your recurring pattern—not one exceptional day, project, or mood.' },
+  { index: '03', title: 'Choose what is usually true', body: 'Answer as yourself rather than the person an employer might prefer.' },
+  { index: '04', title: 'Use the closest fit', body: 'When two choices fit, pick the one that is true more often or matters more.' },
+] as const;
+
+const answerPrinciples = [
+  {
+    kind: 'usual-pattern',
+    index: '01',
+    title: 'Use your usual pattern as the reference',
+    summary: 'Think across several recent settings. One unusually good project or stressful week should not define every answer.',
+    good: 'Choose the response that describes you across most ordinary weeks and situations.',
+    avoid: 'Answering only from your best day, worst day, or most recent experience.',
+    example: '“I prefer starting new tasks to following an established routine.”',
+    exampleAnswer: 'Compare several real situations, then choose the side that is true more often.',
+  },
+  {
+    kind: 'separate-signals',
+    index: '02',
+    title: 'Separate skill, interest, and obligation',
+    summary: 'You can be capable at work you do not enjoy, or interested in work you have not learned yet. Answer the signal the question actually names.',
+    good: 'Rate enjoyment as enjoyment, ability as ability, values as values, and behavior as behavior.',
+    avoid: 'Letting your current job duties answer every question for you.',
+    example: '“I enjoy organizing detailed information.”',
+    exampleAnswer: 'Answer whether you enjoy it—not whether your role requires it or whether you can do it well.',
+  },
+  {
+    kind: 'drop-performance',
+    index: '03',
+    title: 'Avoid performing for an imaginary employer',
+    summary: 'Ambitious, outgoing, analytical, and helpful are not automatically better answers. Opposite preferences can fit valuable careers.',
+    good: 'Use the full scale whenever it accurately reflects your experience.',
+    avoid: 'Choosing the most impressive-sounding option or hiding every preference in the middle.',
+    example: '“I like persuading people to support an idea.”',
+    exampleAnswer: 'Rate how true it is for you, not how employable the answer appears.',
+  },
+  {
+    kind: 'pause-purposefully',
+    index: '04',
+    title: 'Pause only when it improves accuracy',
+    summary: 'Read once, identify the signal, and answer naturally. Pause if fatigue makes you click automatically—not to reverse-engineer a result.',
+    good: 'Review only responses that were clearly accidental or based on a misunderstood question.',
+    avoid: 'Changing answers to force a preferred career match.',
+    example: '“I prefer clear instructions before I begin.”',
+    exampleAnswer: 'Use your normal working pattern; do not guess which response earns a particular result.',
+  },
+] as const;
+
+const answerChecklist = [
+  'My answers reflect my usual pattern, not one exceptional day.',
+  'I separated what I enjoy, value, do, and can do.',
+  'I used the full response scale when it fit my experience.',
+  'I changed only clearly accidental or misunderstood responses.',
+] as const;
+
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) notFound();
@@ -129,7 +186,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
   };
 
   if (guide.slug === 'what-is-a-career-test') {
-    return <main id="main" className="career-guide-page-featured">
+    return <main id="main" className="career-guide-page-featured career-guide-page-explainer">
       <ContentAnalytics contentType="career_test_guide" />
       <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
 
@@ -279,6 +336,61 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       <FAQSchema items={guide.faq} />
 
       <section className="career-guide-final-cta"><div className="shell career-guide-final-panel"><div><p className="eyebrow">Keep the decision yours</p><h2>Choose a test that helps you act—not one that decides for you.</h2><p>Use the result as evidence for exploration, then compare it with real roles, constraints, and experience.</p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">View a Sample Report</TrackedLink></div></div></section>
+    </main>;
+  }
+
+  if (guide.slug === 'how-to-answer-career-test-questions') {
+    return <main id="main" className="career-guide-page-featured career-guide-page-answering">
+      <ContentAnalytics contentType="career_test_guide" />
+      <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
+
+      <section className="career-answer-hero"><div className="shell career-answer-hero-grid">
+        <div className="career-answer-hero-copy">
+          <nav className="career-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/">Free Career Test</Link><span aria-hidden="true">/</span><span>Answering questions</span></nav>
+          <p className="eyebrow">{guide.eyebrow}</p>
+          <h1>{guide.h1}</h1>
+          <p className="page-intro">{guide.intro}</p>
+          <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink>
+        </div>
+        <aside className="career-answer-short" aria-labelledby="career-answer-short-heading">
+          <p className="career-guide-card-label">The principle to remember</p>
+          <h2 id="career-answer-short-heading">Short answer</h2>
+          <p>{guide.shortAnswer}</p>
+        </aside>
+      </div></section>
+
+      <section className="career-answer-framework" aria-labelledby="career-answer-framework-heading"><div className="shell">
+        <header><p className="eyebrow">A quick decision tool</p><h2 id="career-answer-framework-heading">The 60-second answer framework</h2><p>Use these four checks whenever a question feels ambiguous.</p></header>
+        <ol>{answerFramework.map((item) => <li key={item.title}><span>{item.index}</span><div><h3>{item.title}</h3><p>{item.body}</p></div></li>)}</ol>
+      </div></section>
+
+      <nav className="career-guide-toc" aria-label="On this page"><div className="shell">
+        <strong>On this page</strong>
+        {answerPrinciples.map((item) => <a href={`#answer-${item.index}`} key={item.kind}><span>{item.index}</span>{item.title}</a>)}
+      </div></nav>
+
+      {answerPrinciples.map((item) => <section className="career-answer-principle" data-answer-kind={item.kind} id={`answer-${item.index}`} key={item.kind}><div className="shell career-answer-principle-grid">
+        <header><p className="eyebrow">{item.index} · Answering principle</p><h2>{item.title}</h2><p>{item.summary}</p></header>
+        <div className="career-answer-practice">
+          <div className="career-answer-do-dont">
+            <article className="career-answer-good"><p className="career-guide-card-label">Good answer</p><p>{item.good}</p></article>
+            <article className="career-answer-avoid"><p className="career-guide-card-label">Avoid</p><p>{item.avoid}</p></article>
+          </div>
+          <article className="career-answer-example"><p className="career-guide-card-label">Example question</p><blockquote>{item.example}</blockquote><p>{item.exampleAnswer}</p></article>
+        </div>
+      </div></section>)}
+
+      <section className="career-answer-decision"><div className="shell career-answer-decision-grid">
+        <article><p className="eyebrow">A close call</p><h2>When two answers both fit</h2><p>Choose the answer that is true more often across your recent experience. If frequency is genuinely equal, choose the preference that matters more to you. One close choice does not define the complete result.</p></article>
+        <article className="career-answer-submit"><p className="career-guide-card-label">Final accuracy check</p><h2>Before you submit</h2><ul>{answerChecklist.map((item) => <li key={item}>{item}</li>)}</ul></article>
+      </div></section>
+
+      <section className="career-answer-final"><div className="shell career-answer-final-grid"><div><p className="eyebrow">Answer without performing</p><h2>Ready to answer as yourself?</h2><p>Use your usual patterns, keep ability separate from enjoyment, and let the result reflect you—not an imaginary employer.</p><p className="career-answer-byline">Reviewed by the AI Career Test editorial team · Updated August 16, 2026 · <Link href="/methodology">Read our methodology</Link></p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink></div></div></section>
+
+      <section className="career-guide-related career-answer-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><p className="career-guide-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} href="/report/sample">See a sample career report</TrackedLink> or <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} href="/test">take the free career test</TrackedLink>.</p></div></section>
+
+      <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
+      <FAQSchema items={guide.faq} />
     </main>;
   }
 

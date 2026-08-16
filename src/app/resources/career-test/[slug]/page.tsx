@@ -58,6 +58,51 @@ const reportSignals = [
   { label: 'Action', title: 'Next steps', body: 'Practical research questions and low-risk experiments.' },
 ] as const;
 
+const chooserSnapshot = [
+  'Explain what it measures',
+  'Connect answers to results',
+  'Protect your data',
+  'Avoid outcome guarantees',
+  'Give practical next steps',
+] as const;
+
+const chooserDecisions = [
+  { index: '01', title: 'Explore', body: 'Discover broad fields and new career directions.' },
+  { index: '02', title: 'Confirm', body: 'Check whether a path fits your usual work preferences.' },
+  { index: '03', title: 'Compare', body: 'Compare several realistic options without forcing one answer.' },
+  { index: '04', title: 'Plan', body: 'Find a starting point for skill research and practical next steps.' },
+] as const;
+
+const chooserGoodSignals = [
+  'A plain-language explanation of what is measured',
+  'A visible connection between answers and suggested directions',
+  'Fit reasons, trade-offs, and alternative paths',
+  'Practical questions and next steps to investigate',
+] as const;
+
+const chooserWarningSignals = [
+  'An unexplained label or mysterious score',
+  'A single percentage presented as certainty',
+  'One “perfect” job with no reasoning',
+  'Guaranteed job fit, hiring, income, or success',
+] as const;
+
+const chooserPrivacyChecks = [
+  { index: '01', title: 'Account', body: 'Know whether sign-up is required and why it is needed.', href: '/privacy', link: 'Review privacy details' },
+  { index: '02', title: 'Data', body: 'Check what is collected, how long it is retained, and which analytics are optional.', href: '/privacy', link: 'Read the Privacy Policy' },
+  { index: '03', title: 'Payment', body: 'Confirm what is genuinely free, when payment begins, and how refunds are handled.', href: '/pricing', link: 'Review free and paid options' },
+  { index: '04', title: 'AI use', body: 'Read how AI is used before sharing a resume, identity details, or other sensitive information.', href: '/ai-policy', link: 'Read the AI Policy' },
+] as const;
+
+const chooserChecklist = [
+  { title: 'Clear purpose and approximate completion time', body: 'You should know the task and time commitment before you begin.' },
+  { title: 'Questions relevant to the stated method', body: 'The experience should match what the test says it measures.' },
+  { title: 'Explainable matches rather than a black-box verdict', body: 'You need enough reasoning to judge and question each suggestion.' },
+  { title: 'No guarantee of job fit, hiring, or income', body: 'Responsible guidance keeps uncertainty and personal context visible.' },
+  { title: 'Useful free result and transparent optional pricing', body: 'The free value and any paid expansion should be clear in advance.' },
+  { title: 'Concrete next steps for real-world investigation', body: 'A result should lead to research and evidence, not end the decision.' },
+] as const;
+
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) notFound();
@@ -159,6 +204,81 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       <FAQSchema items={guide.faq} />
 
       <section className="career-guide-final-cta"><div className="shell career-guide-final-panel"><div><p className="eyebrow">Ready to explore?</p><h2>A career test should give you better questions—not a permanent label.</h2><p>Discover patterns in your interests, work style, values, and strengths, then decide which directions are worth investigating.</p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">Preview a Sample Report</TrackedLink></div></div></section>
+    </main>;
+  }
+
+  if (guide.slug === 'how-to-choose-a-career-test') {
+    return <main id="main" className="career-guide-page-featured career-guide-page-chooser">
+      <ContentAnalytics contentType="career_test_guide" />
+      <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
+
+      <section className="career-guide-hero career-chooser-hero"><div className="shell career-guide-hero-grid">
+        <div className="career-guide-hero-copy">
+          <nav className="career-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/">Free Career Test</Link><span aria-hidden="true">/</span><span>{guide.h1}</span></nav>
+          <p className="eyebrow">{guide.eyebrow}</p>
+          <h1>{guide.h1}</h1>
+          <p className="page-intro">{guide.intro}</p>
+          <div className="career-guide-actions">
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_primary_secondary' }} className="btn btn-secondary" href="/report/sample">View a Sample Report</TrackedLink>
+          </div>
+        </div>
+        <aside className="career-chooser-snapshot" aria-labelledby="career-chooser-snapshot-heading">
+          <p className="career-guide-card-label">Decision snapshot</p>
+          <h2 id="career-chooser-snapshot-heading">Five signs to look for</h2>
+          <p>{guide.shortAnswer}</p>
+          <ul>{chooserSnapshot.map((item) => <li key={item}>{item}</li>)}</ul>
+        </aside>
+      </div></section>
+
+      <nav className="career-guide-toc" aria-label="On this page"><div className="shell">
+        <strong>On this page</strong>
+        <a href="#define-your-decision"><span>01</span>Define your decision</a>
+        <a href="#check-the-method"><span>02</span>Check the method</a>
+        <a href="#review-privacy"><span>03</span>Review privacy</a>
+        <a href="#use-the-checklist"><span>04</span>Use the checklist</a>
+      </div></nav>
+
+      <section className="career-guide-chapter" data-chapter-kind="decision" id="define-your-decision"><div className="shell career-guide-section-grid">
+        <header className="career-guide-section-heading"><p className="eyebrow">01 · Define the task</p><h2>Start with the decision you need to make</h2><p>{guide.sections[0].paragraphs[0]}</p></header>
+        <div className="career-chooser-decision-layout">
+          <div className="career-chooser-decisions">{chooserDecisions.map((item) => <article className="career-chooser-decision" key={item.title}><span aria-hidden="true">{item.index}</span><div><h3>{item.title}</h3><p>{item.body}</p></div></article>)}</div>
+          <aside className="career-chooser-research-note"><p className="career-guide-card-label">Use direct research when</p><h3>A test is not the shortest path</h3><p>{guide.sections[0].paragraphs[1]}</p></aside>
+        </div>
+      </div></section>
+
+      <section className="career-guide-chapter" data-chapter-kind="comparison" id="check-the-method"><div className="shell career-guide-section-grid">
+        <header className="career-guide-section-heading"><p className="eyebrow">02 · Inspect the reasoning</p><h2>Check the method and result explanation</h2><p>{guide.sections[1].paragraphs[0]}</p></header>
+        <div>
+          <div className="career-guide-comparison">
+            <article className="career-guide-comparison-column"><p className="career-guide-card-label">Good signs</p><h3>Look for reasoning you can follow</h3><ul>{chooserGoodSignals.map((signal) => <li key={signal}>{signal}</li>)}</ul></article>
+            <article className="career-guide-comparison-column is-warning"><p className="career-guide-card-label">Warning signs</p><h3>Be cautious with certainty</h3><ul>{chooserWarningSignals.map((signal) => <li key={signal}>{signal}</li>)}</ul></article>
+          </div>
+          <div className="career-chooser-sample-link"><div><strong>See the result before you commit</strong><p>{guide.sections[1].paragraphs[1]}</p></div><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_method' }} href="/report/sample">Preview the Sample Report</TrackedLink></div>
+        </div>
+      </div></section>
+
+      <section className="career-guide-chapter" data-chapter-kind="privacy" id="review-privacy"><div className="shell career-guide-section-grid">
+        <header className="career-guide-section-heading"><p className="eyebrow">03 · Protect your boundaries</p><h2>Review privacy and commercial boundaries</h2><p>{guide.sections[2].paragraphs[0]}</p></header>
+        <div>
+          <div className="career-chooser-privacy">{chooserPrivacyChecks.map((item) => <article className="career-chooser-privacy-row" key={item.title}><span aria-hidden="true">{item.index}</span><div><h3>{item.title}</h3><p>{item.body}</p></div><Link href={item.href}>{item.link}</Link></article>)}</div>
+          <p className="career-chooser-privacy-note">{guide.sections[2].paragraphs[1]} <Link href="/refund-policy">Refund Policy</Link></p>
+        </div>
+      </div></section>
+
+      <section className="career-guide-chapter career-chooser-checklist-chapter" data-chapter-kind="checklist" id="use-the-checklist"><div className="shell career-guide-section-grid">
+        <header className="career-guide-section-heading"><p className="eyebrow">04 · Make the call</p><h2>Use this quality checklist</h2><p>{guide.sections[3].paragraphs[0]}</p></header>
+        <div className="career-chooser-checklist-panel"><p className="career-guide-card-label">Before you start</p><h3>Check these six things</h3><ol className="career-chooser-checklist">{chooserChecklist.map((item, index) => <li key={item.title}><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{item.title}</strong><p>{item.body}</p></div></li>)}</ol><blockquote>If a test cannot explain what it measures, how it uses your data, or what you can do next, keep looking.</blockquote></div>
+      </div></section>
+
+      <section className="career-chooser-evidence" aria-labelledby="career-chooser-evidence-heading"><div className="shell"><div className="career-chooser-evidence-copy"><p className="eyebrow">Check the evidence</p><h2 id="career-chooser-evidence-heading">Verify before you decide</h2><p>Use the source pages—not marketing certainty—to check the method, data boundaries, result depth, and optional pricing.</p></div><div className="career-chooser-evidence-links"><Link href="/methodology"><span aria-hidden="true">01</span><strong>View the methodology</strong></Link><Link href="/privacy"><span aria-hidden="true">02</span><strong>Read the privacy policy</strong></Link><Link href="/report/sample"><span aria-hidden="true">03</span><strong>Preview the sample report</strong></Link><Link href="/pricing"><span aria-hidden="true">04</span><strong>Review free and paid options</strong></Link></div></div></section>
+
+      <section className="career-guide-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Best next read</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><p className="career-guide-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} href="/report/sample">See a sample career report</TrackedLink> or <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} href="/test">take the free career test</TrackedLink>.</p></div></section>
+
+      <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
+      <FAQSchema items={guide.faq} />
+
+      <section className="career-guide-final-cta"><div className="shell career-guide-final-panel"><div><p className="eyebrow">Keep the decision yours</p><h2>Choose a test that helps you act—not one that decides for you.</h2><p>Use the result as evidence for exploration, then compare it with real roles, constraints, and experience.</p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">View a Sample Report</TrackedLink></div></div></section>
     </main>;
   }
 

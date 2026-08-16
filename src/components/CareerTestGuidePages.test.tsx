@@ -43,14 +43,47 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(within(section as HTMLElement).getAllByRole('link')).toHaveLength(6);
   });
 
+  it('gives only the career-test explainer the approved structured editorial experience', async () => {
+    const { container, unmount } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'what-is-a-career-test' }) }));
+
+    const page = container.querySelector('.career-guide-page-featured');
+    expect(page).not.toBeNull();
+    const hero = container.querySelector('.career-guide-hero');
+    expect(hero).not.toBeNull();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 1, name: 'What Is a Career Test and What Can It Tell You?' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Start the Free Career Test' })).toHaveAttribute('href', '/test');
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'See a Sample Report' })).toHaveAttribute('href', '/report/sample');
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 2, name: 'Career tests in 30 seconds' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 3, name: 'A career test can' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 3, name: 'It cannot' })).toBeInTheDocument();
+
+    expect(container.querySelectorAll('.career-guide-toc a')).toHaveLength(4);
+    const chapters = Array.from(container.querySelectorAll('.career-guide-chapter'));
+    expect(chapters).toHaveLength(4);
+    expect(chapters.map((chapter) => chapter.getAttribute('data-chapter-kind'))).toEqual(['dimensions', 'comparison', 'boundary', 'steps']);
+    expect(container.querySelectorAll('.career-guide-dimension')).toHaveLength(4);
+    expect(container.querySelectorAll('.career-guide-comparison-column')).toHaveLength(2);
+    expect(container.querySelectorAll('.career-guide-constraint')).toHaveLength(7);
+    expect(container.querySelectorAll('.career-guide-step')).toHaveLength(4);
+
+    const preview = screen.getByRole('heading', { level: 2, name: 'What you should expect from a useful career report' }).closest('section');
+    expect(preview).not.toBeNull();
+    expect(within(preview as HTMLElement).getByRole('link', { name: 'View the Sample Report' })).toHaveAttribute('href', '/report/sample');
+    expect(screen.getByRole('heading', { level: 2, name: 'A career test should give you better questions—not a permanent label.' })).toBeInTheDocument();
+
+    unmount();
+    const sibling = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'how-to-choose-a-career-test' }) }));
+    expect(sibling.container.querySelector('.career-guide-page-featured')).toBeNull();
+  });
+
   it.each(expected)('renders unique task guidance, schema, and tracked test links for %s', async (slug, h1) => {
     const { container } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug }) }));
 
     expect(screen.getByRole('heading', { level: 1, name: h1 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Short answer' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: slug === 'what-is-a-career-test' ? 'Career tests in 30 seconds' : 'Short answer' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThanOrEqual(7);
-    expect(screen.getByRole('link', { name: 'Start the free career test' })).toHaveAttribute('href', '/test');
-    expect(screen.getByRole('link', { name: 'See a sample career report' })).toHaveAttribute('href', '/report/sample');
+    expect(screen.getAllByRole('link', { name: slug === 'what-is-a-career-test' ? 'Start the Free Career Test' : 'Start the free career test' })[0]).toHaveAttribute('href', '/test');
+    expect(screen.getAllByRole('link', { name: slug === 'what-is-a-career-test' ? 'See a Sample Report' : 'See a sample career report' })[0]).toHaveAttribute('href', '/report/sample');
 
     const related = screen.getByRole('heading', { level: 2, name: 'Related career test guides' }).closest('section');
     expect(related).not.toBeNull();

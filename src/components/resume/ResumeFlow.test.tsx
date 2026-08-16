@@ -560,6 +560,27 @@ describe('resume frontend contract states', () => {
     expect(actionBar).toHaveTextContent('Tech Compact');
   });
 
+  it('shows real theme thumbnails, marks the applied template, and refreshes preview immediately', async () => {
+    mocked.getVersion.mockResolvedValue({
+      id: 'version-1', scanId: 'scan-1', status: 'version_ready', acceptedCount: 1, usage: { exports: 0 },
+      sourceText: 'Original', acceptedText: 'ALEX CHEN\nSUMMARY\nProduct leader.\nEXPERIENCE\nLead | Northstar\n• Grew revenue 42%.',
+    });
+    render(<VersionExportView scanId="scan-1" versionId="version-1" />);
+    const preview = await screen.findByRole('region', { name: 'Final resume preview' });
+    fireEvent.click(screen.getByRole('button', { name: /change template/i }));
+    const selector = screen.getByRole('region', { name: /template browser/i });
+    const modern = within(selector).getByRole('radio', { name: /modern professional/i }).closest('label')!;
+    const classic = within(selector).getByRole('radio', { name: /classic business/i }).closest('label')!;
+    expect(within(modern).getByLabelText('Modern Professional thumbnail')).toHaveAttribute('data-template-thumbnail', 'modern');
+    expect(within(classic).getByLabelText('Classic Business thumbnail')).toHaveAttribute('data-template-thumbnail', 'classic');
+    expect(modern).toHaveTextContent('Applied');
+    expect(classic).not.toHaveTextContent('Applied');
+
+    fireEvent.click(within(classic).getByRole('radio', { name: /classic business/i }));
+    expect(preview).toHaveAttribute('data-template', 'classic');
+    expect(preview).toHaveTextContent('Classic Business');
+  });
+
   it.each([
     ['quota_exhausted', 'Your export allowance is exhausted.', 'The export request was rejected.', false],
     ['network_error', 'The connection was interrupted.', 'Do not retry until status can be confirmed.', false],

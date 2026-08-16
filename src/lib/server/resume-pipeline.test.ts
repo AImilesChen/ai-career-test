@@ -3,6 +3,7 @@ import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib';
 import { buildActionableEvidenceGaps, buildDiagnostic, buildDocx, buildPdf, extractDocxText, extractPdfText, mapEvidence, proposeTailoring, renderAcceptedVersion } from './resume-pipeline';
 import { unzipSync, strFromU8 } from 'fflate';
 import { testResumeFontLoader } from '../../test/helpers/resume-font-loader';
+import { RESUME_TEMPLATE_THEMES } from '../resume-templates';
 
 const resume = `Ada Lovelace\nada@example.com\nExperience\nSoftware Engineer — Analytical Engines\nBuilt reliable TypeScript services and reduced latency by 35%.\nEducation\nBSc Computer Science`;
 const jd = `We need a software engineer with TypeScript, API, and leadership experience.`;
@@ -134,8 +135,8 @@ describe('deterministic private resume pipeline', () => {
       .filter(([, object]) => object instanceof PDFRawStream)
       .map(([, stream]) => Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString('latin1'))
       .join('\n');
-    expect(streams).toContain('18 Tf');
-    expect(streams).toContain('12 Tf');
+    expect(streams).toContain(`${RESUME_TEMPLATE_THEMES.modern.nameSize} Tf`);
+    expect(streams).toContain(`${RESUME_TEMPLATE_THEMES.modern.headingSize} Tf`);
   });
 
   it('subsets preprocessed CJK and emoji fonts without embedding multi-megabyte font programs', async () => {

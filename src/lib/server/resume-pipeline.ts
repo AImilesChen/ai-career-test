@@ -1,5 +1,5 @@
-import { parseResumeStructure, resumeLinePresentation } from '@/lib/resume-structure';
-import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, type ResumeTemplate, type ResumeTemplateTheme } from '@/lib/resume-templates';
+import { parseResumeStructure, resumeLinePresentation, resumeLineTemplateOffset } from '@/lib/resume-structure';
+import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, resumeTemplateWordFont, type ResumeFontFamily, type ResumeTemplate, type ResumeTemplateTheme } from '@/lib/resume-templates';
 import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractText } from 'unpdf';
@@ -151,9 +151,17 @@ const DOCX_STYLE_BY_ROLE = {
   blank: 'ResumeBlank',
 } as const;
 
-function docxParagraphs(text: string): string {
+function docxParagraphs(text: string, template: ExportTemplate): string {
+  const theme = RESUME_TEMPLATE_THEMES[template];
   return parseResumeStructure(text).map((line) => {
-    const style = DOCX_STYLE_BY_ROLE[line.role];
+    const sectionStyle = line.section === 'skills' && theme.skillsTreatment === 'grouped'
+      ? 'ResumeSkillsGroup'
+      : line.section === 'projects' && (theme.projectTreatment === 'stack' || theme.projectTreatment === 'portfolio')
+        ? 'ResumeProjectBlock'
+        : line.section === theme.focusSection && line.role !== 'section-heading' && line.role !== 'blank'
+          ? 'ResumeFocusLine'
+          : null;
+    const style = sectionStyle || DOCX_STYLE_BY_ROLE[line.role];
     const preservedText = line.text || ' ';
     return `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t xml:space="preserve">${esc(preservedText)}</w:t></w:r></w:p>`;
   }).join('');
@@ -167,6 +175,7 @@ function docxStylesXml(template: ExportTemplate): string {
   const headingSize = pointsToHalfPoints(theme.headingSize);
   const lineSpacing = pointsToTwips(theme.lineHeight);
   const headingSpacing = pointsToTwips(theme.headingGap);
+  const wordFont = resumeTemplateWordFont(template);
   const headingAlignment = theme.headingAlign === 'center' ? '<w:jc w:val="center"/>' : '';
   const headingBorder = theme.headingDoubleRule
     ? `<w:pBdr><w:top w:val="double" w:sz="4" w:space="3" w:color="${accent}"/><w:bottom w:val="double" w:sz="4" w:space="3" w:color="${accent}"/></w:pBdr>`
@@ -177,16 +186,19 @@ function docxStylesXml(template: ExportTemplate): string {
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Noto Sans CJK SC"/><w:color w:val="${body}"/><w:sz w:val="${bodySize}"/><w:szCs w:val="${bodySize}"/></w:rPr></w:rPrDefault></w:docDefaults>
+  <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${wordFont}" w:hAnsi="${wordFont}" w:eastAsia="Noto Sans CJK SC"/><w:color w:val="${body}"/><w:sz w:val="${bodySize}"/><w:szCs w:val="${bodySize}"/></w:rPr></w:rPrDefault></w:docDefaults>
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="0" w:line="${lineSpacing}" w:lineRule="exact"/></w:pPr></w:style>
-  <w:style w:type="paragraph" w:styleId="ResumeName"><w:name w:val="Resume Name"/><w:basedOn w:val="Normal"/><w:next w:val="ResumeContact"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after="${pointsToTwips(5)}" w:line="${pointsToTwips(theme.lineHeight + 5)}" w:lineRule="exact"/>${theme.headingAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr><w:b/><w:color w:val="${accent}"/><w:sz w:val="${pointsToHalfPoints(theme.headingSize + 6)}"/><w:szCs w:val="${pointsToHalfPoints(theme.headingSize + 6)}"/></w:rPr></w:style>
-  <w:style w:type="paragraph" w:styleId="ResumeContact"><w:name w:val="Resume Contact"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after="${pointsToTwips(8)}" w:line="${pointsToTwips(theme.lineHeight + 2)}" w:lineRule="exact"/>${theme.headingAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr><w:color w:val="${body}"/><w:sz w:val="${pointsToHalfPoints(Math.max(8.5, theme.size - 0.7))}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ResumeName"><w:name w:val="Resume Name"/><w:basedOn w:val="Normal"/><w:next w:val="ResumeContact"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after="${pointsToTwips(5)}" w:line="${pointsToTwips(Math.max(theme.lineHeight + 5, theme.nameSize * 0.92))}" w:lineRule="exact"/>${theme.headerAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr><w:b/><w:color w:val="${accent}"/><w:sz w:val="${pointsToHalfPoints(theme.nameSize)}"/><w:szCs w:val="${pointsToHalfPoints(theme.nameSize)}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ResumeContact"><w:name w:val="Resume Contact"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after="${pointsToTwips(8)}" w:line="${pointsToTwips(theme.lineHeight + 2)}" w:lineRule="exact"/>${theme.headerAlign === 'center' ? '<w:jc w:val="center"/>' : ''}</w:pPr><w:rPr><w:color w:val="${body}"/><w:sz w:val="${pointsToHalfPoints(Math.max(8.5, theme.size - 0.7))}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeSectionHeading"><w:name w:val="Resume Section Heading"/><w:basedOn w:val="Normal"/><w:next w:val="ResumeBody"/><w:qFormat/><w:pPr><w:keepNext/>${headingBorder}${headingFill}<w:spacing w:before="${pointsToTwips(7)}" w:after="${Math.max(80, headingSpacing - lineSpacing)}"/>${headingAlignment}</w:pPr><w:rPr><w:b/><w:caps/><w:color w:val="${accent}"/><w:sz w:val="${headingSize}"/><w:szCs w:val="${headingSize}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeExperienceHeading"><w:name w:val="Resume Experience Heading"/><w:basedOn w:val="Normal"/><w:next w:val="ResumeMetadata"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${pointsToTwips(4)}" w:after="${pointsToTwips(1)}"/></w:pPr><w:rPr><w:b/><w:color w:val="${body}"/><w:sz w:val="${pointsToHalfPoints(theme.size + 0.6)}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeMetadata"><w:name w:val="Resume Metadata"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after="${pointsToTwips(2)}"/></w:pPr><w:rPr><w:i/><w:color w:val="666666"/><w:sz w:val="${pointsToHalfPoints(Math.max(8.5, theme.size - 0.4))}"/></w:rPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeBullet"><w:name w:val="Resume Bullet"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="${pointsToTwips(1)}" w:line="${lineSpacing}" w:lineRule="exact"/><w:ind w:left="${pointsToTwips(8)}"/></w:pPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeBody"><w:name w:val="Resume Body"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="${pointsToTwips(1)}" w:line="${lineSpacing}" w:lineRule="exact"/></w:pPr></w:style>
   <w:style w:type="paragraph" w:styleId="ResumeBlank"><w:name w:val="Resume Blank"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="${pointsToTwips(theme.lineHeight * 0.55)}" w:lineRule="exact"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ResumeFocusLine"><w:name w:val="Resume Focus Line"/><w:basedOn w:val="ResumeBody"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="${tintedRgbHex(theme.accent, 0.94)}"/><w:spacing w:after="${pointsToTwips(1)}" w:line="${lineSpacing}" w:lineRule="exact"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ResumeSkillsGroup"><w:name w:val="Resume Skills Group"/><w:basedOn w:val="ResumeBody"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="${tintedRgbHex(theme.accent, 0.92)}"/><w:ind w:left="${pointsToTwips(5)}"/><w:spacing w:after="${pointsToTwips(1)}" w:line="${lineSpacing}" w:lineRule="exact"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="ResumeProjectBlock"><w:name w:val="Resume Project Block"/><w:basedOn w:val="ResumeBody"/><w:pPr><w:pBdr><w:left w:val="single" w:sz="10" w:space="5" w:color="${accent}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${tintedRgbHex(theme.accent, 0.95)}"/><w:spacing w:after="${pointsToTwips(1)}" w:line="${lineSpacing}" w:lineRule="exact"/></w:pPr></w:style>
 </w:styles>`;
 }
 
@@ -200,7 +212,7 @@ function docxXml(text: string, template: ExportTemplate): string {
   const pageBorders = theme.topBand || theme.leftRail || theme.rightRail || theme.bottomBand
     ? `<w:pgBorders w:offsetFrom="page">${pageBorder('top', theme.topBand)}${pageBorder('left', theme.leftRail)}${pageBorder('right', theme.rightRail)}${pageBorder('bottom', theme.bottomBand)}</w:pgBorders>`
     : '';
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${docxParagraphs(text)}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"/>${pageBorders}</w:sectPr></w:body></w:document>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${docxParagraphs(text, template)}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"/>${pageBorders}</w:sectPr></w:body></w:document>`;
 }
 export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
   return zipSync({
@@ -222,6 +234,7 @@ type EmojiSequenceFont = {
 
 type EmbeddedResumeFonts = {
   latin: PDFFont;
+  latinBold: PDFFont;
   latinCodePoints: Set<number>;
   fallbackByCodePoint: Map<number, PDFFont>;
   emojiSequences: EmojiSequenceFont | null;
@@ -395,8 +408,16 @@ function requiredResumeFontAssets(text: string, latinCodePoints: Set<number>): R
   return [...keys];
 }
 
-async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
-  const latin = await pdf.embedFont(StandardFonts.Helvetica);
+function standardPdfFonts(family: ResumeFontFamily): { regular: StandardFonts; bold: StandardFonts } {
+  if (family === 'serif') return { regular: StandardFonts.TimesRoman, bold: StandardFonts.TimesRomanBold };
+  if (family === 'mono') return { regular: StandardFonts.Courier, bold: StandardFonts.CourierBold };
+  return { regular: StandardFonts.Helvetica, bold: StandardFonts.HelveticaBold };
+}
+
+async function embedResumeFonts(pdf: PDFDocument, text: string, family: ResumeFontFamily, loader?: ResumeFontLoader): Promise<EmbeddedResumeFonts> {
+  const standard = standardPdfFonts(family);
+  const latin = await pdf.embedFont(standard.regular);
+  const latinBold = await pdf.embedFont(standard.bold);
   const latinCodePoints = new Set(latin.getCharacterSet());
   const assetKeys = requiredResumeFontAssets(text, latinCodePoints);
   if (assetKeys.length > MAX_RESUME_FONT_CHUNKS) throw new Error('pdf_font_chunk_limit_exceeded');
@@ -422,14 +443,14 @@ async function embedResumeFonts(pdf: PDFDocument, text: string, loader?: ResumeF
       for (const codePoint of font.getCharacterSet()) fallbackByCodePoint.set(codePoint, font);
     }
   }
-  return { latin, latinCodePoints, fallbackByCodePoint, emojiSequences };
+  return { latin, latinBold, latinCodePoints, fallbackByCodePoint, emojiSequences };
 }
 
-function fontForTextUnit(character: string, fonts: EmbeddedResumeFonts): PDFFont {
+function fontForTextUnit(character: string, fonts: EmbeddedResumeFonts, bold = false): PDFFont {
   const codePoint = character.codePointAt(0)!;
   const fallback = fonts.fallbackByCodePoint.get(codePoint);
   if (isEmojiSequenceCharacter(character) && fallback) return fallback;
-  if (fonts.latinCodePoints.has(codePoint)) return fonts.latin;
+  if (fonts.latinCodePoints.has(codePoint)) return bold ? fonts.latinBold : fonts.latin;
   if (fallback) return fallback;
   throw new Error(`pdf_font_unsupported_character:${codePoint.toString(16)}`);
 }
@@ -459,19 +480,19 @@ function drawEmojiSequence(page: PDFPage, value: string, x: number, y: number, s
   return cursor - x;
 }
 
-function textWidth(value: string, size: number, fonts: EmbeddedResumeFonts): number {
+function textWidth(value: string, size: number, fonts: EmbeddedResumeFonts, bold = false): number {
   return resumeTextUnits(value).reduce((width, unit) => {
     if (isPdfFormatCharacter(unit)) return width;
-    return width + (isEmojiSequence(unit) ? emojiSequenceWidth(unit, size, fonts) : fontForTextUnit(unit, fonts).widthOfTextAtSize(unit, size));
+    return width + (isEmojiSequence(unit) ? emojiSequenceWidth(unit, size, fonts) : fontForTextUnit(unit, fonts, bold).widthOfTextAtSize(unit, size));
   }, 0);
 }
 
-function wrapPdfLine(value: string, width: number, size: number, fonts: EmbeddedResumeFonts): string[] {
+function wrapPdfLine(value: string, width: number, size: number, fonts: EmbeddedResumeFonts, bold = false): string[] {
   const chunks: string[] = [];
   let current = '';
   for (const unit of resumeTextUnits(value)) {
     const next = current + unit;
-    if (current && textWidth(next, size, fonts) > width) {
+    if (current && textWidth(next, size, fonts, bold) > width) {
       chunks.push(current);
       current = unit;
     } else {
@@ -482,9 +503,9 @@ function wrapPdfLine(value: string, width: number, size: number, fonts: Embedded
   return chunks;
 }
 
-function decoratePdfPage(page: PDFPage, theme: ResumeTemplateTheme): void {
+function decoratePdfPage(page: PDFPage, theme: ResumeTemplateTheme, firstPage: boolean): void {
   const accent = rgb(...theme.accent);
-  if (theme.topBand) page.drawRectangle({ x: 0, y: RESUME_PAGE_SIZE.height - theme.topBand, width: RESUME_PAGE_SIZE.width, height: theme.topBand, color: accent });
+  if (theme.topBand && (!theme.headerBand || firstPage)) page.drawRectangle({ x: 0, y: RESUME_PAGE_SIZE.height - theme.topBand, width: RESUME_PAGE_SIZE.width, height: theme.topBand, color: accent });
   if (theme.leftRail) page.drawRectangle({ x: theme.margin - 14, y: 42, width: theme.leftRail, height: 708, color: accent, opacity: 0.85 });
   if (theme.rightRail) page.drawRectangle({ x: RESUME_PAGE_SIZE.width - theme.margin + 10, y: 42, width: theme.rightRail, height: 708, color: accent, opacity: 0.75 });
   if (theme.bottomBand) page.drawRectangle({ x: 0, y: 0, width: RESUME_PAGE_SIZE.width, height: theme.bottomBand, color: accent });
@@ -495,20 +516,21 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
   pdf.setProducer('AI Career Test Resume Builder');
   pdf.setCreator('AI Career Test');
   pdf.setSubject(`ATS-friendly ${template} resume layout`);
-  const fonts = await embedResumeFonts(pdf, text, fontLoader);
+  const theme = RESUME_TEMPLATE_THEMES[template];
+  const fonts = await embedResumeFonts(pdf, text, theme.fontFamily, fontLoader);
   const formatFont = [...text].some(isPdfFormatCharacter) ? registerPdfFormatFont(pdf) : null;
   const emojiSequenceTextFont = registerPdfEmojiSequenceTextFont(pdf, text);
-  const theme = RESUME_TEMPLATE_THEMES[template];
   const accent = rgb(...theme.accent);
   const bodyColor = rgb(...theme.body);
   let page = pdf.addPage([RESUME_PAGE_SIZE.width, RESUME_PAGE_SIZE.height]);
   if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
   if (emojiSequenceTextFont) page.node.setFontDictionary(emojiSequenceTextFont.name, emojiSequenceTextFont.ref);
-  decoratePdfPage(page, theme);
+  decoratePdfPage(page, theme, true);
   let y = theme.top;
   const structuredLines = parseResumeStructure(text);
   for (const [structuredIndex, structuredLine] of structuredLines.entries()) {
     const presentation = resumeLinePresentation(structuredLine.role, theme);
+    const xOffset = resumeLineTemplateOffset(structuredLine, theme);
     const followingLines = structuredLines.slice(structuredIndex + 1);
     const nextNonBlankIndex = structuredLine.role === 'section-heading' || structuredLine.role === 'experience-heading'
       ? followingLines.findIndex((line) => line.role !== 'blank')
@@ -516,15 +538,16 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
     const keepWithNextGap = nextNonBlankIndex >= 0
       ? followingLines.slice(0, nextNonBlankIndex + 1).reduce((total, line) => total + resumeLinePresentation(line.role, theme).gap, 0)
       : 0;
-    const availableWidth = theme.width - presentation.xOffset;
-    const lines = wrapPdfLine(structuredLine.text || ' ', availableWidth, presentation.size, fonts);
+    const availableWidth = theme.width - xOffset;
+    const bold = structuredLine.role === 'name' || structuredLine.role === 'section-heading' || structuredLine.role === 'experience-heading';
+    const lines = wrapPdfLine(structuredLine.text || ' ', availableWidth, presentation.size, fonts, bold);
     const keepTogether = keepWithNextGap > 0;
     const blockGap = lines.length * presentation.gap + keepWithNextGap;
     if (keepTogether && y < theme.margin + blockGap) {
       page = pdf.addPage([RESUME_PAGE_SIZE.width, RESUME_PAGE_SIZE.height]);
       if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
       if (emojiSequenceTextFont) page.node.setFontDictionary(emojiSequenceTextFont.name, emojiSequenceTextFont.ref);
-      decoratePdfPage(page, theme);
+      decoratePdfPage(page, theme, false);
       y = theme.top;
     }
     for (const line of lines) {
@@ -532,18 +555,32 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
         page = pdf.addPage([RESUME_PAGE_SIZE.width, RESUME_PAGE_SIZE.height]);
         if (formatFont) page.node.setFontDictionary(formatFont.name, formatFont.ref);
         if (emojiSequenceTextFont) page.node.setFontDictionary(emojiSequenceTextFont.name, emojiSequenceTextFont.ref);
-        decoratePdfPage(page, theme);
+        decoratePdfPage(page, theme, false);
         y = theme.top;
       }
       const heading = presentation.decoratedHeading;
       const lineSize = presentation.size;
+      const focused = structuredLine.section === theme.focusSection && structuredLine.role !== 'section-heading' && structuredLine.role !== 'blank';
+      const groupedSkills = theme.skillsTreatment === 'grouped' && structuredLine.section === 'skills' && structuredLine.role !== 'section-heading' && structuredLine.role !== 'blank';
+      const projectStack = (theme.projectTreatment === 'stack' || theme.projectTreatment === 'portfolio') && structuredLine.section === 'projects' && structuredLine.role !== 'section-heading' && structuredLine.role !== 'blank';
+      const metric = theme.resultTreatment === 'accent' && structuredLine.role === 'bullet' && /\d|%|\$|×|x\b/i.test(line);
+      const timeline = theme.experienceTreatment === 'timeline' && structuredLine.section === 'experience' && structuredLine.role !== 'section-heading' && structuredLine.role !== 'blank';
+      if (focused || groupedSkills || projectStack) page.drawRectangle({ x: theme.margin - 5, y: y - 3, width: theme.width + 10, height: lineSize + 7, color: accent, opacity: groupedSkills || projectStack ? 0.065 : 0.045 });
+      if (timeline) {
+        page.drawRectangle({ x: theme.margin + 2, y: y - 4, width: 1, height: lineSize + 8, color: accent, opacity: 0.45 });
+        page.drawCircle({ x: theme.margin + 2.5, y: y + lineSize / 2 - 1, size: 2.2, color: accent });
+      }
+      if (metric) page.drawRectangle({ x: theme.margin - 7, y, width: 3, height: lineSize + 2, color: accent });
+      if (projectStack) page.drawRectangle({ x: theme.margin - 5, y: y - 3, width: 3, height: lineSize + 7, color: accent, opacity: 0.8 });
       if (heading && theme.headingFill) page.drawRectangle({ x: theme.margin - 5, y: y - 4, width: theme.width + 10, height: lineSize + 10, color: accent, opacity: 0.09 });
-      let x = heading && theme.headingAlign === 'center'
-        ? theme.margin + Math.max(0, (theme.width - textWidth(line, lineSize, fonts)) / 2)
-        : theme.margin + presentation.xOffset;
+      const centered = (heading && theme.headingAlign === 'center') || ((structuredLine.role === 'name' || structuredLine.role === 'contact') && theme.headerAlign === 'center');
+      let x = centered
+        ? theme.margin + Math.max(0, (theme.width - textWidth(line, lineSize, fonts, bold)) / 2)
+        : theme.margin + xOffset;
       let run = '';
       let runFont: PDFFont | null = null;
-      const lineColor = presentation.accent ? accent : bodyColor;
+      const invertedHeader = theme.headerInverted && (structuredLine.role === 'name' || structuredLine.role === 'contact') && y >= RESUME_PAGE_SIZE.height - (theme.topBand || 0);
+      const lineColor = invertedHeader ? rgb(1, 1, 1) : presentation.accent ? accent : bodyColor;
       const flush = () => {
         if (!run || !runFont) return;
         page.drawText(run, { x, y, size: lineSize, font: runFont, color: lineColor });
@@ -579,19 +616,19 @@ export async function buildPdf(text: string, template: ExportTemplate, fontLoade
           );
           continue;
         }
-        const nextFont = fontForTextUnit(unit, fonts);
+        const nextFont = fontForTextUnit(unit, fonts, bold);
         if (runFont && nextFont !== runFont) flush();
         runFont = nextFont;
         run += unit;
       }
       flush();
       if (heading && theme.headingMark) page.drawRectangle({ x: theme.margin - 10, y: y - 1, width: 4, height: lineSize + 2, color: accent });
-      if (heading && theme.headingUnderline) page.drawRectangle({ x: theme.margin, y: y - 6, width: theme.headingUnderline, height: 1.4, color: accent, opacity: 0.8 });
+      if (heading && theme.headingUnderline) page.drawRectangle({ x: theme.margin, y: y - 6, width: theme.headingUnderline, height: theme.sectionRule === 'hairline' ? 0.6 : theme.sectionRule === 'strong' ? 1.5 : 1.1, color: accent, opacity: theme.sectionRule === 'hairline' ? 0.55 : 0.82 });
       if (heading && theme.headingDoubleRule) {
         page.drawRectangle({ x: theme.margin, y: y - 6, width: theme.width, height: 0.8, color: accent, opacity: 0.7 });
         page.drawRectangle({ x: theme.margin, y: y - 9, width: theme.width, height: 0.5, color: accent, opacity: 0.45 });
       }
-      if (heading && template === 'modern') page.drawRectangle({ x: theme.margin, y: y - 6, width: 38, height: 2, color: accent });
+      if (heading && template === 'modern') page.drawRectangle({ x: theme.margin, y: y - 7, width: 52, height: 3, color: accent });
       if (heading && template === 'executive') page.drawRectangle({ x: theme.margin, y: y - 7, width: theme.width, height: 1, color: accent, opacity: 0.6 });
       y -= presentation.gap;
     }

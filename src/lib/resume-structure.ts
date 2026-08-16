@@ -86,7 +86,7 @@ export function parseResumeStructure(text: string): StructuredResumeLine[] {
 }
 
 export function resumeLinePresentation(role: ResumeLineRole, theme: ResumeTemplateTheme): ResumeLinePresentation {
-  if (role === 'name') return { size: theme.headingSize + 6, gap: theme.lineHeight + 5, xOffset: 0, accent: true, decoratedHeading: false };
+  if (role === 'name') return { size: theme.nameSize, gap: Math.max(theme.lineHeight + 5, theme.nameSize * 0.92), xOffset: 0, accent: true, decoratedHeading: false };
   if (role === 'contact') return { size: Math.max(8.5, theme.size - 0.7), gap: theme.lineHeight + 2, xOffset: 0, accent: false, decoratedHeading: false };
   if (role === 'section-heading') return { size: theme.headingSize, gap: theme.headingGap, xOffset: 0, accent: true, decoratedHeading: true };
   if (role === 'experience-heading') return { size: theme.size + 0.6, gap: theme.lineHeight, xOffset: 0, accent: false, decoratedHeading: false };
@@ -94,4 +94,12 @@ export function resumeLinePresentation(role: ResumeLineRole, theme: ResumeTempla
   if (role === 'bullet') return { size: theme.size, gap: theme.lineHeight, xOffset: 8, accent: false, decoratedHeading: false };
   if (role === 'blank') return { size: theme.size, gap: theme.lineHeight * 0.55, xOffset: 0, accent: false, decoratedHeading: false };
   return { size: theme.size, gap: theme.lineHeight, xOffset: 0, accent: false, decoratedHeading: false };
+}
+
+export function resumeLineTemplateOffset(line: Pick<StructuredResumeLine, 'role' | 'section'>, theme: ResumeTemplateTheme): number {
+  const baseOffset = resumeLinePresentation(line.role, theme).xOffset;
+  if (theme.experienceTreatment === 'timeline' && line.section === 'experience' && line.role !== 'section-heading' && line.role !== 'blank') {
+    return Math.max(16, baseOffset);
+  }
+  return baseOffset;
 }

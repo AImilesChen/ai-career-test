@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { ApiError } from '@/lib/api';
 import { type ExportFormat, type ResumeExport, type ResumeExportStatus, type ResumeVersion, resumeApi } from '@/lib/resume-api';
 import { RESUME_TEMPLATE_OPTIONS, type ResumeTemplate } from '@/lib/resume-templates';
-import { ResumeTemplatePreview } from './ResumeTemplatePreview';
+import { ResumeTemplatePreview, ResumeTemplateThumbnail } from './ResumeTemplatePreview';
 function requestKey() { return crypto.randomUUID(); }
 const NO_DEDUCTION_EXPORT_ERRORS = new Set(['export_render_failed', 'export_storage_failed', 'export_finalization_failed']);
 function confirmsNoExportDeduction(error: ApiError): boolean { return NO_DEDUCTION_EXPORT_ERRORS.has(error.code); }
@@ -148,17 +148,17 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
         <section className="resume-v5-panel"><h2>Version history</h2><p>Choose which version to preview</p><div className="resume-v5-version-options" role="radiogroup" aria-label="Version preview" onKeyDown={handleVersionKeys}><label className={`resume-v5-version-option ${previewVersion === 'approved' ? 'selected' : ''}`}><input id="resume-preview-approved" name="resume-preview-version" checked={previewVersion === 'approved'} onChange={() => selectPreviewVersion('approved')} type="radio" /><span><strong>Approved edits</strong><small>Current authorized version · exportable</small></span></label><label className={`resume-v5-version-option ${previewVersion === 'original' ? 'selected' : ''}`}><input id="resume-preview-original" name="resume-preview-version" checked={previewVersion === 'original'} onChange={() => selectPreviewVersion('original')} type="radio" /><span><strong>Original import</strong><small>Read-only source · preview only</small></span></label></div></section>
         <section className="resume-v5-panel resume-v5-template-picker">
           <h2>Resume template</h2>
-          <div className="resume-v5-selected-template"><span aria-hidden="true">{selectedTemplate.icon}</span><div><strong>{selectedTemplate.name}</strong><small>{selectedTemplate.detail}</small></div></div>
+          <div className="resume-v5-selected-template"><ResumeTemplateThumbnail template={selectedTemplate.key} name={selectedTemplate.name} /><div><span className="resume-v5-applied">Applied</span><strong>{selectedTemplate.name}</strong><small>{selectedTemplate.detail}</small></div></div>
           <button className="btn btn-secondary" type="button" aria-expanded={templateBrowserOpen} onClick={(event) => { templateTriggerRef.current = event.currentTarget; setTemplateBrowserOpen((open) => !open); }}>{templateBrowserOpen ? 'Close templates' : 'Change template'}</button>
           {templateBrowserOpen && <div ref={templateBrowserRef} className="resume-v5-template-browser" role="region" aria-label="Template browser">
             <div className="resume-v5-template-filters" aria-label="Template filters">{templateFilters.map((filter) => <button type="button" key={filter.key} className={templateFilter === filter.key ? 'selected' : ''} aria-pressed={templateFilter === filter.key} onClick={() => setTemplateFilter(filter.key)}>{filter.label}</button>)}</div>
-            <div className="resume-v5-template-list" role="radiogroup" aria-label="Resume template">{visibleTemplates.map((item) => <label className={template === item.key ? 'selected' : ''} key={item.key}><input type="radio" name="template" value={item.key} checked={template === item.key} onChange={() => selectTemplate(item.key)} /><span aria-hidden="true">{item.icon}</span><strong>{item.name}</strong><small>{item.detail}</small></label>)}</div>
+            <div className="resume-v5-template-list" role="radiogroup" aria-label="Resume template">{visibleTemplates.map((item) => <label className={template === item.key ? 'selected' : ''} key={item.key}><input type="radio" name="template" value={item.key} checked={template === item.key} onChange={() => selectTemplate(item.key)} /><ResumeTemplateThumbnail template={item.key} name={item.name} /><span className="resume-v5-template-card-copy"><span className="resume-v5-template-card-title"><strong>{item.name}</strong>{template === item.key && <span className="resume-v5-applied">Applied</span>}</span><small>{item.detail}</small></span></label>)}</div>
           </div>}
         </section>
       </aside>
       <section className="resume-v5-version-main">
         <section className="resume-v5-export-bar" aria-label="Export actions">
-          <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / 5 exports used</span></div></div>
+          <div className="resume-v5-export-summary"><ResumeTemplateThumbnail template={selectedTemplate.key} name={selectedTemplate.name} /><div><small>Current template · Applied</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / 5 exports used</span></div></div>
           <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== '' || isOriginalPreview} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== '' || isOriginalPreview} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
           {isOriginalPreview && <p className="resume-v5-preview-only-note">Preview only. Switch back to Approved edits to export PDF or DOCX.</p>}
           {(['pdf', 'docx'] as const).map((format) => {

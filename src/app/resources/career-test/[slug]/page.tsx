@@ -159,6 +159,20 @@ const answerChecklist = [
   'I did not change answers to force a preferred career result.',
 ] as const;
 
+const timeFactors = [
+  { index: '01', title: 'Question format', body: 'Rating-scale questions are quicker to complete than open-ended writing or timed ability tasks.' },
+  { index: '02', title: 'Assessment coverage', body: 'A broader test that combines interests, work style, values, and strengths usually needs more questions.' },
+  { index: '03', title: 'Your reading pace', body: 'Language familiarity, accessibility needs, and the time you need to understand each prompt all affect pace.' },
+  { index: '04', title: 'Interruptions', body: 'Notifications, context switching, and restarting after a pause can extend a short focused session.' },
+] as const;
+
+const timeSessionChecklist = [
+  'Set aside 10 uninterrupted minutes.',
+  'Silence avoidable notifications and close unrelated tabs.',
+  'Answer from your usual experience; no resume is required.',
+  'Use a natural pace instead of searching for a perfect response.',
+] as const;
+
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) notFound();
@@ -173,7 +187,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
     author: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     datePublished: '2026-08-08',
-    dateModified: guide.slug === 'how-to-answer-career-test-questions' ? '2026-08-17' : '2026-08-16',
+    dateModified: ['how-to-answer-career-test-questions', 'how-long-does-a-career-test-take'].includes(guide.slug) ? '2026-08-17' : '2026-08-16',
   };
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -384,6 +398,60 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       <section className="career-answer-final"><div className="shell career-answer-final-grid"><div><p className="eyebrow">Answer without performing</p><h2>Ready to answer as yourself?</h2><p>Use your usual patterns, keep ability separate from enjoyment, and let the result reflect you—not an imaginary employer.</p></div><div className="career-guide-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink></div></div></section>
 
       <section className="career-guide-related career-answer-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><div className="career-guide-actions career-answer-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink></div></div></section>
+
+      <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
+      <FAQSchema items={guide.faq} />
+    </main>;
+  }
+
+  if (guide.slug === 'how-long-does-a-career-test-take') {
+    return <main id="main" className="career-time-page">
+      <ContentAnalytics contentType="career_test_guide" />
+      <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
+
+      <section className="career-time-hero"><div className="shell career-time-hero-grid">
+        <div className="career-time-hero-copy">
+          <nav className="career-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/">Free Career Test</Link><span aria-hidden="true">/</span><span>Test duration</span></nav>
+          <p className="eyebrow">{guide.eyebrow}</p>
+          <h1>{guide.h1}</h1>
+          <p className="page-intro">{guide.intro}</p>
+          <p className="career-time-byline">Reviewed by the AI Career Test editorial team · Updated August 17, 2026 · <Link href="/methodology">Read our methodology</Link></p>
+          <div className="career-time-actions">
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary' }} className="btn btn-primary" href="/test">Start the free career test</TrackedLink>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_primary_secondary' }} href="/report/sample">See a sample career report</TrackedLink>
+          </div>
+        </div>
+        <aside className="career-time-answer" aria-labelledby="career-time-answer-heading">
+          <p className="career-guide-card-label">Plan your session</p>
+          <h2 id="career-time-answer-heading">Short answer</h2>
+          <p>{guide.shortAnswer}</p>
+          <dl><div><dt>Assessment</dt><dd>40 questions</dd></div><div><dt>Typical time</dt><dd>About 10 minutes</dd></div><div><dt>Best setup</dt><dd>One focused sitting</dd></div></dl>
+        </aside>
+      </div></section>
+
+      <section className="career-time-section" aria-labelledby="career-time-factors-heading"><div className="shell career-time-section-grid">
+        <header><p className="eyebrow">What changes the estimate</p><h2 id="career-time-factors-heading">Why completion times differ</h2><p>{guide.sections[0].paragraphs[1]}</p></header>
+        <div className="career-time-factors">{timeFactors.map((factor) => <article className="career-time-factor" key={factor.title}><span aria-hidden="true">{factor.index}</span><div><h3>{factor.title}</h3><p>{factor.body}</p></div></article>)}</div>
+      </div></section>
+
+      <section className="career-time-section career-time-section-tint" aria-labelledby="career-time-plan-heading"><div className="shell career-time-section-grid">
+        <header><p className="eyebrow">Before you begin</p><h2 id="career-time-plan-heading">Plan a focused 10-minute session</h2><p>{guide.sections[1].paragraphs[0]}</p></header>
+        <div><ul className="career-time-checklist">{timeSessionChecklist.map((item) => <li key={item}>{item}</li>)}</ul><p className="career-time-note">You do not need extensive preparation, detailed career research, or a resume for this assessment.</p></div>
+      </div></section>
+
+      <section className="career-time-section" aria-labelledby="career-time-pause-heading"><div className="shell career-time-section-grid">
+        <header><p className="eyebrow">Protect answer quality</p><h2 id="career-time-pause-heading">Know when to pause or continue</h2><p>A steady pace is useful; rushed or automatic clicking is not.</p></header>
+        <div className="career-time-pause-grid"><article><p className="career-guide-card-label">Keep going when</p><h3>Your answers still feel deliberate</h3><p>{guide.sections[2].paragraphs[0]}</p></article><article className="is-caution"><p className="career-guide-card-label">Pause when</p><h3>Accuracy starts to drop</h3><p>{guide.sections[2].paragraphs[1]}</p></article></div>
+      </div></section>
+
+      <section className="career-time-section career-time-quality" aria-labelledby="career-time-quality-heading"><div className="shell career-time-section-grid">
+        <header><p className="eyebrow">Quality check</p><h2 id="career-time-quality-heading">Length is not a quality score</h2><p>{guide.sections[3].paragraphs[0]}</p></header>
+        <div className="career-time-quality-copy"><p>{guide.sections[3].paragraphs[1]}</p><p>Review the <Link href="/methodology">methodology</Link> and <Link href="/report/sample">sample report</Link> to judge whether the reasoning is clear enough to use.</p></div>
+      </div></section>
+
+      <section className="career-time-conversion" aria-labelledby="career-time-conversion-heading"><div className="shell career-time-conversion-panel"><div><p className="eyebrow">Start when you are ready</p><h2 id="career-time-conversion-heading">Ready when you have 10 focused minutes?</h2><p>Answer 40 focused questions at a natural pace, then review the patterns and career directions in your result.</p></div><div className="career-time-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the free career test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a sample career report</TrackedLink></div></div></section>
+
+      <section className="career-guide-related career-time-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div></div></section>
 
       <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
       <FAQSchema items={guide.faq} />

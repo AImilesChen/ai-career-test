@@ -183,6 +183,42 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(genericSibling.container.querySelector('.career-guide-page-answering')).toBeNull();
   });
 
+  it('turns only the duration guide into a compact time-planning page', async () => {
+    const { container, unmount } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'how-long-does-a-career-test-take' }) }));
+
+    const page = container.querySelector('.career-time-page');
+    expect(page).not.toBeNull();
+    const hero = container.querySelector('.career-time-hero');
+    expect(hero).not.toBeNull();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 1, name: 'How Long Does a Career Test Take?' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText('Test duration')).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText(/Reviewed by the AI Career Test editorial team/)).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Read our methodology' })).toHaveAttribute('href', '/methodology');
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 2, name: 'Short answer' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText('40 questions')).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText('About 10 minutes')).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Start the free career test' })).toHaveAttribute('href', '/test');
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).not.toBeInTheDocument();
+
+    expect(container.querySelectorAll('.career-time-factor')).toHaveLength(4);
+    expect(screen.getByRole('heading', { level: 2, name: 'Plan a focused 10-minute session' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.career-time-checklist li')).toHaveLength(4);
+    expect(screen.getByRole('heading', { level: 2, name: 'Know when to pause or continue' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Length is not a quality score' })).toBeInTheDocument();
+
+    const conversion = screen.getByRole('heading', { level: 2, name: 'Ready when you have 10 focused minutes?' }).closest('section');
+    const related = screen.getByRole('heading', { level: 2, name: 'Related career test guides' }).closest('section');
+    expect(conversion).not.toBeNull();
+    expect(related).not.toBeNull();
+    expect(within(conversion as HTMLElement).getByRole('link', { name: 'Start the free career test' })).toHaveAttribute('href', '/test');
+    expect(within(conversion as HTMLElement).getByRole('link', { name: 'See a sample career report' })).toHaveAttribute('href', '/report/sample');
+    expect((conversion as HTMLElement).compareDocumentPosition(related as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    unmount();
+    const sibling = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'how-to-interpret-career-test-results' }) }));
+    expect(sibling.container.querySelector('.career-time-page')).toBeNull();
+  });
+
   it.each(expected)('renders unique task guidance, schema, and tracked test links for %s', async (slug, h1) => {
     const { container } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug }) }));
 

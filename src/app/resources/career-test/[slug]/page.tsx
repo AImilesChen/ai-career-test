@@ -173,6 +173,27 @@ const timeSessionChecklist = [
   'Use a natural pace instead of searching for a perfect response.',
 ] as const;
 
+const interpretationSignals = [
+  { index: '01', title: 'Interests', body: 'Activities and problems that repeatedly hold your attention.' },
+  { index: '02', title: 'Work preferences', body: 'The pace, structure, environment, and collaboration style you prefer.' },
+  { index: '03', title: 'Values', body: 'Priorities such as autonomy, stability, service, creativity, or achievement.' },
+  { index: '04', title: 'Strengths and skills', body: 'Abilities you use now, plus evidence you may still need to build.' },
+] as const;
+
+const interpretationTriage = [
+  { label: 'Agreement', title: 'It fits your experience', body: 'Identify the answer patterns and real examples that support it.' },
+  { label: 'Surprise', title: 'It is unfamiliar but plausible', body: 'Check the reasoning before accepting or dismissing the direction.' },
+  { label: 'Disagreement', title: 'It conflicts with your evidence', body: 'Look for a misunderstood question, role stereotype, missing context, or model limit.' },
+] as const;
+
+const interpretationCompare = [
+  'Daily tasks and recurring responsibilities',
+  'Work environment, pace, and collaboration',
+  'Entry requirements and skills you already demonstrate',
+  'Growth path and realistic next steps',
+  'Location, pay, health, family, and other personal constraints',
+] as const;
+
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) notFound();
@@ -187,7 +208,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
     author: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     datePublished: '2026-08-08',
-    dateModified: ['how-to-answer-career-test-questions', 'how-long-does-a-career-test-take'].includes(guide.slug) ? '2026-08-17' : '2026-08-16',
+    dateModified: ['how-to-answer-career-test-questions', 'how-long-does-a-career-test-take', 'how-to-interpret-career-test-results'].includes(guide.slug) ? '2026-08-17' : '2026-08-16',
   };
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -400,6 +421,60 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       <section className="career-guide-related career-answer-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div><div className="career-guide-actions career-answer-related-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_related' }} className="btn btn-secondary" href="/report/sample">See a Sample Report</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_related' }} className="btn btn-primary" href="/test">Start the Free Career Test</TrackedLink></div></div></section>
 
       <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
+      <FAQSchema items={guide.faq} />
+    </main>;
+  }
+
+  if (guide.slug === 'how-to-interpret-career-test-results') {
+    return <main id="main" className="career-interpret-page">
+      <ContentAnalytics contentType="career_test_guide" />
+      <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
+
+      <section className="career-interpret-hero"><div className="shell career-interpret-hero-grid">
+        <div className="career-interpret-hero-copy">
+          <nav className="career-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/">Free Career Test</Link><span aria-hidden="true">/</span><span>Interpreting results</span></nav>
+          <p className="eyebrow">{guide.eyebrow}</p>
+          <h1>{guide.h1}</h1>
+          <p className="page-intro">{guide.intro}</p>
+          <p className="career-interpret-byline">Reviewed by the AI Career Test editorial team · Updated August 17, 2026 · <Link href="/methodology">Read our methodology</Link></p>
+          <div className="career-interpret-actions">
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_primary' }} className="btn btn-primary" href="/report/sample">Open the sample career report</TrackedLink>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary_secondary' }} className="btn btn-secondary" href="/test">Start the free career test</TrackedLink>
+          </div>
+        </div>
+        <aside className="career-interpret-answer" aria-labelledby="career-interpret-answer-heading">
+          <p className="career-guide-card-label">The principle to remember</p>
+          <h2 id="career-interpret-answer-heading">Short answer</h2>
+          <p>{guide.shortAnswer}</p>
+          <p className="career-interpret-boundary">A result is a research starting point—not a prediction, diagnosis, or instruction.</p>
+        </aside>
+      </div></section>
+
+      <section className="career-interpret-section" data-interpret-kind="signals" aria-labelledby="career-interpret-signals-heading"><div className="shell career-interpret-section-grid">
+        <header><p className="eyebrow">01 · Read the profile first</p><h2 id="career-interpret-signals-heading">Start with the underlying signals</h2><p>Look for patterns that recur across the profile before focusing on the ranked career list. Notice tensions too: autonomy can matter alongside stability, and creativity can coexist with a preference for structure.</p></header>
+        <div className="career-interpret-signals">{interpretationSignals.map((signal) => <article className="career-interpret-signal" key={signal.title}><span aria-hidden="true">{signal.index}</span><div><h3>{signal.title}</h3><p>{signal.body}</p></div></article>)}</div>
+      </div></section>
+
+      <section className="career-interpret-section career-interpret-score" data-interpret-kind="score-boundary" aria-labelledby="career-interpret-score-heading"><div className="shell career-interpret-section-grid">
+        <header><p className="eyebrow">02 · Read the reasoning</p><h2 id="career-interpret-score-heading">A match percentage is not a probability</h2><p>A percentage is a tool-specific comparison—not a universal chance of success, satisfaction, hiring, or income. Read which answer patterns produced the match and what still needs checking.</p></header>
+        <div className="career-interpret-score-card"><p className="career-guide-card-label">Do not stop at the ranking</p><h3>Compare nearby directions on substance</h3><p>Small differences between adjacent matches rarely settle a decision. A career title can also contain very different jobs, teams, and working conditions.</p><Link href="/report/sample">See how the sample report explains fit <span aria-hidden="true">→</span></Link></div>
+      </div></section>
+
+      <section className="career-interpret-section" data-interpret-kind="triage" aria-labelledby="career-interpret-triage-heading"><div className="shell career-interpret-section-grid">
+        <header><p className="eyebrow">03 · Test your reaction</p><h2 id="career-interpret-triage-heading">Separate agreement, surprise, and disagreement</h2><p>You do not need to accept every suggestion. Each reaction creates a different research question and helps expose missing context.</p></header>
+        <div className="career-interpret-triage">{interpretationTriage.map((item) => <article key={item.label}><p className="career-guide-card-label">{item.label}</p><h3>{item.title}</h3><p>{item.body}</p></article>)}</div>
+      </div></section>
+
+      <section className="career-interpret-section career-interpret-research" data-interpret-kind="research" aria-labelledby="career-interpret-research-heading"><div className="shell career-interpret-section-grid">
+        <header><p className="eyebrow">04 · Move from result to evidence</p><h2 id="career-interpret-research-heading">Compare two or three directions</h2><p>Shortlist a few plausible options rather than researching every match. Real role evidence should eventually carry more weight than the original ranking.</p></header>
+        <div><ul className="career-interpret-compare">{interpretationCompare.map((item) => <li key={item}>{item}</li>)}</ul><p className="career-interpret-research-note">Then take one low-risk step: read current role profiles, speak with someone familiar with the work, or try a small task or project.</p></div>
+      </div></section>
+
+      <section className="career-interpret-conversion" aria-labelledby="career-interpret-conversion-heading"><div className="shell career-interpret-conversion-panel"><div><p className="eyebrow">Use a real example</p><h2 id="career-interpret-conversion-heading">Put this framework into practice</h2><p>Open the fictional sample report and trace its interests, work preferences, fit reasoning, trade-offs, and next steps.</p></div><div className="career-interpret-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final' }} className="btn btn-primary" href="/report/sample">Review a sample career report</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/test">Take the free career test</TrackedLink></div></div></section>
+
+      <section className="career-guide-related career-interpret-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small><b aria-hidden="true">Read guide →</b></Link>)}</div></div></div></section>
+
+      <FAQ items={guide.faq} title="Questions about interpreting career test results" />
       <FAQSchema items={guide.faq} />
     </main>;
   }

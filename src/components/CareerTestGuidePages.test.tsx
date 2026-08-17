@@ -183,6 +183,43 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(genericSibling.container.querySelector('.career-guide-page-answering')).toBeNull();
   });
 
+  it('turns only the interpretation guide into a practical result-reading framework', async () => {
+    const { container, unmount } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'how-to-interpret-career-test-results' }) }));
+
+    const page = container.querySelector('.career-interpret-page');
+    expect(page).not.toBeNull();
+    const hero = container.querySelector('.career-interpret-hero');
+    expect(hero).not.toBeNull();
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 1, name: 'How to Interpret Career Test Results' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText('Interpreting results')).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByText(/Reviewed by the AI Career Test editorial team/)).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Read our methodology' })).toHaveAttribute('href', '/methodology');
+    expect(within(hero as HTMLElement).getByRole('heading', { level: 2, name: 'Short answer' })).toBeInTheDocument();
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Open the sample career report' })).toHaveAttribute('href', '/report/sample');
+    expect(within(hero as HTMLElement).getByRole('link', { name: 'Start the free career test' })).toHaveAttribute('href', '/test');
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).not.toBeInTheDocument();
+
+    const chapters = Array.from(container.querySelectorAll('.career-interpret-section'));
+    expect(chapters).toHaveLength(4);
+    expect(chapters.map((chapter) => chapter.getAttribute('data-interpret-kind'))).toEqual(['signals', 'score-boundary', 'triage', 'research']);
+    expect(container.querySelectorAll('.career-interpret-signal')).toHaveLength(4);
+    expect(screen.getByRole('heading', { level: 2, name: 'A match percentage is not a probability' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.career-interpret-triage article')).toHaveLength(3);
+    expect(container.querySelectorAll('.career-interpret-compare li')).toHaveLength(5);
+
+    const conversion = screen.getByRole('heading', { level: 2, name: 'Put this framework into practice' }).closest('section');
+    const related = screen.getByRole('heading', { level: 2, name: 'Related career test guides' }).closest('section');
+    expect(conversion).not.toBeNull();
+    expect(related).not.toBeNull();
+    expect(within(conversion as HTMLElement).getByRole('link', { name: 'Review a sample career report' })).toHaveAttribute('href', '/report/sample');
+    expect(within(conversion as HTMLElement).getByRole('link', { name: 'Take the free career test' })).toHaveAttribute('href', '/test');
+    expect((conversion as HTMLElement).compareDocumentPosition(related as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    unmount();
+    const sibling = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'what-to-do-after-a-career-test' }) }));
+    expect(sibling.container.querySelector('.career-interpret-page')).toBeNull();
+  });
+
   it('turns only the duration guide into a compact time-planning page', async () => {
     const { container, unmount } = render(await CareerTestGuidePage({ params: Promise.resolve({ slug: 'how-long-does-a-career-test-take' }) }));
 
@@ -227,7 +264,7 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(screen.getByRole('heading', { level: 2, name: shortAnswerHeading })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThanOrEqual(7);
     const primaryLabel = slug === 'what-is-a-career-test' || slug === 'how-to-choose-a-career-test' || slug === 'how-to-answer-career-test-questions' ? 'Start the Free Career Test' : 'Start the free career test';
-    const sampleLabel = slug === 'what-is-a-career-test' || slug === 'how-to-answer-career-test-questions' ? 'See a Sample Report' : slug === 'how-to-choose-a-career-test' ? 'View a Sample Report' : 'See a sample career report';
+    const sampleLabel = slug === 'what-is-a-career-test' || slug === 'how-to-answer-career-test-questions' ? 'See a Sample Report' : slug === 'how-to-choose-a-career-test' ? 'View a Sample Report' : slug === 'how-to-interpret-career-test-results' ? 'Open the sample career report' : 'See a sample career report';
     expect(screen.getAllByRole('link', { name: primaryLabel })[0]).toHaveAttribute('href', '/test');
     expect(screen.getAllByRole('link', { name: sampleLabel })[0]).toHaveAttribute('href', '/report/sample');
 

@@ -72,7 +72,7 @@ export default function Home() {
           <p className="muted career-test-guides-intro">Choose the guide that matches where you are: before, during, or after your career test.</p>
           <div className="grid3 career-guide-grid">
             {careerTestGuides.map((guide) => (
-              <Link className="panel result-card career-guide-card" href={`/resources/career-test/${guide.slug}`} key={guide.slug}>
+              <Link aria-label={`${guide.h1} — Read guide`} className="panel result-card career-guide-card" href={`/resources/career-test/${guide.slug}`} key={guide.slug}>
                 <article>
                   <p className="eyebrow">{guide.stage}</p>
                   <h3>{guide.h1}</h3>

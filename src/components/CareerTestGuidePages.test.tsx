@@ -60,6 +60,7 @@ describe('P2 Career Test tutorial cluster', () => {
       const guide = careerTestGuides[index];
       expect(link).toHaveClass('career-guide-card');
       expect(link).toHaveAttribute('href', `/resources/career-test/${guide.slug}`);
+      expect(link).toHaveAttribute('aria-label', `${guide.h1} — Read guide`);
       expect(link.querySelector('article')).not.toBeNull();
       expect(within(link).getByText(guide.stage)).toBeInTheDocument();
       expect(within(link).getByRole('heading', { level: 3, name: guide.h1 })).toBeInTheDocument();

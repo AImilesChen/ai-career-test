@@ -430,30 +430,30 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       </div></section>
 
       <section className="career-time-section" aria-labelledby="career-time-factors-heading"><div className="shell career-time-section-grid">
-        <header><p className="eyebrow">What changes the estimate</p><h2 id="career-time-factors-heading">Why completion times differ</h2><p>{guide.sections[0].paragraphs[1]}</p></header>
+        <header><p className="eyebrow">What changes the estimate</p><h2 id="career-time-factors-heading">Why completion times differ</h2><p>Format, coverage, reading pace, accessibility needs, and interruptions all affect the estimate. Pace alone does not make a result better or worse.</p></header>
         <div className="career-time-factors">{timeFactors.map((factor) => <article className="career-time-factor" key={factor.title}><span aria-hidden="true">{factor.index}</span><div><h3>{factor.title}</h3><p>{factor.body}</p></div></article>)}</div>
       </div></section>
 
       <section className="career-time-section career-time-section-tint" aria-labelledby="career-time-plan-heading"><div className="shell career-time-section-grid">
-        <header><p className="eyebrow">Before you begin</p><h2 id="career-time-plan-heading">Plan a focused 10-minute session</h2><p>{guide.sections[1].paragraphs[0]}</p></header>
-        <div><ul className="career-time-checklist">{timeSessionChecklist.map((item) => <li key={item}>{item}</li>)}</ul><p className="career-time-note">You do not need extensive preparation, detailed career research, or a resume for this assessment.</p></div>
+        <header><p className="eyebrow">Before you begin</p><h2 id="career-time-plan-heading">Plan a focused 10-minute session</h2><p>A quiet session is more useful than squeezing the test between other tasks.</p></header>
+        <ul className="career-time-checklist">{timeSessionChecklist.map((item) => <li key={item}>{item}</li>)}</ul>
       </div></section>
 
       <section className="career-time-section" aria-labelledby="career-time-pause-heading"><div className="shell career-time-section-grid">
         <header><p className="eyebrow">Protect answer quality</p><h2 id="career-time-pause-heading">Know when to pause or continue</h2><p>A steady pace is useful; rushed or automatic clicking is not.</p></header>
-        <div className="career-time-pause-grid"><article><p className="career-guide-card-label">Keep going when</p><h3>Your answers still feel deliberate</h3><p>{guide.sections[2].paragraphs[0]}</p></article><article className="is-caution"><p className="career-guide-card-label">Pause when</p><h3>Accuracy starts to drop</h3><p>{guide.sections[2].paragraphs[1]}</p></article></div>
+        <div className="career-time-pause-grid"><article><p className="career-guide-card-label">Keep going when</p><h3>Your answers still feel deliberate</h3><p>Continue at a natural pace while you can consider each item without searching for a perfect response.</p></article><article className="is-caution"><p className="career-guide-card-label">Pause when</p><h3>Accuracy starts to drop</h3><p>Pause if you start clicking randomly or repeatedly misunderstand questions. If saving is unclear, take a brief desk break without closing the page.</p></article></div>
       </div></section>
 
       <section className="career-time-section career-time-quality" aria-labelledby="career-time-quality-heading"><div className="shell career-time-section-grid">
-        <header><p className="eyebrow">Quality check</p><h2 id="career-time-quality-heading">Length is not a quality score</h2><p>{guide.sections[3].paragraphs[0]}</p></header>
-        <div className="career-time-quality-copy"><p>{guide.sections[3].paragraphs[1]}</p><p>Review the <Link href="/methodology">methodology</Link> and <Link href="/report/sample">sample report</Link> to judge whether the reasoning is clear enough to use.</p></div>
+        <header><p className="eyebrow">Quality check</p><h2 id="career-time-quality-heading">Length is not a quality score</h2><p>More questions can improve coverage, but repetition and vague wording do not automatically improve a result.</p></header>
+        <div className="career-time-quality-copy"><p>Judge whether the questions match the promised framework and whether the result explains its reasoning and next steps.</p><p>Review the <Link href="/methodology">methodology</Link> and <Link href="/report/sample">sample report</Link> before deciding whether the guidance is useful.</p></div>
       </div></section>
 
       <section className="career-time-conversion" aria-labelledby="career-time-conversion-heading"><div className="shell career-time-conversion-panel"><div><p className="eyebrow">Start when you are ready</p><h2 id="career-time-conversion-heading">Ready when you have 10 focused minutes?</h2><p>Answer 40 focused questions at a natural pace, then review the patterns and career directions in your result.</p></div><div className="career-time-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_final' }} className="btn btn-primary" href="/test">Start the free career test</TrackedLink><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final_secondary' }} className="btn btn-secondary" href="/report/sample">See a sample career report</TrackedLink></div></div></section>
 
       <section className="career-guide-related career-time-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div></div></section>
 
-      <FAQ items={guide.faq} title={`Questions about ${guide.h1.toLowerCase()}`} />
+      <FAQ items={guide.faq} title="Career test timing FAQs" />
       <FAQSchema items={guide.faq} />
     </main>;
   }

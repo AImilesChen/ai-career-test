@@ -194,6 +194,15 @@ const interpretationCompare = [
   'Location, pay, health, family, and other personal constraints',
 ] as const;
 
+const afterTestStepKinds = ['review', 'shortlist', 'research', 'constraints', 'conversations', 'experiment', 'decision'] as const;
+
+const afterTestInterviewQuestions = [
+  'What does a normal week in this role actually look like?',
+  'Which parts of the work are hardest for newcomers to understand?',
+  'What evidence helps someone enter the field without the perfect background?',
+  'What small task would give me a realistic preview of the work?',
+] as const;
+
 export default async function CareerTestGuidePage({ params }: { params: Promise<{ slug: string }> }) {
   const guide = getCareerTestGuide((await params).slug);
   if (!guide) notFound();
@@ -208,7 +217,7 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
     author: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: siteUrl },
     datePublished: '2026-08-08',
-    dateModified: ['how-to-answer-career-test-questions', 'how-long-does-a-career-test-take', 'how-to-interpret-career-test-results'].includes(guide.slug) ? '2026-08-17' : '2026-08-16',
+    dateModified: ['how-to-answer-career-test-questions', 'how-long-does-a-career-test-take', 'how-to-interpret-career-test-results', 'what-to-do-after-a-career-test'].includes(guide.slug) ? '2026-08-17' : '2026-08-16',
   };
   const breadcrumbSchema = {
     '@context': 'https://schema.org',
@@ -475,6 +484,69 @@ export default async function CareerTestGuidePage({ params }: { params: Promise<
       <section className="career-guide-related career-interpret-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small><b aria-hidden="true">Read guide →</b></Link>)}</div></div></div></section>
 
       <FAQ items={guide.faq} title="Questions about interpreting career test results" />
+      <FAQSchema items={guide.faq} />
+    </main>;
+  }
+
+  if (guide.slug === 'what-to-do-after-a-career-test') {
+    return <main id="main" className="career-after-page">
+      <ContentAnalytics contentType="career_test_guide" />
+      <script type="application/ld+json">{JSON.stringify([articleSchema, breadcrumbSchema])}</script>
+
+      <section className="career-after-hero"><div className="shell career-after-hero-grid">
+        <div className="career-after-hero-copy">
+          <nav className="career-guide-breadcrumb" aria-label="Breadcrumb"><Link href="/">Free Career Test</Link><span aria-hidden="true">/</span><span>After the test</span></nav>
+          <p className="eyebrow">{guide.eyebrow}</p>
+          <h1>{guide.h1}</h1>
+          <p className="page-intro">{guide.intro}</p>
+          <p className="career-after-byline">By AI Career Test · Updated August 17, 2026 · <Link href="/methodology">Methodology</Link></p>
+          <div className="career-after-actions">
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_primary' }} className="btn btn-primary" href="/report/sample">See a sample career report</TrackedLink>
+            <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/test', placement: 'guide_primary_secondary' }} className="btn btn-secondary" href="/test">Start the free career test</TrackedLink>
+          </div>
+        </div>
+        <aside className="career-after-plan" aria-labelledby="career-after-plan-heading">
+          <p className="career-guide-card-label">From result to evidence</p>
+          <h2 id="career-after-plan-heading">Your seven-step action plan</h2>
+          <ol>{guide.sections.map((step, index) => <li key={step.heading}><span>{String(index + 1).padStart(2, '0')}</span>{step.heading}</li>)}</ol>
+        </aside>
+      </div></section>
+
+      {guide.sections.slice(0, 4).map((step, index) => <section className="career-after-step" data-after-kind={afterTestStepKinds[index]} key={step.heading}><div className="shell career-after-step-grid">
+        <header><p className="eyebrow">{String(index + 1).padStart(2, '0')} · Build the evidence</p><h2>{step.heading}</h2></header>
+        <div className="career-after-step-copy"><p>{step.paragraphs[0]}</p><p className="career-after-output">{step.paragraphs[1]}</p></div>
+      </div></section>)}
+
+      <section className="career-after-tool" aria-labelledby="career-after-tool-heading"><div className="shell career-after-tool-grid">
+        <div className="career-after-table-wrap">
+          <p className="eyebrow">A working template</p>
+          <h2 id="career-after-tool-heading">Career shortlist comparison</h2>
+          <p>Copy this structure into your notes and replace assumptions with evidence as you research.</p>
+          <div className="career-after-table-scroll"><table>
+            <thead><tr><th scope="col">Direction</th><th scope="col">Evidence to collect</th><th scope="col">Constraint to check</th><th scope="col">Next experiment</th></tr></thead>
+            <tbody>{['Option 1', 'Option 2', 'Option 3'].map((option) => <tr key={option}><th scope="row">{option}</th><td>Daily work and entry path</td><td>Pay, place, time, or access</td><td>One realistic small task</td></tr>)}</tbody>
+          </table></div>
+        </div>
+        <aside className="career-after-questions">
+          <p className="career-guide-card-label">For an informed conversation</p>
+          <h3>Copy these interview questions</h3>
+          <ul>{afterTestInterviewQuestions.map((question) => <li key={question}>{question}</li>)}</ul>
+        </aside>
+      </div></section>
+
+      {guide.sections.slice(4).map((step, index) => <section className="career-after-step" data-after-kind={afterTestStepKinds[index + 4]} key={step.heading}><div className="shell career-after-step-grid">
+        <header><p className="eyebrow">{String(index + 5).padStart(2, '0')} · Build the evidence</p><h2>{step.heading}</h2></header>
+        <div className="career-after-step-copy"><p>{step.paragraphs[0]}</p><p className="career-after-output">{step.paragraphs[1]}</p></div>
+      </div></section>)}
+
+      <section className="career-after-conversion" aria-labelledby="career-after-conversion-heading"><div className="shell career-after-conversion-panel">
+        <div><p className="eyebrow">Choose one bounded next move</p><h2 id="career-after-conversion-heading">Turn one direction into your next experiment</h2><p>Use a sample report to trace the fit reasons, then choose one real task or conversation that can strengthen or weaken the direction.</p></div>
+        <div className="career-after-actions"><TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'career_test_guide', destination: '/report/sample', placement: 'guide_final' }} className="btn btn-primary" href="/report/sample">Review a sample career report</TrackedLink><Link className="btn btn-secondary" href="/resources/career-test/how-to-interpret-career-test-results">Interpret your results first</Link></div>
+      </div></section>
+
+      <section className="career-guide-related career-after-related" aria-labelledby="related-career-test-guides"><div className="shell"><p className="eyebrow">Continue exploring</p><h2 id="related-career-test-guides">Related career test guides</h2><div className="career-guide-related-grid">{related[0] ? <article className="career-guide-related-featured"><p className="career-guide-card-label">Recommended next</p><h3><Link href={`/resources/career-test/${related[0].slug}`}>{related[0].h1}</Link></h3><p>{related[0].description}</p></article> : null}<div className="career-guide-related-list">{related.slice(1).map((item) => <Link href={`/resources/career-test/${item.slug}`} key={item.slug}><span>Guide</span><strong>{item.h1}</strong><small>{item.description}</small></Link>)}</div></div></div></section>
+
+      <FAQ items={guide.faq} title="Questions about what to do after a career test" />
       <FAQSchema items={guide.faq} />
     </main>;
   }

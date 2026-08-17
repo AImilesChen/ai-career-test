@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CareerTestGuidePage, { generateMetadata, generateStaticParams } from '@/app/resources/career-test/[slug]/page';
@@ -46,11 +47,35 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(careerTestGuidePaths.every((path) => urls.includes(`https://aicareertest.work${path}`))).toBe(true);
   });
 
-  it('adds one compact visible tutorial entry on the career-test home page', () => {
+  it('makes each home-page guide card one explicit, stage-guided article link', () => {
     render(<Home />);
     const section = screen.getByRole('heading', { level: 2, name: 'Career Test Guides' }).closest('section');
     expect(section).not.toBeNull();
-    expect(within(section as HTMLElement).getAllByRole('link')).toHaveLength(6);
+    const guideSection = section as HTMLElement;
+    expect(within(guideSection).getByText('Choose the guide that matches where you are: before, during, or after your career test.')).toBeInTheDocument();
+
+    const links = within(guideSection).getAllByRole('link');
+    expect(links).toHaveLength(6);
+    links.forEach((link, index) => {
+      const guide = careerTestGuides[index];
+      expect(link).toHaveClass('career-guide-card');
+      expect(link).toHaveAttribute('href', `/resources/career-test/${guide.slug}`);
+      expect(link.querySelector('article')).not.toBeNull();
+      expect(within(link).getByText(guide.stage)).toBeInTheDocument();
+      expect(within(link).getByRole('heading', { level: 3, name: guide.h1 })).toBeInTheDocument();
+      expect(within(link).getByText(guide.description)).toBeInTheDocument();
+      expect(within(link).getByText('Read guide')).toBeInTheDocument();
+    });
+  });
+
+  it('defines visible hover, focus, pressed, and reduced-motion states for the whole card', async () => {
+    const stylesheet = await readFile('src/app/globals.css', 'utf8');
+
+    expect(stylesheet).toMatch(/\.career-guide-card\{[^}]*cursor:pointer/);
+    expect(stylesheet).toMatch(/\.career-guide-card:hover\{[^}]*transform:translateY\(-2px\)/);
+    expect(stylesheet).toMatch(/\.career-guide-card:focus-visible\{/);
+    expect(stylesheet).toMatch(/\.career-guide-card:active\{/);
+    expect(stylesheet).toMatch(/@media\(prefers-reduced-motion:reduce\)\{[\s\S]*\.career-guide-card/);
   });
 
   it('gives the career-test explainer its approved structured editorial experience', async () => {

@@ -1,73 +1,111 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { AuthControls } from './AuthControls';
 import { trackCareerEvent } from '@/lib/analytics';
+
+type ResourceIcon = 'compass' | 'growth' | 'template' | 'checker' | 'resume' | 'letter' | 'prep' | 'practice';
+type AnalyticsPlacement = 'desktop_header' | 'career_tools_menu';
 
 type NavigationItem = {
   label: string;
   href: string;
   match: string;
   description?: string;
-  free?: boolean;
+  icon?: ResourceIcon;
+  analyticsPlacement?: AnalyticsPlacement;
+};
+
+type ResourceGroup = {
+  label: 'CAREER' | 'RESUME' | 'INTERVIEW';
+  tone: 'teal' | 'blue' | 'violet';
+  items: NavigationItem[];
 };
 
 const primaryNavigation: NavigationItem[] = [
   { label: 'Free Career Test', href: '/#how-it-works', match: '/' },
-  { label: 'Explore Careers', href: '/careers', match: '/careers', free: true },
-  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', free: true },
 ];
 
-const careerTools: NavigationItem[] = [
-  { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Compare 12 layouts built from 7 core templates for free.', free: true },
-  { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', free: true },
-  { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.' },
-  { label: 'Cover Letter Builder', href: '/workspace/cover-letters/new', match: '/workspace/cover-letters', description: 'Draft a private cover letter for a specific role.' },
-  { label: 'Interview Practice', href: '/workspace/interview-practice', match: '/workspace/interview-practice', description: 'Choose one question or run a private mock interview.' },
-  { label: 'Career Growth', href: '/growth', match: '/growth', description: 'Turn your career direction into a 30/90-day action plan.' },
+const resourceGroups: ResourceGroup[] = [
+  {
+    label: 'CAREER',
+    tone: 'teal',
+    items: [
+      { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Browse reviewed career paths and entry routes.', icon: 'compass', analyticsPlacement: 'desktop_header' },
+      { label: 'Career Growth', href: '/growth', match: '/growth', description: 'Build a practical 30/90-day career action plan.', icon: 'growth', analyticsPlacement: 'career_tools_menu' },
+    ],
+  },
+  {
+    label: 'RESUME',
+    tone: 'blue',
+    items: [
+      { label: 'Resume Templates', href: '/resume-templates', match: '/resume-templates', description: 'Compare 12 layouts built from 7 core templates.', icon: 'template', analyticsPlacement: 'career_tools_menu' },
+      { label: 'ATS Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Check how well your resume works with ATS screening.', icon: 'checker', analyticsPlacement: 'career_tools_menu' },
+      { label: 'Resume Builder', href: '/workspace/resumes/new', match: '/workspace/resumes', description: 'Create and export a private, evidence-based resume.', icon: 'resume', analyticsPlacement: 'career_tools_menu' },
+      { label: 'Cover Letter Builder', href: '/workspace/cover-letters/new', match: '/workspace/cover-letters', description: 'Draft a private cover letter for a specific role.', icon: 'letter', analyticsPlacement: 'career_tools_menu' },
+    ],
+  },
+  {
+    label: 'INTERVIEW',
+    tone: 'violet',
+    items: [
+      { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Read reviewed interview questions and guidance.', icon: 'prep', analyticsPlacement: 'desktop_header' },
+      { label: 'Interview Practice', href: '/workspace/interview-practice', match: '/workspace/interview-practice', description: 'Choose one question or run a private mock interview.', icon: 'practice', analyticsPlacement: 'career_tools_menu' },
+    ],
+  },
 ];
 
-const freeResources: NavigationItem[] = [
-  { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Browse reviewed career paths and entry routes.', free: true },
-  { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Read reviewed interview questions and guidance.', free: true },
-  ...careerTools.slice(0, 2),
-];
+const careerResources = resourceGroups.flatMap((group) => group.items);
 
-const privateTools = careerTools.slice(2);
+function ResourceIconGraphic({ icon }: { icon: ResourceIcon }) {
+  const paths: Record<ResourceIcon, ReactNode> = {
+    compass: <><circle cx="12" cy="12" r="8" /><path d="m15 9-2 4-4 2 2-4 4-2Z" /></>,
+    growth: <><path d="M5 19V9M12 19V5M19 19v-7" /><path d="m4 8 6-4 5 3 5-4" /></>,
+    template: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 7h8M8 11h8M8 15h5" /></>,
+    checker: <><path d="M4 5h10v14H4z" /><path d="m8 12 2 2 4-5M17 7h3v12h-8" /></>,
+    resume: <><path d="M6 3h9l3 3v15H6z" /><path d="M14 3v4h4M9 11h6M9 15h6" /></>,
+    letter: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+    prep: <><path d="M5 4h14v16H5z" /><path d="M8 8h8M8 12h6M8 16h4" /></>,
+    practice: <><path d="M12 3a5 5 0 0 0-5 5v3a5 5 0 0 0 10 0V8a5 5 0 0 0-5-5Z" /><path d="M4 11a8 8 0 0 0 16 0M12 19v3" /></>,
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[icon]}</svg>;
+}
 
 export function Header() {
   const [open, setOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [mobileResourcesOpen, setMobileResourcesOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const toolsButton = useRef<HTMLButtonElement>(null);
-  const toolsMenu = useRef<HTMLDivElement>(null);
+  const resourcesButton = useRef<HTMLButtonElement>(null);
+  const resourcesMenu = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const pathname = usePathname();
 
   useEffect(() => {
     setOpen(false);
-    setToolsOpen(false);
+    setResourcesOpen(false);
+    setMobileResourcesOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!toolsOpen) return;
-    const closeTools = (event: PointerEvent | KeyboardEvent) => {
+    if (!resourcesOpen) return;
+    const closeResources = (event: PointerEvent | KeyboardEvent) => {
       if (event instanceof KeyboardEvent && event.key === 'Escape') {
-        setToolsOpen(false);
-        window.requestAnimationFrame(() => toolsButton.current?.focus());
+        setResourcesOpen(false);
+        window.requestAnimationFrame(() => resourcesButton.current?.focus());
         return;
       }
-      if (event instanceof PointerEvent && !toolsMenu.current?.contains(event.target as Node)) setToolsOpen(false);
+      if (event.type === 'pointerdown' && !resourcesMenu.current?.contains(event.target as Node)) setResourcesOpen(false);
     };
-    window.addEventListener('pointerdown', closeTools);
-    window.addEventListener('keydown', closeTools);
+    window.addEventListener('pointerdown', closeResources);
+    window.addEventListener('keydown', closeResources);
     return () => {
-      window.removeEventListener('pointerdown', closeTools);
-      window.removeEventListener('keydown', closeTools);
+      window.removeEventListener('pointerdown', closeResources);
+      window.removeEventListener('keydown', closeResources);
     };
-  }, [toolsOpen]);
+  }, [resourcesOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,6 +120,7 @@ export function Header() {
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
+        setMobileResourcesOpen(false);
         window.requestAnimationFrame(() => menuButton.current?.focus());
       }
       if (event.key === 'Tab') {
@@ -104,14 +143,19 @@ export function Header() {
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1280px)');
     const closeAtDesktop = (event: MediaQueryListEvent) => {
-      if (event.matches) setOpen(false);
+      if (event.matches) {
+        setOpen(false);
+        setMobileResourcesOpen(false);
+      } else {
+        setResourcesOpen(false);
+      }
     };
     desktop.addEventListener('change', closeAtDesktop);
     return () => desktop.removeEventListener('change', closeAtDesktop);
   }, []);
 
   const active = (match: string) => match === '/' ? pathname === '/' : pathname.startsWith(match);
-  const toolsActive = careerTools.some((item) => active(item.match));
+  const resourcesActive = careerResources.some((item) => active(item.match));
 
   const desktopLink = (item: NavigationItem) => (
     <Link
@@ -123,7 +167,6 @@ export function Header() {
       onClick={() => trackCareerEvent('navigation_click', { destination: item.href, placement: 'desktop_header' })}
     >
       <span>{item.label}</span>
-      {item.free && <span className="nav-free-badge">Free</span>}
     </Link>
   );
 
@@ -134,13 +177,13 @@ export function Header() {
       href={item.href}
       prefetch={false}
       aria-current={item.match !== '/' && active(item.match) ? 'page' : undefined}
-      onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'mobile_menu' }); setOpen(false); }}
+      onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'mobile_menu' }); setOpen(false); setMobileResourcesOpen(false); }}
     >
+      {item.icon && <span className="mobile-resource-icon" aria-hidden="true"><ResourceIconGraphic icon={item.icon} /></span>}
       <span className="mobile-nav-copy">
         <strong>{item.label}</strong>
         {item.description && <small>{item.description}</small>}
       </span>
-      {item.free && <span className="nav-free-badge">Free</span>}
     </Link>
   );
 
@@ -153,35 +196,55 @@ export function Header() {
         </Link>
         <nav className="desktop main-nav" aria-label="Main navigation">
           {primaryNavigation.map(desktopLink)}
-          <div className="career-tools-menu" ref={toolsMenu}>
+          <div className="career-resources-menu" ref={resourcesMenu}>
             <button
-              ref={toolsButton}
+              ref={resourcesButton}
               type="button"
               className="nav-link nav-menu-trigger"
-              aria-expanded={toolsOpen}
-              aria-controls="career-tools-popover"
-              aria-current={toolsActive ? 'page' : undefined}
-              onClick={() => setToolsOpen((current) => !current)}
+              aria-expanded={resourcesOpen}
+              aria-controls="career-resources-popover"
+              aria-current={resourcesActive ? 'page' : undefined}
+              onClick={() => setResourcesOpen((current) => !current)}
             >
-              <span>Career Tools</span>
+              <span>Career Resources</span>
               <span className="nav-chevron" aria-hidden="true">⌄</span>
             </button>
-            {toolsOpen && (
-              <nav id="career-tools-popover" className="career-tools-popover" aria-label="Career tools">
-                <div className="career-tools-heading">
-                  <strong>Career Tools</strong>
-                  <span>See what is available before you sign in.</span>
+            {resourcesOpen && (
+              <nav id="career-resources-popover" className="career-resources-popover" aria-label="Career resources">
+                <div className="career-resources-heading">
+                  <strong>Career Resources</strong>
+                  <span>Explore, create, and prepare with tools for every step.</span>
                 </div>
-                <div className="career-tools-grid">
-                  {careerTools.map((item) => (
-                    <Link key={item.href} className="career-tool-link" href={item.href} prefetch={false} onClick={() => { trackCareerEvent('navigation_click', { destination: item.href, placement: 'career_tools_menu' }); setToolsOpen(false); }}>
-                      <span className="career-tool-title">
-                        <strong>{item.label}</strong>
-                        {item.free && <span className="nav-free-badge">Free</span>}
-                      </span>
-                      <small>{item.description}</small>
-                    </Link>
-                  ))}
+                <div className="career-resources-grid">
+                  {resourceGroups.map((group) => {
+                    const headingId = `career-resources-${group.label.toLowerCase()}-heading`;
+                    return (
+                      <section key={group.label} className={`career-resource-group career-resource-group-${group.tone}`} aria-labelledby={headingId}>
+                        <h2 id={headingId}>{group.label}</h2>
+                        <div className="career-resource-list">
+                          {group.items.map((item) => (
+                            <Link
+                              key={item.href}
+                              className="career-resource-link"
+                              href={item.href}
+                              prefetch={false}
+                              aria-current={active(item.match) ? 'page' : undefined}
+                              onClick={() => {
+                                trackCareerEvent('navigation_click', { destination: item.href, placement: item.analyticsPlacement ?? 'career_tools_menu' });
+                                setResourcesOpen(false);
+                              }}
+                            >
+                              <span className="career-resource-icon" aria-hidden="true"><ResourceIconGraphic icon={item.icon as ResourceIcon} /></span>
+                              <span className="career-resource-copy">
+                                <strong>{item.label}</strong>
+                                <small>{item.description}</small>
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
                 </div>
               </nav>
             )}
@@ -207,23 +270,37 @@ export function Header() {
       </div>
       {open && (
         <>
-          <button className="mobile-nav-overlay" type="button" aria-label="Close navigation menu" onClick={() => { setOpen(false); menuButton.current?.focus(); }} />
+          <button className="mobile-nav-overlay" type="button" aria-label="Close navigation menu" onClick={() => { setOpen(false); setMobileResourcesOpen(false); menuButton.current?.focus(); }} />
           <nav ref={drawer} id="mobile-nav" aria-label="Mobile navigation" aria-modal="true" role="dialog" className="mobile-nav">
             <div className="shell mobile-nav-inner">
               <section className="mobile-nav-section" aria-labelledby="mobile-start-heading">
                 <h2 id="mobile-start-heading">START HERE</h2>
-                {mobileLink({ label: 'Free Career Test', href: '/#how-it-works', match: '/', description: 'Discover career directions that fit your strengths.', free: true })}
+                {mobileLink({ label: 'Free Career Test', href: '/#how-it-works', match: '/', description: 'Discover career directions that fit your strengths.' })}
               </section>
-              <section className="mobile-nav-section" aria-labelledby="mobile-free-heading">
-                <h2 id="mobile-free-heading">FREE RESOURCES</h2>
-                {freeResources.map(mobileLink)}
+              <section className="mobile-nav-section mobile-resource-section" aria-labelledby="mobile-resources-heading">
+                <button
+                  type="button"
+                  className="mobile-resource-trigger"
+                  aria-expanded={mobileResourcesOpen}
+                  aria-controls="mobile-career-resources"
+                  onClick={() => setMobileResourcesOpen((current) => !current)}
+                >
+                  <span id="mobile-resources-heading">Career Resources</span>
+                  <span className="nav-chevron" aria-hidden="true">⌄</span>
+                </button>
+                {mobileResourcesOpen && (
+                  <div id="mobile-career-resources" className="mobile-resource-groups">
+                    {resourceGroups.map((group) => (
+                      <section key={group.label} className="mobile-resource-group" aria-label={group.label}>
+                        <h3>{group.label}</h3>
+                        {group.items.map(mobileLink)}
+                      </section>
+                    ))}
+                  </div>
+                )}
               </section>
-              <section className="mobile-nav-section" aria-labelledby="mobile-tools-heading">
-                <h2 id="mobile-tools-heading">CAREER TOOLS</h2>
-                {privateTools.map(mobileLink)}
-              </section>
-              <section className="mobile-nav-section" aria-labelledby="mobile-plans-heading">
-                <h2 id="mobile-plans-heading">PLANS</h2>
+              <section className="mobile-nav-section" aria-labelledby="mobile-more-heading">
+                <h2 id="mobile-more-heading">MORE</h2>
                 {mobileLink({ label: 'Pricing', href: '/pricing', match: '/pricing', description: 'Compare the Free, Full Report, and Resume Direction options.' })}
                 {mobileLink({ label: 'Blog', href: '/blog', match: '/blog', description: 'Read practical, evidence-led career guidance.' })}
               </section>

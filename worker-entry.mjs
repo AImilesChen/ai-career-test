@@ -60,11 +60,10 @@ const worker = {
     if (pathname === '/api/feedback') return env.FEEDBACK_SERVICE.fetch(request);
     return nextWorker.fetch(request, env, ctx).then((response) => {
       if (!response.headers.get('content-type')?.includes('text/html')) return response;
-      return new HTMLRewriter().on('body', {
-        element(body) {
-          body.append('<script src="/feedback-widget.js" defer></script>', { html: true });
-        },
-      }).transform(response);
+      return new HTMLRewriter()
+        .on('head', { element(head) { head.append('<link rel="stylesheet" href="/feedback-widget.css">', { html: true }); } })
+        .on('body', { element(body) { body.append('<script src="/feedback-widget.js" defer></script>', { html: true }); } })
+        .transform(response);
     });
   },
   scheduled(controller, env, ctx) {

@@ -1,4 +1,4 @@
-import { createFeedbackSubmission, validateFeedbackInput, type FeedbackDatabase } from './feedback';
+import { createFeedbackSubmission, validateFeedbackInput, type FeedbackDatabase, type FeedbackNotification } from './feedback';
 import { sendResendEmail } from './resend-email';
 
 const IDEMPOTENCY_KEY = /^[a-zA-Z0-9:_-]{16,128}$/;
@@ -35,7 +35,11 @@ async function feedbackRateAllowed(db: FeedbackDatabase, request: Request): Prom
   return true;
 }
 
-export async function handleFeedbackRequest(request: Request, environment: FeedbackRuntimeEnv): Promise<Response> {
+export async function handleFeedbackRequest(
+  request: Request,
+  environment: FeedbackRuntimeEnv,
+  notify?: (feedback: FeedbackNotification) => Promise<{ id: string }>,
+): Promise<Response> {
   if (request.method !== 'POST') return response('Method not allowed.', 405, 'method_not_allowed');
   if (!await feedbackRateAllowed(environment.DB, request)) return response('Too many requests.', 429, 'rate_limited');
 
@@ -58,7 +62,7 @@ export async function handleFeedbackRequest(request: Request, environment: Feedb
       db: environment.DB,
       generateId: () => `fb_${crypto.randomUUID().replaceAll('-', '')}`,
       now: () => new Date().toISOString(),
-      sendNotification: async (feedback) => sendResendEmail({
+      sendNotification: notify || (async (feedback) => sendResendEmail({
         apiKey: environment.RESEND_API_KEY || '',
         from: environment.RESEND_FROM || '',
         to: FEEDBACK_EMAIL,
@@ -74,7 +78,7 @@ export async function handleFeedbackRequest(request: Request, environment: Feedb
           '',
           feedback.message,
         ].join('\n'),
-      }),
+      })),
     });
     return Response.json({ id: result.id }, { status: result.replayed ? 200 : 201 });
   } catch {

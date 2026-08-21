@@ -3,7 +3,6 @@ import './globals.css';
 import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
 import { ConsentBanner } from '@/components/ConsentBanner';
-import { FeedbackWidget } from '@/components/FeedbackWidget';
 import { siteUrl } from '@/lib/content';
 
 const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
@@ -46,7 +45,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <a className="skip" href="#main">Skip to content</a>
         <RouteChrome>{children}</RouteChrome>
-        <FeedbackWidget />
         <ConsentAnalytics />
         <ConsentBanner />
         <script type="application/ld+json">{JSON.stringify([websiteSchema, organizationSchema])}</script>

@@ -21,6 +21,9 @@
   },
   "workers_dev": true,
   "preview_urls": true,
+  "services": [
+    { "binding": "FEEDBACK_SERVICE", "service": "ai-career-test-feedback" }
+  ],
   "triggers": {
     "crons": ["17 3 * * *", "*/5 * * * *"]
   },

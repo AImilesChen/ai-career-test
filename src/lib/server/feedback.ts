@@ -27,7 +27,7 @@ export interface FeedbackDatabase {
   };
 }
 
-interface FeedbackNotification {
+export interface FeedbackNotification {
   id: string;
   type: FeedbackType;
   message: string;

@@ -2,6 +2,7 @@
 // before Wrangler so `.open-next/worker.js` exists.
 import { auditEntitlementConsistency, cleanupGrowthData, cleanupResumeBuilderData, processRefundOutboxBatch } from './worker-jobs.ts';
 import { processBlogSchedules } from './blog-worker-jobs.ts';
+import { handleFeedbackRequest } from './src/lib/server/feedback-route.ts';
 import nextWorker, {
   BucketCachePurge,
   DOQueueHandler,
@@ -53,7 +54,10 @@ async function cleanupExpiredData(env, now = new Date()) {
 }
 
 const worker = {
-  fetch: nextWorker.fetch.bind(nextWorker),
+  fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === '/api/feedback') return handleFeedbackRequest(request, env);
+    return nextWorker.fetch(request, env, ctx);
+  },
   scheduled(controller, env, ctx) {
     // Blog's five-minute branch is isolated from the frozen 03:17 maintenance branch.
     if (controller.cron === '*/5 * * * *') {

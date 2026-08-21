@@ -56,7 +56,7 @@ describe('public product navigation', () => {
     render(<Header />);
 
     const desktop = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(within(desktop).getByRole('link', { name: 'Free Career Test' })).toHaveAttribute('href', '/#how-it-works');
+    expect(within(desktop).getByRole('link', { name: 'Free Career Test' })).toHaveAttribute('href', '/test');
     expect(within(desktop).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '/pricing');
     expect(within(desktop).getByRole('link', { name: 'Blog' })).toHaveAttribute('href', '/blog');
     expect(within(desktop).queryByRole('link', { name: 'Explore Careers' })).not.toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('public product navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
 
     const mobile = screen.getByRole('dialog', { name: 'Mobile navigation' });
-    expect(within(mobile).getByRole('link', { name: /Free Career Test/ })).toHaveAttribute('href', '/#how-it-works');
+    expect(within(mobile).getByRole('link', { name: /Free Career Test/ })).toHaveAttribute('href', '/test');
     expect(within(mobile).getByRole('link', { name: /Pricing/ })).toHaveAttribute('href', '/pricing');
     expect(within(mobile).getByRole('link', { name: /Blog/ })).toHaveAttribute('href', '/blog');
 

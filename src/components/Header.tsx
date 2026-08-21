@@ -25,7 +25,7 @@ type ResourceGroup = {
 };
 
 const primaryNavigation: NavigationItem[] = [
-  { label: 'Free Career Test', href: '/#how-it-works', match: '/' },
+  { label: 'Free Career Test', href: '/test', match: '/test' },
 ];
 
 const resourceGroups: ResourceGroup[] = [
@@ -275,7 +275,7 @@ export function Header() {
             <div className="shell mobile-nav-inner">
               <section className="mobile-nav-section" aria-labelledby="mobile-start-heading">
                 <h2 id="mobile-start-heading">START HERE</h2>
-                {mobileLink({ label: 'Free Career Test', href: '/#how-it-works', match: '/', description: 'Discover career directions that fit your strengths.' })}
+                {mobileLink({ label: 'Free Career Test', href: '/test', match: '/test', description: 'Discover career directions that fit your strengths.' })}
               </section>
               <section className="mobile-nav-section mobile-resource-section" aria-labelledby="mobile-resources-heading">
                 <button

@@ -65,16 +65,22 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section" aria-labelledby="career-test-guides-title">
+      <section className="section career-test-guides" aria-labelledby="career-test-guides-title">
         <div className="shell">
           <p className="eyebrow">Before, during, and after</p>
           <h2 id="career-test-guides-title">Career Test Guides</h2>
-          <div className="grid3">
-            {careerTestGuides.map((guide) => <article className="panel result-card" key={guide.slug}>
-              <p className="eyebrow">{guide.stage}</p>
-              <h3><Link href={`/resources/career-test/${guide.slug}`}>{guide.h1}</Link></h3>
-              <p className="muted">{guide.description}</p>
-            </article>)}
+          <p className="muted career-test-guides-intro">Choose the guide that matches where you are: before, during, or after your career test.</p>
+          <div className="grid3 career-guide-grid">
+            {careerTestGuides.map((guide) => (
+              <Link aria-label={`${guide.h1} — Read guide`} className="panel result-card career-guide-card" href={`/resources/career-test/${guide.slug}`} key={guide.slug}>
+                <article>
+                  <p className="eyebrow">{guide.stage}</p>
+                  <h3>{guide.h1}</h3>
+                  <p className="muted">{guide.description}</p>
+                  <span className="career-guide-card-cta">Read guide <span className="career-guide-card-arrow" aria-hidden="true">→</span></span>
+                </article>
+              </Link>
+            ))}
           </div>
         </div>
       </section>

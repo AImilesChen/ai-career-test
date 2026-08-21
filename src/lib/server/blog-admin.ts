@@ -255,6 +255,15 @@ export async function createPostForActor(request: Request, actor: PublisherToken
   } catch (error) {
     const replay = await replayAtomicPublisherIdempotency(claim);
     if (replay) return replay;
+    let conflict: Record<string, unknown> | null = null;
+    try {
+      conflict = await env().DB.prepare('SELECT slug,seo_title FROM blog_posts WHERE slug=? OR (? IS NOT NULL AND seo_title=? COLLATE NOCASE) LIMIT 1')
+        .bind(post.slug, post.seo_title, post.seo_title).first();
+    } catch { /* Preserve the original write failure when conflict lookup is unavailable. */ }
+    if (conflict?.slug === post.slug) throw new BlogAccessError(409, 'POST_SLUG_CONFLICT', 'A post already uses this slug.');
+    if (post.seo_title && String(conflict?.seo_title || '').toLocaleLowerCase() === String(post.seo_title).toLocaleLowerCase()) {
+      throw new BlogAccessError(409, 'POST_SEO_TITLE_CONFLICT', 'A post already uses this SEO title.');
+    }
     throw error;
   }
   return blogPrivateHeaders(new Response(responseJson, { status: 201, headers: { 'Content-Type': 'application/json' } }));
@@ -293,6 +302,8 @@ export async function patchPostForActor(request: Request, postId: string, actor:
 }
 
 export async function transitionPostForActor(request: Request, postId: string, target: 'published' | 'unpublished', actor: PublisherTokenActor, endpoint: string): Promise<Response> {
+  const expectedVersion = Number(request.headers.get('if-match'));
+  if (!Number.isInteger(expectedVersion) || expectedVersion < 1) throw new BlogAccessError(400, 'IF_MATCH_REQUIRED', 'If-Match is required.');
   const requestBytes = await publisherRequestBytes(request, 10_000);
   const prepared = await prepareAtomicPublisherIdempotency(request, `publisher-token:${actor.tokenId}`, endpoint, postId, requestBytes);
   if (prepared.replay) return prepared.replay;
@@ -300,6 +311,7 @@ export async function transitionPostForActor(request: Request, postId: string, t
   const input = publisherJson(requestBytes);
   const post = await env().DB.prepare('SELECT * FROM blog_posts WHERE id=?').bind(postId).first();
   if (!post) throw new BlogAccessError(404, 'POST_NOT_FOUND', 'Post not found.');
+  if (Number(post.version) !== expectedVersion) throw new BlogAccessError(409, 'EDIT_CONFLICT', 'The post changed; reload before publishing.');
   const hasPublicRevision = Boolean(post.published_revision_id) && post.status === 'published';
   const logicalFrom = hasPublicRevision && post.working_status ? post.working_status as BlogStatus : post.status as BlogStatus;
   if (!publisherTransitionAllowed(logicalFrom, target)) throw new BlogAccessError(409, 'INVALID_TRANSITION', 'State transition is not allowed.');
@@ -307,7 +319,7 @@ export async function transitionPostForActor(request: Request, postId: string, t
     const errors = validatePostInput(post as Record<string, unknown>, true);
     if (errors.length) return blogPrivateHeaders(Response.json({ error: { code: 'PUBLISH_GATE_FAILED', fields: errors } }, { status: 422 }));
   }
-  const revisionId = id(), guardId = id(), time = now(), expectedVersion = Number(post.version);
+  const revisionId = id(), guardId = id(), time = now();
   const responseJson = JSON.stringify({ id: postId, status: target, revision_id: revisionId });
   const snapshotData = { ...post, content_html: renderSafeMarkdown(String(post.content_source || '')) };
   const parent = post.working_revision_id || post.published_revision_id || null;

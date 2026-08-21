@@ -66,7 +66,7 @@ describe('Blog Publisher tokens', () => {
 
     expect(response.status).toBe(201);
     expect(body.token).toMatch(/^aict_pub_[A-Za-z0-9_-]{43}$/);
-    expect(body.token_record).toMatchObject({ label: '圆圆', scopes: ['posts:read-own', 'posts:create', 'posts:update-own', 'posts:publish-own', 'posts:unpublish-own'] });
+    expect(body.token_record).toMatchObject({ label: '圆圆', scopes: ['posts:read-own', 'posts:create', 'posts:update-own', 'posts:publish-own', 'posts:unpublish-own', 'media:upload'] });
     const insert = statements.find((statement) => statement.sql.startsWith('INSERT INTO blog_publisher_tokens'));
     expect(insert).toBeTruthy();
     expect(insert?.binds).not.toContain(body.token);

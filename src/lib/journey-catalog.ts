@@ -61,7 +61,7 @@ export function sanitizeCatalogFilters(input: Record<string, string | undefined>
 }
 
 type CatalogRecord = Record<string, unknown>;
-const PLACEHOLDER = /\b(?:tbd|todo|placeholder|coming soon|lorem ipsum|sample content)\b/i;
+const PLACEHOLDER = /(?:tbd|todo|placeholder|coming soon|lorem ipsum|sample content)/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 const PUBLIC_HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -84,9 +84,11 @@ export function validHttpsUrl(value: unknown): boolean {
   if (PLACEHOLDER.test(candidate)) return false;
   try {
     const parsed = new URL(candidate);
-    return parsed.protocol === 'https:' && PUBLIC_HOSTNAME.test(parsed.hostname)
+    const authority = candidate.slice('https://'.length).split(/[/?#]/, 1)[0];
+    return parsed.protocol === 'https:' && PUBLIC_HOSTNAME.test(authority)
+      && PUBLIC_HOSTNAME.test(parsed.hostname)
       && !parsed.username && !parsed.password && !parsed.port
-      && !/[\s\u0000-\u001f\u007f]/.test(candidate);
+      && !/[\s\u0000-\u001f\u007f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/.test(candidate);
   } catch { return false; }
 }
 
@@ -95,11 +97,10 @@ function completeTextArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0
     && value.every((item) => typeof item === 'string' && Boolean(item.trim()) && !PLACEHOLDER.test(item));
 }
-function objectArray(value: unknown): CatalogRecord[] {
-  return Array.isArray(value) ? value.filter((item): item is CatalogRecord => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : [];
-}
 function field(record: CatalogRecord, camel: string, snake: string): unknown { return record[camel] ?? record[snake]; }
-function completeSource(source: CatalogRecord): boolean {
+export function completeCatalogSource(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const source = value as CatalogRecord;
   const url = source.url ?? source.source_url;
   return validHttpsUrl(url)
     && Boolean(text(source.title ?? source.source_title))
@@ -108,7 +109,9 @@ function completeSource(source: CatalogRecord): boolean {
     && Boolean(text(source.region))
     && !PLACEHOLDER.test([url, source.title, source.license, source.region].map(text).join(' '));
 }
-function matchingReview(review: CatalogRecord, version: number): boolean {
+export function matchingCatalogReview(value: unknown, version: number): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const review = value as CatalogRecord;
   const reviewer = text(review.reviewerId ?? review.reviewer_id);
   return text(review.decision) === 'approved'
     && Boolean(reviewer) && !PLACEHOLDER.test(reviewer)
@@ -138,9 +141,10 @@ export function validateCatalogImport(kind: CatalogKind, records: unknown[]): { 
     if (!validIsoDate(field(record, 'reviewedAt', 'reviewed_at'))) errors.push(`${prefix}: reviewed date is required`);
     if (!validIsoDate(field(record, 'publishedAt', 'published_at'))) errors.push(`${prefix}: published date is required`);
     if (text(field(record, 'offlineAt', 'offline_at'))) errors.push(`${prefix}: offline entries are not publishable`);
-    const sources = objectArray(record.sources);
-    if (!sources.some(completeSource)) errors.push(`${prefix}: complete HTTPS source, license, date, and region are required`);
-    if (!objectArray(record.reviews).some((review) => matchingReview(review, version))) errors.push(`${prefix}: approved matching-version review is required`);
+    const sources = Array.isArray(record.sources) ? record.sources : [];
+    if (!sources.some(completeCatalogSource)) errors.push(`${prefix}: complete HTTPS source, license, date, and region are required`);
+    const reviews = Array.isArray(record.reviews) ? record.reviews : [];
+    if (!reviews.some((review) => matchingCatalogReview(review, version))) errors.push(`${prefix}: approved matching-version review is required`);
     if (kind === 'career') {
       const serialized = JSON.stringify(record.content ?? '');
       if (!text(record.family) || PLACEHOLDER.test(text(record.family)) || !text(record.summary)

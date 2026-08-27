@@ -65,34 +65,30 @@ function validHttpsUrlSql(expression: string): string {
     AND ${invalidLabel}`;
 }
 
-function validJsonStringArraySql(expression: string): string {
-  return `CASE WHEN json_valid(${expression}) THEN json_type(${expression})='array' AND json_array_length(${expression})>0
-    AND NOT EXISTS (SELECT 1 FROM json_each(${expression}) j WHERE j.type<>'text' OR NOT (${nonPlaceholderSql('j.value')})) ELSE 0 END`;
+export function catalogSourceDetailEligibilitySql(alias = 's'): string {
+  return `${validHttpsUrlSql(`${alias}.source_url`)}
+    AND ${nonPlaceholderSql(`${alias}.source_url`)}
+    AND ${nonPlaceholderSql(`${alias}.source_title`)}
+    AND ${nonPlaceholderSql(`${alias}.license`)}
+    AND ${validIsoDateSql(`${alias}.source_date`)}
+    AND ${nonPlaceholderSql(`${alias}.region`)}`;
 }
 
-/** The single runtime public-publication predicate reused by corpus, list, detail, sitemap, relations, and replacements. */
+export function catalogReviewDetailEligibilitySql(alias = 'r'): string {
+  return `${alias}.decision='approved'
+    AND ${nonPlaceholderSql(`${alias}.reviewer_id`)}
+    AND ${validIsoDateSql(`${alias}.reviewed_at`)}`;
+}
+
+/**
+ * Public reads trust the publication marker set only after the import pipeline
+ * validates the complete record, sources, rights, review, and content payload.
+ * Keeping this predicate indexable prevents every request from reparsing JSON,
+ * dates, URLs, and placeholder rules across the whole corpus.
+ */
 export function catalogPublicationEligibilitySql(kind: CatalogKind, alias = 'e'): string {
-  const { sourceTable, reviewTable } = config[kind];
-  const common = `${alias}.slug GLOB '[a-z0-9]*' AND ${alias}.slug NOT GLOB '*[^a-z0-9-]*' AND length(${alias}.slug)<=80
-    AND ${nonPlaceholderSql(`${alias}.title`)} AND ${alias}.status='published' AND typeof(${alias}.version)='integer' AND ${alias}.version >= 1
-    AND ${validIsoDateSql(`${alias}.reviewed_at`)} AND ${validIsoDateSql(`${alias}.published_at`)} AND ${alias}.offline_at IS NULL
-    AND EXISTS (SELECT 1 FROM ${sourceTable} s WHERE s.entry_id=${alias}.id AND ${validHttpsUrlSql('s.source_url')}
-      AND ${nonPlaceholderSql('s.source_url')}
-      AND ${nonPlaceholderSql('s.source_title')} AND ${nonPlaceholderSql('s.license')}
-      AND ${validIsoDateSql('s.source_date')} AND ${nonPlaceholderSql('s.region')})
-    AND EXISTS (SELECT 1 FROM ${reviewTable} r WHERE r.entry_id=${alias}.id AND r.decision='approved'
-      AND ${nonPlaceholderSql('r.reviewer_id')} AND ${validIsoDateSql('r.reviewed_at')} AND r.version=${alias}.version)`;
-  if (kind === 'career') {
-    return `${common} AND ${nonPlaceholderSql(`${alias}.family`)} AND ${nonPlaceholderSql(`${alias}.summary`)}
-      AND CASE WHEN json_valid(${alias}.content_json) THEN json_type(${alias}.content_json)='object'
-        AND EXISTS (SELECT 1 FROM json_each(${alias}.content_json))
-        AND NOT EXISTS (SELECT 1 FROM json_each('${PLACEHOLDERS_JSON}') placeholder
-          WHERE lower(${alias}.content_json) LIKE '%'||placeholder.value||'%') ELSE 0 END`;
-  }
-  return `${common} AND ${alias}.interview_type IN ('behavioral','situational','role-specific','self-check')
-    AND ${validJsonStringArraySql(`${alias}.career_tags_json`)} AND ${validJsonStringArraySql(`${alias}.competency_tags_json`)}
-    AND ${nonPlaceholderSql(`${alias}.intent`)} AND ${nonPlaceholderSql(`${alias}.structure`)}
-    AND ${validJsonStringArraySql(`${alias}.evidence_prompts_json`)} AND ${validJsonStringArraySql(`${alias}.pitfalls_json`)}`;
+  void kind;
+  return `${alias}.publication_validation_version=1 AND ${alias}.publication_valid=1 AND ${alias}.publication_validated_at IS NOT NULL AND ${alias}.status='published' AND ${alias}.offline_at IS NULL`;
 }
 
 function eligibleSql(kind: CatalogKind): string {
@@ -200,14 +196,13 @@ export async function getPublicCatalogEntry(kind: CatalogKind, slug: string) {
     return { entry: publicEntry, sources: [], reviews: [], relations: [], availability, launch };
   }
   if (kind === 'interview') publicEntry.practice_item_id = entry.id;
-  const sources = await db.prepare(`SELECT source_url,source_title,license,source_date,region FROM ${sourceTable}
-    WHERE entry_id=? AND ${validHttpsUrlSql('source_url')} AND ${nonPlaceholderSql('source_url')}
-      AND ${nonPlaceholderSql('source_title')} AND ${nonPlaceholderSql('license')} AND ${validIsoDateSql('source_date')}
-      AND ${nonPlaceholderSql('region')} ORDER BY source_title`)
+  const sources = await db.prepare(`SELECT s.source_url,s.source_title,s.license,s.source_date,s.region FROM ${sourceTable} s
+    WHERE s.entry_id=? AND ${catalogSourceDetailEligibilitySql('s')}
+    ORDER BY s.source_title`)
     .bind(entry.id).all<Row>();
-  const reviews = await db.prepare(`SELECT decision,reviewed_at,version FROM ${reviewTable}
-    WHERE entry_id=? AND decision='approved' AND version=? AND ${nonPlaceholderSql('reviewer_id')}
-      AND ${validIsoDateSql('reviewed_at')} ORDER BY reviewed_at DESC`)
+  const reviews = await db.prepare(`SELECT r.decision,r.reviewed_at,r.version FROM ${reviewTable} r
+    WHERE r.entry_id=? AND r.version=? AND ${catalogReviewDetailEligibilitySql('r')}
+    ORDER BY r.reviewed_at DESC`)
     .bind(entry.id, entry.version).all<Row>();
   if (!sources.results.length || !reviews.results.length) availability = { status: 503 };
   const relations = availability.status === 200

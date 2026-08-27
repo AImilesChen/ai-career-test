@@ -8,8 +8,7 @@ const state: {
   rows: Record<string, unknown>[];
   entry: Record<string, unknown> | null;
   replacementTarget: Record<string, unknown> | null;
-  targetHasSource: boolean;
-  targetHasReview: boolean;
+  targetPublicationValid: boolean;
   entryEligible: boolean;
   sql: string[];
   binds: unknown[][];
@@ -19,8 +18,7 @@ const state: {
   rows: [],
   entry: null,
   replacementTarget: null,
-  targetHasSource: true,
-  targetHasReview: true,
+  targetPublicationValid: true,
   entryEligible: true,
   sql: [],
   binds: [],
@@ -32,7 +30,7 @@ const makeStatement = (sql: string) => ({
     if (sql.includes('COUNT(*)')) return state.counts;
     if (sql.includes('SELECT e.slug')) {
       const target = state.replacementTarget;
-      if (!target || target.status !== 'published' || target.offline_at || target.replacement_slug || !state.targetHasSource || !state.targetHasReview) return null;
+      if (!target || target.status !== 'published' || target.offline_at || target.replacement_slug || !state.targetPublicationValid) return null;
       return target;
     }
     if (sql.includes('SELECT 1 AS eligible')) return state.entryEligible ? { eligible: 1 } : null;
@@ -46,7 +44,7 @@ vi.mock('./env', () => ({
   env: () => ({ DB: db, CAREER_CATALOG_PUBLIC_ENABLED: state.flag, INTERVIEW_CATALOG_PUBLIC_ENABLED: state.flag }),
 }));
 
-import { getPublicCatalogEntry, listEligibleInterviewCatalogItems, listPublicCatalog, listSitemapCatalogSlugs } from './journey-catalog';
+import { catalogPublicationEligibilitySql, getPublicCatalogEntry, listEligibleInterviewCatalogItems, listPublicCatalog, listSitemapCatalogSlugs } from './journey-catalog';
 
 describe('public catalog D1 publication gates', () => {
   beforeEach(() => {
@@ -55,8 +53,7 @@ describe('public catalog D1 publication gates', () => {
     state.rows = [];
     state.entry = null;
     state.replacementTarget = null;
-    state.targetHasSource = true;
-    state.targetHasReview = true;
+    state.targetPublicationValid = true;
     state.entryEligible = true;
     state.sql = [];
     state.binds = [];
@@ -68,6 +65,24 @@ describe('public catalog D1 publication gates', () => {
     expect(source).not.toContain('SELECT reviewer_id');
     expect(source).toContain('LIMIT 25 OFFSET');
     expect(source).toContain('hasNext: rows.results.length > CATALOG_PAGE_SIZE');
+  });
+
+  it.each(['career', 'interview'] as const)('uses an indexed prevalidated marker instead of revalidating %s content on every public read', async (kind) => {
+    state.flag = 'true';
+    state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };
+
+    await listPublicCatalog(kind, {});
+    await listSitemapCatalogSlugs(kind);
+
+    const sql = state.sql.join('\n');
+    const predicate = catalogPublicationEligibilitySql(kind, 'e');
+    expect(predicate).toContain('e.publication_validation_version=1');
+    expect(predicate).toContain('e.publication_valid=1');
+    expect(predicate).toContain('e.publication_validated_at IS NOT NULL');
+    expect(sql).toContain('e.publication_valid=1');
+    for (const expensiveFragment of ['json_each', 'json_valid', 'strftime', 'WITH RECURSIVE', 'placeholder.value', "LIKE 'https://%'"]) {
+      expect(sql).not.toContain(expensiveFragment);
+    }
   });
 
   it('fails closed as 404 while the server flag is off without querying D1', async () => {
@@ -83,50 +98,28 @@ describe('public catalog D1 publication gates', () => {
     await expect(listPublicCatalog('interview', {})).rejects.toMatchObject({ code: 'CONTENT_NOT_READY', status: 503 } satisfies Partial<JourneyError>);
   });
 
-  it('lists every eligible interview item for the private Growth library without weakening the publication predicate', async () => {
+  it('lists every prevalidated interview item for the private Growth library without a hot-path deep scan', async () => {
     state.rows = Array.from({ length: 60 }, (_, index) => ({ id: `interview_${index}`, version: 1 }));
     const rows = await listEligibleInterviewCatalogItems(db as unknown as Parameters<typeof listEligibleInterviewCatalogItems>[0]);
     expect(rows).toHaveLength(60);
     const sql = state.sql.at(-1) || '';
     expect(sql).toContain('FROM interview_catalog_entries e');
+    expect(sql).toContain('e.publication_valid=1');
     expect(sql).toContain("e.status='published'");
-    expect(sql).toContain("source_url LIKE 'https://%'");
-    expect(sql).toContain("decision='approved'");
-    expect(sql).toContain('r.version=e.version');
+    expect(sql).not.toContain('json_each');
+    expect(sql).not.toContain('strftime');
     expect(sql).not.toContain('LIMIT');
   });
 
-  it('requires approved matching-version review and complete HTTPS source/license/date/region', async () => {
+  it('requires the indexed publication marker and basic availability state', async () => {
     state.flag = 'true';
     await listPublicCatalog('career', {});
     const sql = state.sql.join('\n');
+    expect(sql).toContain('publication_valid=1');
     expect(sql).toContain("status='published'");
     expect(sql).toContain('offline_at IS NULL');
-    expect(sql).toContain("source_url LIKE 'https://%'");
-    expect(sql).toContain('source_title');
-    expect(sql).toContain('source_date');
-    expect(sql).toContain('license');
-    expect(sql).toContain('region');
-    expect(sql).toContain("decision='approved'");
-    expect(sql).toContain('r.version=e.version');
-  });
-
-  it.each([
-    ['career', 'e.family', 'json_valid(e.content_json)', "json_type(e.content_json)='object'", 'json_each(e.content_json)'],
-    ['interview', 'e.interview_type', 'json_valid(e.career_tags_json)', 'json_valid(e.competency_tags_json)', 'json_valid(e.evidence_prompts_json)', 'json_valid(e.pitfalls_json)', 'json_array_length'],
-  ] as const)('uses the complete fail-closed runtime publication predicate for %s corpus, list, and sitemap reads', async (kind, ...requiredSql) => {
-    state.flag = 'true';
-    state.counts = kind === 'career' ? { entries: 24, groups: 6 } : { entries: 60, groups: 4 };
-
-    await listPublicCatalog(kind, {});
-    await listSitemapCatalogSlugs(kind);
-
-    const sql = state.sql.join('\n');
-    for (const fragment of requiredSql) expect(sql).toContain(fragment);
-    expect(sql).toContain("e.slug GLOB '[a-z0-9]*'");
-    expect(sql).toContain('e.version >= 1');
-    expect(sql).toContain('placeholder');
-    expect(sql).toContain('reviewer_id');
+    expect(sql).not.toContain('json_valid');
+    expect(sql).not.toContain('WITH RECURSIVE');
   });
 
   it.each([
@@ -149,7 +142,7 @@ describe('public catalog D1 publication gates', () => {
     state.counts = { entries: 60, groups: 4 };
     const result = await listPublicCatalog('interview', { type: 'behavioral' });
     expect(result.launch.ready).toBe(true);
-    expect(state.sql.join('\n')).toContain('interview_catalog_sources');
+    expect(state.sql.join('\n')).toContain('publication_valid=1');
   });
 
   it.each(['career', 'interview'] as const)('bounds the %s catalog OFFSET for invalid and maximum pages', async (kind) => {
@@ -202,26 +195,23 @@ describe('public catalog D1 publication gates', () => {
     expect(targetSql).toContain("e.status='published'");
     expect(targetSql).toContain('e.offline_at IS NULL');
     expect(targetSql).toContain('e.replacement_slug IS NULL');
-    expect(targetSql).toContain("source_url LIKE 'https://%'");
-    expect(targetSql).toContain("decision='approved'");
-    expect(targetSql).toContain('r.version=e.version');
+    expect(targetSql).toContain('e.publication_valid=1');
+    expect(targetSql).not.toContain('json_each');
   });
 
   it.each([
-    ['missing target', 'missing-entry', null, true, true],
-    ['self reference', 'old-entry', { slug: 'old-entry', status: 'published', offline_at: null, replacement_slug: null }, true, true],
-    ['invalid slug', '../private', { slug: '../private', status: 'published', offline_at: null, replacement_slug: null }, true, true],
-    ['draft target', 'draft-entry', { slug: 'draft-entry', status: 'draft', offline_at: null, replacement_slug: null }, true, true],
-    ['offline target', 'offline-entry', { slug: 'offline-entry', status: 'offline', offline_at: '2026-07-28', replacement_slug: null }, true, true],
-    ['target missing a complete HTTPS source', 'no-source-entry', { slug: 'no-source-entry', status: 'published', offline_at: null, replacement_slug: null }, false, true],
-    ['target missing an approved current-version review', 'no-review-entry', { slug: 'no-review-entry', status: 'published', offline_at: null, replacement_slug: null }, true, false],
-    ['replacement chain or cycle', 'replacement-entry', { slug: 'replacement-entry', status: 'published', offline_at: null, replacement_slug: 'old-entry' }, true, true],
-  ] as const)('returns 410 without exposing target data for an offline entry with %s', async (_case, replacementSlug, replacementTarget, targetHasSource, targetHasReview) => {
+    ['missing target', 'missing-entry', null, true],
+    ['self reference', 'old-entry', { slug: 'old-entry', status: 'published', offline_at: null, replacement_slug: null }, true],
+    ['invalid slug', '../private', { slug: '../private', status: 'published', offline_at: null, replacement_slug: null }, true],
+    ['draft target', 'draft-entry', { slug: 'draft-entry', status: 'draft', offline_at: null, replacement_slug: null }, true],
+    ['offline target', 'offline-entry', { slug: 'offline-entry', status: 'offline', offline_at: '2026-07-28', replacement_slug: null }, true],
+    ['unvalidated target', 'unvalidated-entry', { slug: 'unvalidated-entry', status: 'published', offline_at: null, replacement_slug: null }, false],
+    ['replacement chain or cycle', 'replacement-entry', { slug: 'replacement-entry', status: 'published', offline_at: null, replacement_slug: 'old-entry' }, true],
+  ] as const)('returns 410 without exposing target data for an offline entry with %s', async (_case, replacementSlug, replacementTarget, targetPublicationValid) => {
     state.flag = 'true';
     state.entry = { id: 'career_old', slug: 'old-entry', status: 'offline', reviewed_at: '2026-07-20', published_at: '2026-07-21', offline_at: '2026-07-28', replacement_slug: replacementSlug, version: 1 };
     state.replacementTarget = replacementTarget;
-    state.targetHasSource = targetHasSource;
-    state.targetHasReview = targetHasReview;
+    state.targetPublicationValid = targetPublicationValid;
 
     const result = await getPublicCatalogEntry('career', 'old-entry');
 

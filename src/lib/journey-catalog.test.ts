@@ -6,6 +6,7 @@ import {
   catalogLaunchDecision,
   resolveCatalogAvailability,
   sanitizeCatalogFilters,
+  validHttpsUrl,
   validateCatalogImport,
 } from './journey-catalog';
 
@@ -78,12 +79,22 @@ describe('R3 public catalog contract', () => {
     expect(validateCatalogImport('interview', [completeInterview()])).toEqual({ valid: true, errors: [] });
   });
 
-  it('accepts an entry when at least one source is complete and rejects offline or placeholder array content', () => {
+  it('accepts a mixed payload when at least one source and review are complete', () => {
     const sources = [
       { url: 'http://invalid.example', title: '', license: '', date: '', region: '' },
       { url: 'https://example.org/guide', title: 'Interview guide', license: 'CC BY 4.0', date: '2026-07-01', region: 'US' },
     ];
     expect(validateCatalogImport('interview', [completeInterview({ sources })]).valid).toBe(true);
+    expect(validateCatalogImport('interview', [completeInterview({ sources: [completeInterview().sources[0], 7] })]).valid).toBe(true);
+    expect(validateCatalogImport('interview', [completeInterview({
+      reviews: [
+        { reviewerId: 'reviewer-1', decision: 'approved', reviewedAt: '2026-07-29', version: 2 },
+        null,
+      ],
+    })]).valid).toBe(true);
+    expect(validateCatalogImport('interview', [completeInterview({
+      reviews: [{ reviewerId: 'reviewer-1', decision: 'approved', reviewedAt: '2026-07-29T10:00:00Z', version: 2 }],
+    })]).valid).toBe(true);
     expect(validateCatalogImport('interview', [completeInterview({ offlineAt: '2026-07-30' })]).valid).toBe(false);
     expect(validateCatalogImport('interview', [completeInterview({ careerTags: ['product', 'TBD'] })]).valid).toBe(false);
     expect(validateCatalogImport('interview', [completeInterview({ pitfalls: ['valid', 7] })]).valid).toBe(false);
@@ -98,6 +109,8 @@ describe('R3 public catalog contract', () => {
     ['sources', [{ url: 'https://placeholder.example/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
     ['sources', [{ url: 'https://?', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
     ['sources', [{ url: 'https://-bad.example/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: 'https://éxample.org/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
+    ['sources', [{ url: 'https://example.org:443/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
     ['sources', [{ url: ' https://example.org/guide', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
     ['sources', [{ url: 'https://example.org/guide\u00a0', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }]],
   ] as const)('rejects invalid or placeholder import field %s', (field, value) => {
@@ -107,6 +120,17 @@ describe('R3 public catalog contract', () => {
   it('accepts a valid HTTPS source URL with a query and no explicit path', () => {
     const sources = [{ url: 'https://example.org?edition=1', title: 'Guide', license: 'CC BY', date: '2026-07-01', region: 'US' }];
     expect(validateCatalogImport('interview', [completeInterview({ sources })]).valid).toBe(true);
+  });
+
+  it('preserves the former runtime placeholder substring gate at import time', () => {
+    expect(validateCatalogImport('interview', [completeInterview({ intent: 'A todobox value' })]).valid).toBe(false);
+  });
+
+  it('rejects every Unicode separator previously blocked by the runtime URL gate', () => {
+    const disallowed = [0x00a0, 0x1680, ...Array.from({ length: 11 }, (_, index) => 0x2000 + index), 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff];
+    for (const codePoint of disallowed) {
+      expect(validHttpsUrl(`https://example.org/guide${String.fromCodePoint(codePoint)}`)).toBe(false);
+    }
   });
 
   it('includes public catalogs in sitemap only when both flag and corpus gates pass', () => {

@@ -73,17 +73,31 @@ function inline(value: string): string {
   return out;
 }
 export function renderSafeMarkdown(source: string): string {
-  const lines = source.replace(/\r/g, '').split('\n'); const html: string[] = []; let list = false;
-  const close = () => { if (list) { html.push('</ul>'); list = false; } };
+  const lines = source.replace(/\r/g, '').split('\n'); const html: string[] = []; let list: 'ul' | 'ol' | null = null;
+  const close = () => { if (list) { html.push(`</${list}>`); list = null; } };
+  const addItem = (kind: 'ul' | 'ol', value: string) => { if (list !== kind) { close(); html.push(`<${kind}>`); list = kind; } html.push(`<li>${inline(value)}</li>`); };
   for (const raw of lines) {
     if (!raw.trim()) { close(); continue; }
     const heading = /^(#{2,4})\s+(.+)$/.exec(raw);
     if (heading) { close(); html.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`); continue; }
-    const item = /^[-*]\s+(.+)$/.exec(raw);
-    if (item) { if (!list) { html.push('<ul>'); list = true; } html.push(`<li>${inline(item[1])}</li>`); continue; }
+    const unorderedItem = /^[-*]\s+(.+)$/.exec(raw);
+    if (unorderedItem) { addItem('ul', unorderedItem[1]); continue; }
+    const orderedItem = /^\d+\.\s+(.+)$/.exec(raw);
+    if (orderedItem) { addItem('ol', orderedItem[1]); continue; }
     close(); html.push(`<p>${inline(raw)}</p>`);
   }
   close(); return html.join('\n');
+}
+export function readingStats(source: string): { word_count: number; reading_time_minutes: number } {
+  const readable = source
+    .replace(/^\s*\d+\.\s+/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*#`_>-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const wordCount = readable ? readable.split(' ').filter(Boolean).length : 0;
+  return { word_count: wordCount, reading_time_minutes: Math.max(1, Math.ceil(wordCount / 200)) };
 }
 const length = (value: unknown) => typeof value === 'string' ? [...value.trim()].length : 0;
 export function validatePostInput(value: Record<string, unknown>, publish = false): ValidationError[] {

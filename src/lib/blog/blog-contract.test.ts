@@ -6,6 +6,7 @@ import {
   isBlogEnabled,
   mediaObjectKey,
   publicPostAvailability,
+  readingStats,
   renderSafeMarkdown,
   transitionAllowed,
   validatePostInput,
@@ -42,6 +43,25 @@ describe('Blog stage 4 frozen contract', () => {
     expect(html).toContain('<h2>Safe</h2>');
     expect(html).toContain('<strong>bold</strong>');
     expect(html).not.toMatch(/<script|javascript:/i);
+  });
+
+  it('renders semantic headings, ordered lists, and inline emphasis without leaking Markdown', () => {
+    const html = renderSafeMarkdown('## Decision framework\n### Lens one\n1. Compare the real work\n2. Check the trade-offs\n\n**Key idea:** Test before you commit.');
+    expect(html).toContain('<h2>Decision framework</h2>');
+    expect(html).toContain('<h3>Lens one</h3>');
+    expect(html).toContain('<ol>\n<li>Compare the real work</li>\n<li>Check the trade-offs</li>\n</ol>');
+    expect(html).toContain('<strong>Key idea:</strong> Test before you commit.');
+    expect(html).not.toMatch(/<p>## |<p>\*\*/);
+  });
+
+  it('calculates readable word and reading-time statistics from Markdown source', () => {
+    const stats = readingStats('## A heading\n\n' + Array.from({ length: 201 }, (_, index) => `word${index}`).join(' '));
+    expect(stats).toEqual({ word_count: 203, reading_time_minutes: 2 });
+  });
+
+  it('excludes Markdown list markers from reading statistics', () => {
+    const stats = readingStats('## A heading\n\n1. First visible item\n- Second visible item');
+    expect(stats).toEqual({ word_count: 8, reading_time_minutes: 1 });
   });
 
   it('validates publish fields on the server', () => {

@@ -1,16 +1,16 @@
-import { BLOG_CATEGORIES, isBlogEnabled, publicPostAvailability } from '@/lib/blog/contract';
+import { BLOG_CATEGORIES, isBlogEnabled, publicPostAvailability, readingStats } from '@/lib/blog/contract';
 import { env } from './env';
 
 export class BlogError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
-export type PublicBlogPost = { id: string; title: string; slug: string; excerpt: string; content_html?: string; category: { id: string; name: string; slug: string }; author_name: string; author_bio: string | null; cover_image_url: string; cover_image_alt: string; seo_title: string; meta_description: string; og_title: string | null; og_description: string | null; og_image_url: string | null; published_at: string; updated_at: string; disclaimer: string | null; sources: unknown[] };
+export type PublicBlogPost = { id: string; title: string; slug: string; excerpt: string; content_html?: string; word_count: number; reading_time_minutes: number; category: { id: string; name: string; slug: string }; author_name: string; author_bio: string | null; cover_image_url: string; cover_image_alt: string; seo_title: string; meta_description: string; og_title: string | null; og_description: string | null; og_image_url: string | null; published_at: string; updated_at: string; disclaimer: string | null; sources: unknown[] };
 const parse = <T>(value: unknown, fallback: T): T => { try { return JSON.parse(String(value)) as T; } catch { return fallback; } };
 export function blogEnabled(): boolean { return isBlogEnabled(env().BLOG_ENABLED); }
 export function publicMediaUrl(key: string): string { return `/v1/blog/media/${key.replace(/^blog\//, '')}`; }
 function publicDto(row: Record<string, unknown>, includeContent = false): PublicBlogPost {
-  const revision = parse<Record<string, unknown>>(row.snapshot_json, {}); const source = { ...row, ...revision };
+  const revision = parse<Record<string, unknown>>(row.snapshot_json, {}); const source = { ...row, ...revision }; const stats = readingStats(String(source.content_source || ''));
   return {
     id: String(row.id), title: String(source.title), slug: String(source.slug), excerpt: String(source.excerpt),
-    ...(includeContent ? { content_html: String(source.content_html || '') } : {}),
+    ...(includeContent ? { content_html: String(source.content_html || '') } : {}), word_count: stats.word_count, reading_time_minutes: stats.reading_time_minutes,
     category: { id: String(source.category_id), name: String(row.category_name), slug: String(row.category_slug) },
     author_name: String(source.author_name), author_bio: source.author_bio ? String(source.author_bio) : null,
     cover_image_url: publicMediaUrl(String(source.cover_image_key)), cover_image_alt: String(source.cover_image_alt), seo_title: String(source.seo_title), meta_description: String(source.meta_description),

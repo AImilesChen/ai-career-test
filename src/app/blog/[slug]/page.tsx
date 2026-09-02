@@ -53,6 +53,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
             <p className="eyebrow">{post.category.name}</p>
             <h1>{post.title}</h1>
             <p className="blog-standfirst">{post.excerpt}</p>
+            <p className="blog-reading-time">{post.word_count.toLocaleString('en-US')} words · {post.reading_time_minutes} min read</p>
             <p className="blog-byline">By {post.author_name} · Published {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}{post.updated_at !== post.published_at && <> · Updated {new Date(post.updated_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</>}</p>
             <Image className="blog-cover" src={post.cover_image_url} alt={post.cover_image_alt} width={1200} height={675} unoptimized priority />
           </header>

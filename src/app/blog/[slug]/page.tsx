@@ -50,11 +50,13 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
         <nav className="blog-breadcrumb" aria-label="Breadcrumb"><Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/blog">Blog</Link><span aria-hidden="true">/</span><span>{post.title}</span></nav>
         <article className="blog-article">
           <header className="blog-article-header">
-            <p className="eyebrow">{post.category.name}</p>
-            <h1>{post.title}</h1>
-            <p className="blog-standfirst">{post.excerpt}</p>
-            <p className="blog-reading-time">{post.word_count.toLocaleString('en-US')} words · {post.reading_time_minutes} min read</p>
-            <p className="blog-byline">By {post.author_name} · Published {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}{post.updated_at !== post.published_at && <> · Updated {new Date(post.updated_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</>}</p>
+            <div className="blog-article-intro">
+              <p className="eyebrow">{post.category.name}</p>
+              <h1>{post.title}</h1>
+              <p className="blog-standfirst">{post.excerpt}</p>
+              <p className="blog-reading-time">{post.word_count.toLocaleString('en-US')} words · {post.reading_time_minutes} min read</p>
+              <p className="blog-byline">By {post.author_name} · Published {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}{post.updated_at !== post.published_at && <> · Updated {new Date(post.updated_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</>}</p>
+            </div>
             <Image className="blog-cover" src={post.cover_image_url} alt={post.cover_image_alt} width={1200} height={675} unoptimized priority />
           </header>
           <div className="blog-prose" dangerouslySetInnerHTML={{ __html: post.content_html || '' }} />

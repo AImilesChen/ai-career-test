@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { getArticleCover, getArticleCoverUrl } from '@/lib/blog/article-cover';
 import { getPublicPost } from '@/lib/server/blog';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const post = result.post;
   const ogTitle = post.og_title || post.seo_title;
   const ogDescription = post.og_description || post.meta_description;
-  const ogImage = post.og_image_url || post.cover_image_url;
+  const ogImage = getArticleCoverUrl(post.slug, post.og_image_url || post.cover_image_url);
   return {
     title: { absolute: post.seo_title },
     description: post.meta_description,
@@ -27,9 +28,10 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const result = await getPublicPost((await params).slug);
   if (result.status !== 200 || !result.post) notFound();
   const post = result.post;
+  const articleCover = getArticleCover(post.slug, post.cover_image_url);
   const articleSchema = {
     '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title,
-    description: post.meta_description, image: post.cover_image_url, datePublished: post.published_at,
+    description: post.meta_description, image: getArticleCoverUrl(post.slug, post.cover_image_url), datePublished: post.published_at,
     dateModified: post.updated_at, author: { '@type': 'Person', name: post.author_name },
     publisher: { '@type': 'Organization', name: 'AI Career Test', url: 'https://aicareertest.work' },
     mainEntityOfPage: `https://aicareertest.work/blog/${post.slug}`,
@@ -57,7 +59,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
               <p className="blog-reading-time">{post.word_count.toLocaleString('en-US')} words · {post.reading_time_minutes} min read</p>
               <p className="blog-byline">By {post.author_name} · Published {new Date(post.published_at).toLocaleDateString('en-US', { dateStyle: 'long' })}{post.updated_at !== post.published_at && <> · Updated {new Date(post.updated_at).toLocaleDateString('en-US', { dateStyle: 'long' })}</>}</p>
             </div>
-            <Image className="blog-cover" src={post.cover_image_url} alt={post.cover_image_alt} width={1200} height={675} unoptimized priority />
+            <Image className="blog-cover" src={articleCover} alt={post.cover_image_alt} width={1600} height={900} priority />
           </header>
           <div className="blog-prose" dangerouslySetInnerHTML={{ __html: post.content_html || '' }} />
           {post.sources.length > 0 && (

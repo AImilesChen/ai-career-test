@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
+import { getArticleCover } from '@/lib/blog/article-cover';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BLOG_CATEGORIES } from '@/lib/blog/contract';
@@ -56,7 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
           {data.posts.length ? data.posts.map((post) => (
             <article className="blog-card" key={post.id}>
               <Link className="blog-card-media" href={`/blog/${post.slug}`} tabIndex={-1} aria-hidden="true">
-                <Image src={post.cover_image_url} alt="" width={720} height={405} unoptimized />
+                <Image src={getArticleCover(post.slug, post.cover_image_url)} alt="" width={720} height={405} />
               </Link>
               <div className="blog-card-copy">
                 <p className="eyebrow">{post.category.name}</p>

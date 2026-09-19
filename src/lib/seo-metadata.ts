@@ -40,6 +40,30 @@ export function publicPageMetadata(input: {
   };
 }
 
+export function publicCatalogMetadata(input: {
+  title: string;
+  description: string;
+  path: '/careers' | '/interview-prep';
+  image: 'career' | 'interview';
+  searchParams: Record<string, string | string[] | undefined>;
+}): Metadata {
+  const pageValue = input.searchParams.page;
+  const pageText = typeof pageValue === 'string' ? pageValue : '';
+  const page = /^[1-9]\d{0,3}$/.test(pageText) && Number(pageText) <= 1000 ? Number(pageText) : 1;
+  const filterKeys = input.path === '/careers'
+    ? ['q', 'family', 'context', 'entry']
+    : ['q', 'career', 'competency', 'type'];
+  const filtered = filterKeys.some((key) => {
+    const value = input.searchParams[key];
+    return typeof value === 'string' && value.trim().length > 0;
+  });
+  const path = !filtered && page > 1 ? `${input.path}?page=${page}` : input.path;
+  const title = !filtered && page > 1 ? `${input.title} — Page ${page}` : input.title;
+  const metadata = publicPageMetadata({ title, description: input.description, path, image: input.image });
+  if (filtered) metadata.robots = { index: false, follow: true };
+  return metadata;
+}
+
 export function privatePageMetadata(title: string, description?: string): Metadata {
   return {
     title: { absolute: `${title} | AI Career Test` },

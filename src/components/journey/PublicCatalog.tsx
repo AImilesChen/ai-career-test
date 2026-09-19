@@ -46,12 +46,14 @@ function catalogPageHref(kind: 'career' | 'interview', filters: CatalogFilters, 
 export function PublicCatalogPage({ kind, items, filters = emptyFilters, page = 1, hasNext = false }: { kind: 'career' | 'interview'; items: Item[]; filters?: CatalogFilters; page?: number; hasNext?: boolean }) {
   const career = kind === 'career';
   const base = career ? '/careers' : '/interview-prep';
+  const hasActiveFilter = Object.entries(filters).some(([key, value]) => key !== 'page' && String(value || '').trim().length > 0);
+  const collectionPath = !hasActiveFilter && page > 1 ? `${base}?page=${page}` : base;
   const collectionSchema = collectionPageSchema({
     name: career ? 'Explore Career Paths' : 'Interview Preparation Library',
     description: career
       ? 'Browse reviewed career paths by career family, skills, work context, and entry considerations.'
       : 'Browse reviewed interview-preparation topics by role, competency, question type, and evidence prompts.',
-    path: base,
+    path: collectionPath,
     items: items.map((item) => ({
       name: String(item.title),
       description: String(item.summary || ''),

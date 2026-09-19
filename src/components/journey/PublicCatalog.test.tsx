@@ -54,6 +54,13 @@ describe('R3 Batch 2 public catalog copy and disclosure', () => {
     expect(html).toContain('<select name="type"');
   });
 
+  it('aligns paginated collection schema with the self-canonical page URL', () => {
+    const html = renderToStaticMarkup(<PublicCatalogPage kind="interview" items={[]} page={2} hasNext />);
+
+    expect(html).toContain('https://aicareertest.work/interview-prep?page=2');
+    expect(html).toContain('href="/interview-prep?page=3"');
+  });
+
   it('filters curated choices and submits only the selected role value', () => {
     const { container } = render(<PublicCatalogPage kind="interview" items={[]} />);
     const role = screen.getByRole('combobox', { name: 'Role' });

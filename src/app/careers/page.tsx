@@ -3,15 +3,14 @@ import { notFound } from 'next/navigation';
 import { PublicCatalogPage } from '@/components/journey/PublicCatalog';
 import { listPublicCatalog } from '@/lib/server/journey-catalog';
 import { JourneyError } from '@/lib/journey-contract';
-import { publicPageMetadata } from '@/lib/seo-metadata';
+import { publicCatalogMetadata } from '@/lib/seo-metadata';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = publicPageMetadata({
-  title: 'Explore Career Paths — Tasks, Skills & Entry Routes',
-  description: 'Browse reviewed career paths by career family, skills, work context, and entry considerations.',
-  path: '/careers',
-  image: 'career',
-});
+const title = 'Explore Career Paths — Tasks, Skills & Entry Routes';
+const description = 'Browse reviewed career paths by career family, skills, work context, and entry considerations.';
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<Metadata> {
+  return publicCatalogMetadata({ title, description, path: '/careers', image: 'career', searchParams: await searchParams });
+}
 async function load(input: Record<string, string | undefined>) {
   try { return { state: 'ready' as const, data: await listPublicCatalog('career', input) }; }
   catch (error) {
@@ -25,5 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const input = Object.fromEntries(Object.entries(raw).filter((item): item is [string, string] => typeof item[1] === 'string'));
   const value = await load(input);
   if (value.state !== 'ready') notFound();
+  const hasActiveFilter = Object.entries(value.data.filters).some(([key, filterValue]) => key !== 'page' && String(filterValue || '').trim().length > 0);
+  if (value.data.page > 1 && !hasActiveFilter && value.data.items.length === 0) notFound();
   return <PublicCatalogPage kind="career" items={value.data.items} filters={value.data.filters} page={value.data.page} hasNext={value.data.hasNext} />;
 }

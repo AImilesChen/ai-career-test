@@ -1,8 +1,54 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import Home from './page';
 import { top, sample } from '@/components/home/Sample';
+import { HomeNav } from '@/components/home/Interactive';
+import { vi } from 'vitest';
+vi.mock('@/components/AuthControls', () => ({ AuthControls: () => <button>Sign in</button> }));
+
 describe('Home page', () => {
+  it('keeps tools reachable in the live home header and in the directory', () => {
+    render(
+      <>
+        <HomeNav />
+        <Home />
+      </>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'ATS Resume Checker' })).toHaveAttribute(
+      'href',
+      '/ats-resume-checker',
+    );
+    for (const path of ['/pricing', '/blog'])
+      expect(nav.querySelector('a[href="' + path + '"]')).toBeTruthy();
+    const trigger = within(nav).getByRole('button', { name: 'Career tools' });
+    fireEvent.click(trigger);
+    const menu = document.getElementById('tool-panel')!;
+    expect(menu).toBeVisible();
+    const directory = screen.getByRole('region', { name: 'Career tools' });
+    for (const path of [
+      '/ats-resume-checker',
+      '/resume-templates',
+      '/workspace/resumes/new',
+      '/workspace/cover-letters/new',
+      '/interview-prep',
+      '/workspace/interview-practice/new',
+      '/workspace/mock-interviews/new',
+      '/workspace/negotiations/new',
+      '/careers',
+      '/growth',
+      '/coach',
+      '/job-feed',
+      '/workspace?tab=tools#career-toolkit',
+    ]) {
+      for (const area of [menu, directory]) {
+        expect(area.querySelector('a[href="' + path + '"]')).toBeVisible();
+      }
+    }
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(menu).not.toBeVisible();
+    expect(trigger).toHaveFocus();
+  });
   it('shows a reproducible assessment example beside a single test action', () => {
     const { container } = render(<Home />);
     const hero = within(screen.getByRole('region', { name: 'Free Career Test' }));

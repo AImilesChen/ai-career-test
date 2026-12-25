@@ -2182,3 +2182,204 @@ body:has(.career-home) .feedback-trigger {
     font-size: 18px;
   }
 }
+/* Product navigation and the permanent, crawlable directory use the same links. */
+.career-home .nav #links {
+  margin: 0;
+  gap: clamp(14px, 1.6vw, 26px);
+  white-space: nowrap;
+}
+.career-home .nav #links > a,
+.career-home .home-dropdown > button {
+  font-size: 15px;
+  font-weight: 650;
+  padding-block: 11px;
+}
+.career-home .home-dropdown > button:after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px 9px;
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(45deg);
+}
+.career-home .home-dropdown > button[aria-expanded='true']:after {
+  transform: rotate(225deg);
+  margin-bottom: 0;
+}
+.career-home #links > .home-checker,
+.career-home .home-dropdown > button:hover,
+.career-home #tool-panel > a {
+  color: var(--pine);
+}
+.career-home #tool-panel {
+  position: absolute;
+  top: calc(100% - 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(900px, 94vw);
+  background: white;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px #092f2626;
+  padding: 24px 28px 14px;
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
+}
+.career-home #tool-panel > a {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+  justify-content: flex-end;
+}
+.career-home .home-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+.career-home .home-tools strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  letter-spacing: -0.026em;
+  font-size: 18px;
+}
+.career-home .home-tools strong svg {
+  color: var(--pine);
+}
+.career-home .home-tools a,
+.career-home .nav .home-tools a {
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  font-weight: 520;
+  font-size: 16px;
+  padding: 8px 0;
+}
+.career-home .home-tools a:hover,
+.career-home .nav #links a:hover {
+  color: var(--pine);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.career-home .tool-directory {
+  background: var(--mint);
+}
+.career-home .tool-directory p {
+  max-width: 720px;
+  margin: 18px 0 32px;
+}
+.career-home .tool-directory .home-tools > div {
+  border-top: 1px solid #b9d1bc;
+  padding-top: 22px;
+}
+.career-home .tool-directory .home-tools strong {
+  font-size: 21px;
+}
+.career-home #menu {
+  order: 3;
+}
+@media (max-width: 1530px) {
+  .career-home .signin .account-name,
+  .career-home .signin .auth-controls-signed-in > a {
+    display: none;
+  }
+}
+@media (min-width: 1051px) and (max-width: 1360px) {
+  .career-home #links > a[href='#careers'],
+  .career-home #links > a[href='#faq'] {
+    display: none;
+  }
+  .career-home .nav .brand {
+    font-size: 21px;
+  }
+}
+@media (max-width: 1050px) {
+  .career-home .signin {
+    margin-left: auto;
+  }
+  .career-home #menu {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 32px;
+  }
+  .career-home .nav {
+    gap: clamp(9px, 3vw, 14px);
+  }
+  .career-home .nav #links {
+    display: none;
+    position: absolute;
+    top: calc(100% - 5px);
+    right: 4%;
+    width: min(92%, 355px);
+    max-height: calc(100dvh - 94px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 18px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: white;
+    box-shadow: 0 14px 32px #092f2626;
+  }
+  .career-home .nav.open #links {
+    display: block;
+  }
+  .career-home .nav #links > a,
+  .career-home .home-dropdown > button {
+    font-size: 16px;
+    padding: 11px 4px;
+    width: 100%;
+  }
+  .career-home .home-dropdown > button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .career-home #tool-panel {
+    position: static;
+    width: auto;
+    transform: none;
+    background: var(--mint);
+    border-radius: 12px;
+    padding: 14px;
+    border: 0;
+    box-shadow: none;
+    max-height: none;
+    overflow: visible;
+    white-space: normal;
+  }
+  .career-home #tool-panel .home-tools {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .career-home #tool-panel .home-tools strong {
+    font-size: 16px;
+    margin-bottom: 3px;
+  }
+  .career-home #tool-panel a {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 800px) {
+  .career-home .tool-directory .home-tools {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .career-home .tool-directory .home-tools a {
+    min-height: 44px;
+  }
+  .career-home .tool-directory .sectionline .inline {
+    margin: 0;
+  }
+  .career-home .tool-directory .sectionline {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+}

@@ -1,23 +1,37 @@
-import React from 'react';
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import Home from './page';
-
-describe('homepage P1 hero shortcuts', () => {
-  it('offers three free task shortcuts before sign-in or entitlement checks', () => {
-    render(<Home />);
-
-    const shortcuts = screen.getByRole('navigation', { name: 'Free career resources' });
-    const expected = [
-      ['Explore Careers', '/careers'],
-      ['Interview Prep', '/interview-prep'],
-      ['Resume Templates', '/resume-templates'],
-    ] as const;
-
-    expect(within(shortcuts).getAllByRole('link')).toHaveLength(3);
-    expect(within(shortcuts).getAllByText('Free')).toHaveLength(3);
-    for (const [name, href] of expected) {
-      expect(within(shortcuts).getByRole('link', { name: new RegExp(name, 'i') })).toHaveAttribute('href', href);
-    }
+import { top, sample } from '@/components/home/Sample';
+describe('Home page', () => {
+  it('shows a reproducible assessment example beside a single test action', () => {
+    const { container } = render(<Home />);
+    const hero = within(screen.getByRole('region', { name: 'Free Career Test' }));
+    expect(container.querySelectorAll('h1')).toHaveLength(1);
+    expect(hero.getAllByRole('link')).toHaveLength(1);
+    expect(hero.getByRole('link', { name: 'Start Free Career Test' })).toHaveAttribute('href', '/test');
+    const card = hero.getByRole('figure', { name: 'Example career match' });
+    expect(card).toHaveTextContent(top.title);
+    expect(card).toHaveTextContent(top.matchScore + '/100');
+    expect(top.title).toBe('Research Analyst');
+    expect(sample.careerMatches.map((m) => m.matchScore)).toEqual([91, 89, 88, 86, 85]);
+    expect(container.querySelectorAll('.category')).toHaveLength(8);
+    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(screen.getByRole('link', { name: 'View Sample Report' })).toHaveAttribute(
+      'href',
+      '/report/sample',
+    );
+  });
+  it('keeps the FAQ markup in sync with on-page answers and preserves the free offer', () => {
+    const { container } = render(<Home />);
+    const json = Array.from(container.querySelectorAll('script[type="application/ld+json"]'), (s) =>
+      JSON.parse(s.textContent || '{}'),
+    );
+    expect(json.find((x) => x['@type'] === 'WebApplication').offers.price).toBe('0.00');
+    const list = Array.from(container.querySelectorAll('.answers details'), (d) => ({
+      name: d.querySelector('summary')?.textContent,
+      acceptedAnswer: { text: d.querySelector('p')?.textContent },
+    }));
+    expect(list).toHaveLength(11);
+    expect(json.find((x) => x['@type'] === 'FAQPage').mainEntity).toMatchObject(list);
   });
 });

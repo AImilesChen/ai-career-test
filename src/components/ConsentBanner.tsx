@@ -19,7 +19,8 @@ function restorePageFocus(invoker?: HTMLElement | null) {
   (invoker?.isConnected ? invoker : preferred || fallback)?.focus();
 }
 
-export function ConsentBanner() {
+export function ConsentBanner({ inline = false }: { inline?: boolean }) {
+  const [requested, setRequested] = useState(false);
   const [consent, setConsent] = useState<ConsentState | null>(null);
   const [managing, setManaging] = useState(false);
   const [analytics, setAnalytics] = useState(false);
@@ -35,6 +36,7 @@ export function ConsentBanner() {
 
     function reopen() {
       const current = parseConsent(localStorage.getItem(CONSENT_STORAGE_KEY));
+      setRequested(true);
       invokerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setAnalytics(current.analytics);
       setManaging(false);
@@ -45,7 +47,8 @@ export function ConsentBanner() {
     return () => window.removeEventListener(CONSENT_OPEN_EVENT, reopen);
   }, []);
 
-  const open = Boolean(consent && !consent.decided);
+  const pending = Boolean(consent && !consent.decided);
+  const open = pending && (!inline || requested || managing);
 
   useEffect(() => {
     if (!open) return;
@@ -59,8 +62,9 @@ export function ConsentBanner() {
   function save(value: ConsentState) {
     localStorage.setItem(CONSENT_STORAGE_KEY, serializeConsent(value));
     window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: value }));
-    restorePageFocus(invokerRef.current);
+    if (open) restorePageFocus(invokerRef.current);
     invokerRef.current = null;
+    setRequested(false);
     setConsent(value);
     setManaging(false);
   }
@@ -108,7 +112,17 @@ export function ConsentBanner() {
     }
   }
 
-  if (!open) return null;
+  if (!pending) return null;
+  if (!open) return (
+    <aside className="cc-consent" aria-label="Cookie choices">
+      <p>Analytics are off unless you accept. <Link href="/cookie-policy" prefetch={false}>Cookie policy</Link></p>
+      <div>
+        <button onClick={reject}>Reject non-essential</button>
+        <button onClick={event => { invokerRef.current = event.currentTarget; setManaging(true); }}>Manage choices</button>
+        <button onClick={() => save({ analytics: true, decided: true })}>Accept all</button>
+      </div>
+    </aside>
+  );
 
   return (
     <>

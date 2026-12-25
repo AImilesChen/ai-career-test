@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { HomeNav } from './home/Interactive';
+import { ConsentBanner } from './ConsentBanner';
 import { Header } from './Header';
 import { Footer } from './Footer';
 import { SessionProvider } from './SessionProvider';
@@ -74,10 +76,11 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
   const mode = routeMode(pathname);
   return (
     <SessionProvider>
-      {mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <Suspense fallback={<WorkspaceBar pathname={pathname} workspaceTab={null} />}><WorkspaceBarWithTab pathname={pathname} /></Suspense>}
+      {pathname === '/' ? <HomeNav /> : mode === 'public' ? <Header /> : mode === 'assessment' ? <AssessmentBar /> : <Suspense fallback={<WorkspaceBar pathname={pathname} workspaceTab={null} />}><WorkspaceBarWithTab pathname={pathname} /></Suspense>}
       <div id="route-content">{children}</div>
       {mode === 'public' && <div id="route-footer"><Footer /></div>}
       {mode === 'workspace' && <Suspense fallback={<WorkspaceMobileNav pathname={pathname} workspaceTab={null} />}><WorkspaceMobileNavWithTab pathname={pathname} /></Suspense>}
+      <ConsentBanner inline={pathname === '/'} />
     </SessionProvider>
   );
 }

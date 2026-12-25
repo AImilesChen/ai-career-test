@@ -1,0 +1,6 @@
+AI Career Test | Career library examples
+Includes information from the O*NET® 31.1 Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA).
+https://www.onetcenter.org/database.html
+Used under the Creative Commons Attribution 4.0 International license.
+https://creativecommons.org/licenses/by/4.0/
+AI Career Test selected occupational descriptions and grouped them by career area. USDOL/ETA has not approved, endorsed, or tested these modifications. O*NET® is a trademark of USDOL/ETA.

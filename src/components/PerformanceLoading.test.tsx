@@ -31,12 +31,12 @@ beforeEach(() => {
 describe('performance loading contracts', () => {
   it('keeps only the primary assessment CTA eligible for automatic hero prefetch', () => {
     render(<Home />);
-    const hero = screen.getByRole('heading', { name: 'Free Career Test to Find a Direction That Fits You' }).closest('section');
+    const hero = screen.getByRole('heading', { name: 'Free Career Test' }).closest('section');
     expect(hero).not.toBeNull();
     expect(within(hero!).getByRole('link', { name: 'Start Free Career Test' })).toHaveAttribute('data-prefetch', 'default');
-    expect(within(hero!).getByRole('link', { name: 'See a sample report' })).toHaveAttribute('data-prefetch', 'false');
-    for (const name of [/Explore Careers/, /Interview Prep/, /Resume Templates/, /Open Career Growth Workspace/]) {
-      expect(within(hero!).getByRole('link', { name })).toHaveAttribute('data-prefetch', 'false');
+    expect(within(hero!).getAllByRole('link')).toHaveLength(1);
+    for(const link of screen.getAllByRole('link').filter(a=>a.getAttribute('href')?.startsWith('/') && !hero!.contains(a))){
+      expect(link).toHaveAttribute('data-prefetch','false');
     }
   });
 

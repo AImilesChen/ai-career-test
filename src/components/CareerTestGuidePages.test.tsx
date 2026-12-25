@@ -47,26 +47,13 @@ describe('P2 Career Test tutorial cluster', () => {
     expect(careerTestGuidePaths.every((path) => urls.includes(`https://aicareertest.work${path}`))).toBe(true);
   });
 
-  it('makes each home-page guide card one explicit, stage-guided article link', () => {
+  it('links to three relevant published career test guides on the homepage', () => {
     render(<Home />);
-    const section = screen.getByRole('heading', { level: 2, name: 'Career Test Guides' }).closest('section');
-    expect(section).not.toBeNull();
-    const guideSection = section as HTMLElement;
-    expect(within(guideSection).getByText('Choose the guide that matches where you are: before, during, or after your career test.')).toBeInTheDocument();
-
-    const links = within(guideSection).getAllByRole('link');
-    expect(links).toHaveLength(6);
-    links.forEach((link, index) => {
-      const guide = careerTestGuides[index];
-      expect(link).toHaveClass('career-guide-card');
-      expect(link).toHaveAttribute('href', `/resources/career-test/${guide.slug}`);
-      expect(link).toHaveAttribute('aria-label', `${guide.h1} — Read guide`);
-      expect(link.querySelector('article')).not.toBeNull();
-      expect(within(link).getByText(guide.stage)).toBeInTheDocument();
-      expect(within(link).getByRole('heading', { level: 3, name: guide.h1 })).toBeInTheDocument();
-      expect(within(link).getByText(guide.description)).toBeInTheDocument();
-      expect(within(link).getByText('Read guide')).toBeInTheDocument();
-    });
+    const guides=screen.getByRole('heading',{level:3,name:'Career test guides'}).closest('aside')!;
+    const links=within(guides).getAllByRole('link');
+    expect(links).toHaveLength(3);
+    expect(links.map(link=>link.getAttribute('href'))).toEqual(['how-to-answer-career-test-questions','how-to-interpret-career-test-results','what-to-do-after-a-career-test'].map(slug=>'/resources/career-test/'+slug));
+    for(const link of links) expect(careerTestGuidePaths).toContain(link.getAttribute('href'));
   });
 
   it('defines visible hover, focus, pressed, and reduced-motion states for the whole card', async () => {

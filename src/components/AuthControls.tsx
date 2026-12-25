@@ -8,7 +8,7 @@ import { useSessionState } from './SessionProvider';
 
 const AUTH_FLOW_KEY = 'ai-career-test-auth-flow';
 
-export function AuthControls() {
+export function AuthControls({ compact = false }: { compact?: boolean }) {
   const { session, status: state, setSession } = useSessionState();
   const user = session?.user ?? null;
   const [message, setMessage] = useState('');
@@ -93,6 +93,7 @@ export function AuthControls() {
             <div className="account-menu-panel" id="account-menu-panel" aria-label="Account actions">
               <span>Signed in as {displayName}</span>
               <small>{user.email}</small>
+              {compact && <Link href="/workspace">My reports</Link>}
               {capabilities?.fullSiteAdmin && <Link href="/admin">Admin Console</Link>}
               {capabilities?.blog.canView && <Link href="/admin/blog">Blog CMS</Link>}
               {(capabilities?.blog.roles.includes('editor') || capabilities?.blog.roles.includes('admin')) && <Link href="/admin/blog/posts/new">New article</Link>}
@@ -108,7 +109,7 @@ export function AuthControls() {
   return (
     <div className="auth-controls">
       <button className="auth-sign-in" onClick={signIn}>Sign in</button>
-      <Link className="btn btn-primary" href="/test">Start Free Test</Link>
+      {!compact && <Link className="btn btn-primary" href="/test">Start Free Test</Link>}
       {message && <span role="alert" className="error">{message}</span>}
     </div>
   );

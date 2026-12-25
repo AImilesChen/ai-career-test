@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
-import { ConsentBanner } from '@/components/ConsentBanner';
 import { FeedbackWidget } from '@/components/FeedbackWidget';
 import { siteUrl } from '@/lib/content';
 
@@ -42,13 +41,12 @@ const websiteSchema = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body>
         <a className="skip" href="#main">Skip to content</a>
         <RouteChrome>{children}</RouteChrome>
         <FeedbackWidget />
         <ConsentAnalytics />
-        <ConsentBanner />
         <script type="application/ld+json">{JSON.stringify([websiteSchema, organizationSchema])}</script>
       </body>
     </html>

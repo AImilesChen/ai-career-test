@@ -16,13 +16,13 @@ describe('P0 SEO core pages', () => {
     const { container } = render(<Home />);
 
     expect(screen.getByRole('heading', { level: 1, name: /Free Career Test/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'What is an AI career test?' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'How the career test works' })).toBeInTheDocument();
     expect(screen.getByText('What does the free career test measure?')).toBeInTheDocument();
     const schemas = Array.from(container.querySelectorAll('script[type="application/ld+json"]')).map((node) => node.textContent || '').join(' ');
     expect(schemas).toContain('WebApplication');
     expect(schemas).toContain('FAQPage');
     expect(homeMetadata).toMatchObject({
-      title: { absolute: 'Free Career Test — Explore Your Career Direction' },
+      title: { absolute: 'Free Career Test – Find Your Top 5 Career Matches' },
       description: expect.stringContaining('free career test'),
       alternates: { canonical: '/' },
     });

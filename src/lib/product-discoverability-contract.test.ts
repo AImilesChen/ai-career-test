@@ -11,7 +11,7 @@ describe('product discoverability and offer contract', () => {
     for (const label of ['Everything in Full Career Report', 'Resume Builder', 'Cover Letter Builder', 'Interview Practice', 'Text Mock Interviews', 'Negotiation Planner', 'Resume Templates']) {
       expect(pricing).toContain(label);
     }
-    for (const inherited of ['Full HTML/PDF career report', '5 structured Career Coach sessions', 'Job Feed for matched career directions']) {
+    for (const inherited of ['Read your career report online and download the PDF', '5 structured Career Coach sessions', 'Job Feed for matched career directions']) {
       expect(pricing.split(inherited)).toHaveLength(3);
     }
     expect(pricing).toContain('after activating the included 90-day Career Growth plan');

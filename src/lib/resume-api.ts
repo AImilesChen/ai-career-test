@@ -8,7 +8,7 @@ export type ResumeScanStatus = 'upload_ready' | 'uploading' | 'quarantined' | 'p
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
 export type EvidenceItem = { id: string; label: string; state: EvidenceState; rationale: string; resumeSpanIds?: string[]; jdRequirementId?: string };
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
-export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: 4; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: 3; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: 5 };
+export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: number; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: number };
 export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
@@ -78,16 +78,19 @@ function mapUsage(value: unknown): Partial<ResumeUsage> | undefined {
   function pair(key: string, expected: number): { used: number; limit: number } | undefined {
     const item = row[key]; if (!item || typeof item !== 'object') return undefined;
     const quota = item as JsonRecord;
-    return typeof quota.used === 'number' && quota.limit === expected ? { used: quota.used, limit: expected } : undefined;
+    return typeof quota.used === 'number' && Number.isSafeInteger(quota.used) && quota.used >= 0 &&
+      typeof quota.limit === 'number' && Number.isSafeInteger(quota.limit) && quota.limit >= quota.used &&
+      (['atsScans','tailoring','exports'].includes(key) || quota.limit === expected)
+      ? { used: quota.used, limit: quota.limit } : undefined;
   }
   const anonymous = pair('anonymousScans', 1), scans = pair('atsScans', 4), roles = pair('roleSlots', 1), tailoring = pair('tailoring', 3), rescans = pair('rescans', 3), exports = pair('exports', 5);
   return {
     ...(anonymous && { anonymousScans: anonymous.used, anonymousScanLimit: 1 as const }),
-    ...(scans && { atsScans: scans.used, atsScanLimit: 4 as const }),
+    ...(scans && { atsScans: scans.used, atsScanLimit: scans.limit }),
     ...(roles && { roleSlots: roles.used, roleSlotLimit: 1 as const }),
-    ...(tailoring && { tailoring: tailoring.used, tailoringLimit: 3 as const }),
+    ...(tailoring && { tailoring: tailoring.used, tailoringLimit: tailoring.limit }),
     ...(rescans && { rescans: rescans.used, rescanLimit: 3 as const }),
-    ...(exports && { exports: exports.used, exportLimit: 5 as const }),
+    ...(exports && { exports: exports.used, exportLimit: exports.limit }),
   };
 }
 function mapScan(value: unknown): ResumeScan {

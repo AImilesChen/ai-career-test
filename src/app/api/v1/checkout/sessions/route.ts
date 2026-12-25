@@ -1,3 +1,4 @@
+import { checkoutGate, checkoutDecision } from '@/lib/server/purchase-policy';
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { createCheckoutSession, expireStripeCheckoutSession, findOrCreateOrderByCheckoutSessionId, getPendingAddonOrderForEntitlement, getStripeCheckoutSessionState, updateOrderFromStripeWebhook } from '@/lib/server/orders';
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     return errorResponse('Assessment ID is required.', 400, 'assessment_id_required');
   }
   const belongs = session.userId
-    ? await assessmentBelongsToUser(body.assessmentId, session.userId)
+    ? await assessmentBelongsToUser(body.assessmentId, session.userId, true)
     : await assessmentBelongsToSession(body.assessmentId, session.id);
   if (!belongs) return errorResponse('Assessment does not belong to this session.', 403, 'forbidden');
 
@@ -83,10 +84,23 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
   }
 
+  if (body.plan !== 'report_to_resume_addon' && body.originalOrderId !== undefined) {
+    return errorResponse('Unexpected original order.', 400, 'invalid_order');
+  }
+  let releaseGate: (() => Promise<void>) | null = null;
   const key = checkoutRequestKey(session.userId || session.id, body.assessmentId, body.plan, body.originalOrderId, idempotencyKey);
   let claimToken: string | null = null;
   try {
     const nowEpoch = Math.floor(Date.now() / 1000);
+    const owner = session.userId!;
+    releaseGate = await checkoutGate(env().DB, owner, body.assessmentId, nowEpoch);
+    if (!releaseGate) return errorResponse('Checkout is already being created.', 409, 'request_in_progress');
+    const decision = await checkoutDecision(env().DB, owner, body.assessmentId, body.plan, body.originalOrderId,
+      getStripeCheckoutSessionState, id => updateOrderFromStripeWebhook(id, 'expired'));
+    if (typeof decision === 'object') return jsonResponse(decision, { headers: corsHeaders() });
+    if (decision === 'already_owned') return errorResponse('You already own this purchase for this test. Find it in My Reports.', 409, decision);
+    if (decision === 'upgrade_available') return errorResponse('Your report qualifies for the $10 upgrade. Open My Reports to upgrade.', 409, decision);
+    if (decision !== 'create') return errorResponse('An earlier checkout is open or processing. Finish it or wait for it to expire.', 409, decision);
     const existing = await env().DB.prepare('SELECT response, created_at, claim_token, stripe_token, stripe_expires_at, stripe_original_order_id FROM idempotency_keys WHERE key = ?').bind(key).first();
     let replaceExisting = false;
     let completedClaim = false;
@@ -98,49 +112,12 @@ export async function POST(request: NextRequest): Promise<Response> {
     if (existing?.response) {
       completedClaim = true;
       const replay = JSON.parse(String(existing.response)) as CheckoutReplay;
-      if (body.plan === 'report_to_resume_addon' && replay.checkoutSessionId) {
-        if (!replay.url) {
-          const stripeSession = await getStripeCheckoutSessionState(replay.checkoutSessionId);
-          if (stripeSession?.status === 'open' && stripeSession.url) {
-            replay.url = stripeSession.url;
-            await env().DB.prepare('UPDATE idempotency_keys SET response = ? WHERE key = ? AND response = ?')
-              .bind(JSON.stringify(replay), key, String(existing.response))
-              .run();
-          } else if (stripeSession?.status === 'expired') {
-            await updateOrderFromStripeWebhook(replay.checkoutSessionId, 'expired');
-            replaceExisting = true;
-          } else {
-            return errorResponse('Previous checkout is still processing.', 409, 'prior_checkout_processing');
-          }
-        }
-        const switchedBaseOrder = Boolean(replay.originalOrderId && replay.originalOrderId !== body.originalOrderId);
-        if (switchedBaseOrder && session.userId) {
-          const storedEligibility = await getAddonEligibility(session.userId, body.assessmentId, replay.originalOrderId as string);
-          if (!storedEligibility.eligible) {
-            const stripeSession = await getStripeCheckoutSessionState(replay.checkoutSessionId);
-            if (stripeSession?.status === 'open') {
-              const expired = await expireStripeCheckoutSession(replay.checkoutSessionId);
-              if (!expired) return errorResponse('Previous checkout is still processing.', 409, 'prior_checkout_processing');
-              await updateOrderFromStripeWebhook(replay.checkoutSessionId, 'expired');
-              replaceExisting = true;
-            } else if (stripeSession?.status === 'expired') {
-              await updateOrderFromStripeWebhook(replay.checkoutSessionId, 'expired');
-              replaceExisting = true;
-            } else {
-              return errorResponse('Previous checkout is still processing.', 409, 'prior_checkout_processing');
-            }
-          }
-        }
-        if (!replaceExisting && nowEpoch - Number(existing.created_at || 0) >= ADDON_REPLAY_SECONDS) {
-          const stripeSession = await getStripeCheckoutSessionState(replay.checkoutSessionId);
-          if (stripeSession?.status === 'expired') {
-            await updateOrderFromStripeWebhook(replay.checkoutSessionId, 'expired');
-            replaceExisting = true;
-          }
-        }
-      }
-      if (!replaceExisting && replay.url) return jsonResponse({ url: replay.url }, { headers: corsHeaders() });
-      if (!replaceExisting) return errorResponse('Previous checkout is still processing.', 409, 'prior_checkout_processing');
+      // Open sessions were verified and returned above. Never replay an old URL blindly.
+      if (replay.checkoutSessionId) {
+        const previous = await getStripeCheckoutSessionState(replay.checkoutSessionId);
+        if (previous?.status !== 'expired') return errorResponse('Previous checkout is still processing.', 409, 'prior_checkout_processing');
+        replaceExisting = true;
+      } else return errorResponse('Cannot verify previous checkout.', 409, 'prior_checkout_processing');
     } else if (existing) {
       replaceExisting = shouldReplaceAddonClaim(Number(existing.created_at || 0), false, nowEpoch);
       if (!replaceExisting) return errorResponse('Checkout is already being created.', 409, 'request_in_progress');
@@ -260,6 +237,9 @@ export async function POST(request: NextRequest): Promise<Response> {
       }
     }
     return errorResponse('Checkout is temporarily unavailable.', 502, 'checkout_failed');
+  } finally {
+    // Token-scoped release. The lease expires even after a Worker interruption.
+    if (releaseGate) await releaseGate().catch(() => undefined);
   }
 }
 

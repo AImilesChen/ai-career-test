@@ -60,6 +60,8 @@ export function AuthControls({ compact = false }: { compact?: boolean }) {
     setMessage('');
     try {
       await api.logout();
+      try { sessionStorage.removeItem('career:scan-return'); sessionStorage.removeItem('career:activation-return'); } catch { /* Storage may be disabled. */ }
+      if (/^\/(workspace|results|growth|checkout|coach|job-feed|ats-resume-checker)(\/|$)/.test(window.location.pathname)) window.location.replace('/');
       setAccountOpen(false);
       setSession({ user: null, access: { resumeDirectionPack: 'required' } });
     } catch (error) {

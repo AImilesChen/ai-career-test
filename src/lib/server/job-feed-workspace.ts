@@ -80,7 +80,7 @@ export async function saveJobFeedAction(request: Request) {
 export async function listSavedJobs(request: Request) {
   const session = await owner(request);
   const rows = await env().DB.prepare(`SELECT j.* FROM job_feed_workspace_items j WHERE j.user_id=? AND j.preference='saved'
-    AND EXISTS (SELECT 1 FROM orders o WHERE o.user_id=j.user_id AND o.assessment_id=j.assessment_id AND o.status='fulfilled' AND o.entitlement='active' AND o.plan IN ('report','resume','report_to_resume_addon')) ORDER BY j.updated_at DESC`).bind(session.userId).all() as { results: Row[] };
+    AND EXISTS (SELECT 1 FROM orders o WHERE o.user_id=j.user_id AND o.assessment_id=j.assessment_id AND o.status='fulfilled' AND o.entitlement='active' AND o.plan IN ('report','resume') AND EXISTS (SELECT 1 FROM assessments a WHERE a.id=o.assessment_id AND a.user_id=o.user_id)) ORDER BY j.updated_at DESC`).bind(session.userId).all() as { results: Row[] };
   return { items: rows.results.map(dto) };
 }
 
@@ -90,7 +90,7 @@ export async function updateSavedJobStatus(request: Request, id: string) {
   const status = body?.applicationStatus;
   if (typeof status !== 'string' || !STATUSES.has(status)) fail('Application status is invalid.', 400, 'invalid_application_status');
   const result = await env().DB.prepare(`UPDATE job_feed_workspace_items SET application_status=?,updated_at=? WHERE id=? AND user_id=? AND preference='saved'
-    AND EXISTS (SELECT 1 FROM orders o WHERE o.user_id=job_feed_workspace_items.user_id AND o.assessment_id=job_feed_workspace_items.assessment_id AND o.status='fulfilled' AND o.entitlement='active' AND o.plan IN ('report','resume','report_to_resume_addon'))`).bind(status, new Date().toISOString(), id, session.userId).run();
+    AND EXISTS (SELECT 1 FROM orders o WHERE o.user_id=job_feed_workspace_items.user_id AND o.assessment_id=job_feed_workspace_items.assessment_id AND o.status='fulfilled' AND o.entitlement='active' AND o.plan IN ('report','resume') AND EXISTS (SELECT 1 FROM assessments a WHERE a.id=o.assessment_id AND a.user_id=o.user_id))`).bind(status, new Date().toISOString(), id, session.userId).run();
   if (!result.meta?.changes) fail('Saved job was not found.', 404, 'saved_job_not_found');
   const row = await env().DB.prepare('SELECT * FROM job_feed_workspace_items WHERE id=? AND user_id=?').bind(id, session.userId).first() as Row | null;
   if (!row) fail('Saved job could not be read.', 500, 'saved_job_read_failed');

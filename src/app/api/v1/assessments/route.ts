@@ -1,3 +1,4 @@
+import { resultHistory } from '@/lib/server/result-history';
 import { NextRequest } from 'next/server';
 import { getSession, createAnonymousSession, signSession, createSessionCookieHeader } from '@/lib/server/session';
 import { createAssessment } from '@/lib/server/assessments';
@@ -5,6 +6,14 @@ import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/s
 import { checkRateLimit, rateLimitKey, acquireIdempotencyKey, storeIdempotencyResponse } from '@/lib/server/ratelimit';
 import { validateCompleteAnswers } from '@/lib/questions';
 
+
+export async function GET(request: NextRequest): Promise<Response> {
+  const session = await getSession(request as unknown as Request);
+  return jsonResponse({
+    signedIn: Boolean(session?.userId),
+    results: session ? await resultHistory(session) : [],
+  }, { headers: { ...corsHeaders(), 'Cache-Control': 'private, no-store' } });
+}
 
 export async function POST(request: NextRequest): Promise<Response> {
   if (request.method === 'OPTIONS') return handleOptions();

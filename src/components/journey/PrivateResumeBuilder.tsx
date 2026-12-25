@@ -1,4 +1,5 @@
 'use client';
+import { rememberTool } from './ResumeAfterActivation';
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -102,6 +103,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 function ResumeError({ error, returnTo }: { error: ApiError; returnTo: string }) {
   if (error.code === 'AUTH_REQUIRED') return <section className="resume-state" role="alert"><h1>Sign in to use your private Resume Builder.</h1><p>Drafts, evidence, versions, and exports stay private to your account.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
+  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="resume-state"><h1>Activate your included plan</h1><p>Start your plan to use this tool. No additional payment is required.</p><Link className="btn btn-primary" href="/growth" onClick={() => rememberTool(returnTo)}>Open Career Growth</Link></section>;
+  if (error.code === 'FEATURE_NOT_INCLUDED') return <section className="resume-state"><h1>Resume Direction Pack required</h1><Link className="btn btn-primary" href="/pricing">View plans</Link></section>;
   return <section className="resume-state" role="alert"><h1>Resume Builder is unavailable.</h1><p>{journeyErrorMessage(error, 'Resume Builder could not be loaded.')}</p><Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></section>;
 }
 
@@ -371,7 +374,7 @@ export function NewResumeProject() {
   }
 
   const authError = submitError?.code === 'AUTH_REQUIRED' ? submitError : loadError?.code === 'AUTH_REQUIRED' ? loadError : null;
-  if (authError) return <main id="main" className="resume-shell"><ResumeError error={authError} returnTo={`/workspace/resumes/new?template=${selectedTemplate}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`} /></main>;
+  if (authError) return <main id="main" className="resume-shell"><ResumeError error={authError} returnTo={`/workspace/resumes/new?template=${selectedTemplate}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}${requestedTarget ? `&target=${encodeURIComponent(requestedTarget)}` : ''}`} /></main>;
 
   const careerTargets = targets.filter((item) => item.targetType === 'career');
   const jobTargets = targets.filter((item) => item.targetType === 'job');

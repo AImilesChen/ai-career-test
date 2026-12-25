@@ -4,12 +4,16 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, type Session, type WorkspaceAccess, type WorkspaceCapabilityState } from '@/lib/api';
+import { rememberTool } from '../journey/ResumeAfterActivation';
+import { ResultList, useResultHistory } from '../TaskFlow';
+import { bindScanReturn, clearScanReturn, ScanHistory, useScans } from './ScanAccess';
 import { deriveWorkspaceStatusModel, type ResumePackState, type WorkspaceResource } from './workspace-status';
 
 type Tab = 'reports' | 'tools' | 'resume' | 'growth' | 'coach' | 'jobs';
 type PurchaseState = 'Paid' | 'Refunded' | 'Pending' | 'Failed' | 'Revoked';
 
 function purchaseState(resource: WorkspaceResource): PurchaseState {
+  if (resource.refundStatus === 'processing' || resource.refundStatus === 'pending') return 'Pending';
   if (resource.status === 'refunded') return 'Refunded';
   if (resource.status === 'failed') return 'Failed';
   if (resource.entitlement === 'revoked') return 'Revoked';
@@ -85,8 +89,8 @@ function PurchaseDetails({ report, addon, accountEmail }: { report: WorkspaceRes
 
 type AddonEligibility = { eligible: boolean; expiresAt?: string; code?: string };
 function ResumeDirectionState({ state }: { state: ResumePackState }) {
-  if (state === 'active') return <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card"><div><span className="status-chip">Resume Direction Pack active</span><h2>Your private resume tools are ready</h2><p>Continue with ATS checking, evidence-led revisions, cover letters, interview practice, and the finite actions included with your Pack.</p><ul><li>4 complete ATS scans with an optional JD each time</li><li>3 tailoring uses · 5 ATS exports</li><li>Server verification still applies to every private action</li></ul></div><Link className="btn btn-primary" href="/ats-resume-checker">Open resume tools</Link></div>;
-  if (state === 'activation_required') return <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card"><div><span className="status-chip">Activation required</span><h2>Activate your included Career Growth plan</h2><p>Your payment is confirmed. Choose an eligible assessment direction and create the included plan before opening private Pack tools.</p><ul><li>No additional payment</li><li>Your original assessment stays unchanged</li><li>Private tools unlock only after server-confirmed activation</li></ul></div><Link className="btn btn-primary" href="/growth">Activate included access</Link></div>;
+  if (state === 'active') return <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card"><div><span className="status-chip">Resume Direction Pack active</span><h2>Your private resume tools are ready</h2><p>Continue with ATS checking, evidence-led revisions, cover letters, interview practice, and your saved files.</p><p>Each pack includes 4 scans, 3 tailoring uses and 5 ATS exports. Your remaining credits are shown separately.</p></div><Link className="btn btn-primary" href="/ats-resume-checker">Open resume tools</Link></div>;
+  if (state === 'activation_required') return <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card"><div><span className="status-chip">Activation required</span><h2>Activate your included Career Growth plan</h2><p>Your payment is confirmed. Use your ATS credits now. Activate your plan when you are ready for the private builders and interview tools.</p><ul><li>No additional payment</li><li>Your original assessment stays unchanged</li><li>Private tools unlock only after server-confirmed activation</li></ul></div><Link className="btn btn-primary" href="/growth">Activate included access</Link></div>;
   return <div id="workspace-resume" role="tabpanel" aria-labelledby="workspace-tab-resume" className="workspace-tool-card workspace-locked"><div><span className="status-chip">Resume Direction Pack required</span><h2>Unlock private resume tools</h2><p>Your account does not currently have active Resume Direction Pack access. Review the one-time plan before opening private tools.</p><ul><li>No subscription or automatic renewal</li><li>Private actions require verified access</li><li>Free career and interview resources remain available</li></ul></div><Link className="btn btn-primary" href="/pricing">Review one-time access</Link></div>;
 }
 
@@ -121,6 +125,8 @@ function capabilityAction(title: string, href: string, state: WorkspaceCapabilit
     return { href: '/workspace/resumes?returnTo=%2Fworkspace%2Fcover-letters%2Fnew', label: 'Create resume first' };
   }
   if (state === 'needs_prerequisite') return { href: '/growth', label: 'Finish activation' };
+  if (access.reasonCode === 'ENTITLEMENT_INCONSISTENT') return {href: '/support', label: 'Contact support'};
+  if (state === 'expired' || state === 'refunded') return {href: '/workspace?tab=reports', label: 'View purchase history'};
   if (state === 'temporarily_unavailable') return { href, label: 'Retry' };
   return { href: '/pricing', label: 'Review access' };
 }
@@ -130,10 +136,12 @@ function accessExpiry(value: string | null) {
   return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(date);
 }
 
-type VerifiedReportStatus = 'Ready' | 'Generating' | 'Payment pending' | 'Refunded' | 'Needs attention';
+type VerifiedReportStatus = 'File expired' | 'Link unavailable' | 'Ready' | 'Generating' | 'Payment pending' | 'Refunded' | 'Needs attention';
 
 function verifiedReportStatus(resource: WorkspaceResource): VerifiedReportStatus {
   if (resource.status === 'refunded' || resource.entitlement === 'revoked') return 'Refunded';
+  if (!resource.assessmentId) return 'Link unavailable';
+  if (resource.reportStatus === 'expired') return 'File expired';
   if (resource.status === 'failed' || resource.reportStatus === 'failed' || resource.reportStatus === 'failed_final') return 'Needs attention';
   if (resource.reportStatus === 'ready' && resource.status === 'fulfilled' && resource.entitlement === 'active') return 'Ready';
   if (['queued', 'generating', 'retry_wait'].includes(resource.reportStatus || '')) return 'Generating';
@@ -150,7 +158,9 @@ export function ResumeWorkspace() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab);
-  const oauthReturn = returnTo ? `/workspace?tab=${tab}&returnTo=${encodeURIComponent(returnTo)}` : '/workspace';
+  const oauthReturn = returnTo ? `/workspace?tab=${tab}&returnTo=${encodeURIComponent(returnTo)}` : tab === 'reports' ? '/workspace' : '/workspace?tab=' + tab + (searchParams?.get('open') === '1' ? '&open=1' : '');
+  const history = useResultHistory(Boolean(session?.user));
+  const scans = useScans(Boolean(session?.user) && tab === 'resume');
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   useEffect(() => {
@@ -174,7 +184,7 @@ export function ResumeWorkspace() {
         setAccessSummary(verifiedAccess);
         const nextResources = body.resources || [];
         setResources(nextResources);
-        const reportOrders = nextResources.filter((resource) => resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
+        const reportOrders = nextResources.filter((resource) => resource.assessmentId && resource.plan === 'report' && resource.status === 'fulfilled' && resource.entitlement === 'active');
         void Promise.all(reportOrders.map(async (resource) => {
           try {
             return [resource.orderId, await api.getAddonEligibility(resource.assessmentId, resource.orderId)] as const;
@@ -185,12 +195,39 @@ export function ResumeWorkspace() {
       }
     }).catch((caught) => setError(caught instanceof ApiError ? caught : new ApiError('Session verification failed.', 0, 'network_error'))).finally(() => setLoaded(true));
   }, []);
-  const statusModel = deriveWorkspaceStatusModel(session?.access?.resumeDirectionPack, resources);
+  const statusModel = deriveWorkspaceStatusModel(session?.access?.resumeDirectionPack, resources, accessSummary?.capabilities.careerGrowth?.state);
   const reportResources = statusModel.reports.visible;
   const resumePackState = statusModel.resumePack;
 
+  const previous = history?.results || [];
+  const describe = (id: string) => {
+    const item = previous.find(r => r.id === id);
+    return item ? item.title + ' · ' + new Date(item.date).toLocaleDateString('en-US') : 'Career test';
+  };
+  const latest = reportResources.find(r => r.reportStatus === 'ready' && r.status === 'fulfilled' && r.entitlement === 'active' && r.assessmentId);
+  const recentFree = previous.filter(item => item.access === 'free' && !item.processing);
+  const opening = searchParams?.get('open') === '1';
+  const canceled = searchParams?.get('status') === 'cancel';
+  useEffect(() => { if (canceled) clearScanReturn(); }, [canceled]);
+  useEffect(() => {
+    if (!opening || !loaded || error || !session?.user || !history || (tab !== 'coach' && tab !== 'jobs')) return;
+    const eligible = history.results.filter(item => item.access !== 'free');
+    if (eligible.length !== 1 || (tab === 'coach' && !eligible[0].coachRemaining)) return;
+    window.location.replace((tab === 'coach' ? '/coach' : '/job-feed') + '?assessmentId=' + encodeURIComponent(eligible[0].id));
+  }, [opening, loaded, error, session, history, tab]);
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    url.searchParams.delete('open');
+    url.hash = '';
+    window.history.pushState(null, '', url.pathname + url.search);
+  }
+
   async function startAddonCheckout(resource: WorkspaceResource) {
     if (!addonEligibility[resource.orderId]?.eligible || upgradeOrderId) return;
+    bindScanReturn(resource.assessmentId);
     setUpgradeOrderId(resource.orderId);
     setUpgradeError((current) => ({ ...current, [resource.orderId]: '' }));
     try {
@@ -209,7 +246,7 @@ export function ResumeWorkspace() {
         <aside className="workspace-sidebar">
           <h2>Workspace</h2>
           <div role="tablist" aria-label="Workspace sections">
-            {tabs.map(([key, label]) => <button id={`workspace-tab-${key}`} key={key} ref={tab === key ? activeTabRef : undefined} role="tab" aria-selected={tab === key} aria-controls={`workspace-${key}`} onClick={() => setTab(key)}><span>{label}</span><span aria-hidden="true">›</span></button>)}
+            {tabs.map(([key, label]) => <button id={`workspace-tab-${key}`} key={key} ref={tab === key ? activeTabRef : undefined} role="tab" aria-selected={tab === key} aria-controls={`workspace-${key}`} onClick={() => selectTab(key)}><span>{label}</span><span aria-hidden="true">›</span></button>)}
           </div>
           <div className="workspace-sidebar-links"><Link href="/">Return to Home</Link><a href="mailto:support@aicareertest.work">Contact Support</a></div>
         </aside>
@@ -217,12 +254,28 @@ export function ResumeWorkspace() {
           <header className="workspace-page-heading">
             <p className="eyebrow">Private account workspace</p>
             <h1>{tab === 'reports' ? 'My Reports' : tabs.find(([key]) => key === tab)?.[1]}</h1>
-            <p>{tab === 'reports' ? 'View resources only after ownership and entitlement are verified.' : tab === 'tools' ? 'Open private application and interview tools from one verified workspace.' : tab === 'resume' ? 'Private evidence-led diagnostics and traceable resume revisions.' : tab === 'growth' ? 'Turn an assessment direction into a private action plan you can revisit.' : tab === 'coach' ? 'Structured career questions require a verified eligible assessment.' : 'Curated opportunities require a verified eligible assessment and a live provider response.'}</p>
+            <p>{tab === 'reports' ? 'Revisit a free result, open a report or check a purchase.' : tab === 'tools' ? 'Open private application and interview tools from one verified workspace.' : tab === 'resume' ? 'Private evidence-led diagnostics and traceable resume revisions.' : tab === 'growth' ? 'Turn an assessment direction into a private action plan you can revisit.' : tab === 'coach' ? 'Structured career questions require a verified eligible assessment.' : 'Curated opportunities require a verified eligible assessment and a live provider response.'}</p>
           </header>
 
+          {searchParams?.get('status') === 'cancel' && <p role="status">Checkout canceled. You can review your orders below.</p>}
+          {loaded && session?.user && !error && (tab === 'reports' || tab === 'resume') && accessSummary && <>
+            {accessSummary.atsReviewRequired && <div className="task-panel"><strong>Some resume credits need review</strong><Link className="text-link" href="/support">Contact support</Link></div>}
+            {tab === 'reports' && latest && <div className="task-panel latest-report"><div><p className="eyebrow">Latest career report</p>
+                <h2>{describe(latest.assessmentId)}</h2></div>
+                <Link className="btn btn-primary" href={'/results/' + encodeURIComponent(latest.assessmentId) + '#full-report'}>Continue reading</Link></div>}
+            {accessSummary.atsRemaining && <section className="task-credits" aria-label="Remaining credits"><span className="task-credits-title">Remaining credits</span>
+              <div><strong>{accessSummary.atsRemaining.scans}</strong>ATS scans</div>
+              <div><strong>{accessSummary.atsRemaining.tailoring}</strong>Tailoring uses</div>
+              <div><strong>{accessSummary.atsRemaining.exports}</strong>ATS exports</div>
+            </section>}
+            {accessSummary.expiresAt && <p>Plan {accessSummary.capabilities.careerGrowth?.state === 'expired' || accessSummary.reasonCode === 'EXPIRED' ? 'ended' : 'ends'} {accessExpiry(accessSummary.expiresAt)} (UTC)</p>}
+          </>}
+          {loaded && !error && session?.user && tab === 'resume' && <ScanHistory access={scans}/>}
+          {loaded && !error && session?.user && tab === 'jobs' && <Link className="text-link" href="/workspace/saved-jobs">View saved jobs</Link>}
+          {loaded && !error && session?.user && tab === 'growth' && <Link className="text-link" href="/workspace/action-links">Manage linked practice tasks</Link>}
           {tab === 'tools' && <section id="workspace-tools" role="tabpanel" aria-labelledby="workspace-tab-tools">
-            <div id="career-toolkit" className="workspace-page-heading"><p className="eyebrow">Application and interview tools</p><h2>Career Toolkit</h2><p>Every tool stays visible. Status and actions below come from the verified server entitlement contract.</p></div>
-            {accessSummary && <article className="workspace-tool-card" aria-label="Verified entitlement summary"><div><span className="status-chip">{accessSummary.access === 'active' ? 'Active' : accessSummary.access === 'activation_required' ? 'Activation required' : 'No active pack'}</span><h2>Your verified access</h2><p>{accessSummary.product === 'resume_direction_pack' ? 'Resume Direction Pack' : accessSummary.product === 'career_report' ? 'Full Career Report' : 'No paid product active'}{accessSummary.expiresAt ? ` · Valid until ${accessExpiry(accessSummary.expiresAt)}` : ''}</p>{accessSummary.assessmentId && <p>Assessment {accessSummary.assessmentId.slice(0, 8)} · server verified</p>}{typeof accessSummary.capabilities.careerCoach?.used === 'number' && <p>{accessSummary.capabilities.careerCoach.used}/{accessSummary.capabilities.careerCoach.limit ?? 5} sessions used</p>}</div>{accessSummary.access !== 'active' && <Link className="btn btn-secondary" href={accessSummary.access === 'activation_required' ? '/growth' : '/pricing'}>{accessSummary.access === 'activation_required' ? 'Continue activation' : 'Compare one-time access'}</Link>}</article>}
+            <div id="career-toolkit" className="workspace-page-heading"><p className="eyebrow">Application and interview tools</p><h2>Career Toolkit</h2><p>Choose a tool to continue. If you need a resume or a plan first, start with the step shown below.</p></div>
+            {accessSummary && <article className="workspace-tool-card" aria-label="Verified entitlement summary"><div><span className="status-chip">{accessSummary.reasonCode === 'REPORT_ACTIVE' ? 'Report access' : accessSummary.reasonCode === 'EXPIRED' ? 'Plan expired' : accessSummary.reasonCode === 'REFUNDED' ? 'Refunded' : accessSummary.reasonCode === 'ENTITLEMENT_INCONSISTENT' ? 'Access needs review' : accessSummary.access === 'active' ? 'Active' : accessSummary.access === 'activation_required' ? 'Activation required' : 'No active pack'}</span><h2>Your verified access</h2><p>{accessSummary.product === 'resume_direction_pack' ? 'Resume Direction Pack' : accessSummary.product === 'career_report' ? 'Full Career Report' : 'No paid product active'}{accessSummary.expiresAt ? ` · Plan · Valid until ${accessExpiry(accessSummary.expiresAt)}` : ''}</p>{accessSummary.assessmentId && <p>Assessment {accessSummary.assessmentId.slice(0, 8)} · server verified</p>}{accessSummary.atsReviewRequired && <p>Some ATS credits need review. <a href="mailto:support@aicareertest.work">Contact support</a>.</p>}{accessSummary.atsRemaining && <p>ATS credits left · {accessSummary.atsRemaining.scans} scans · {accessSummary.atsRemaining.tailoring} tailoring uses · {accessSummary.atsRemaining.exports} exports</p>}{typeof accessSummary.capabilities.careerCoach?.used === 'number' && <p>{accessSummary.capabilities.careerCoach.used}/{accessSummary.capabilities.careerCoach.limit ?? 5} sessions used</p>}</div>{accessSummary.access !== 'active' && accessSummary.reasonCode !== 'ENTITLEMENT_INCONSISTENT' && <Link className="btn btn-secondary" href={accessSummary.access === 'activation_required' ? '/growth' : '/pricing'}>{accessSummary.access === 'activation_required' ? 'Continue activation' : 'Compare one-time access'}</Link>}</article>}
             <div className="journey-card-grid">
               {careerTools.map(([title, description, href, capabilityKey]) => {
                 const verified = capabilityKey ? accessSummary?.capabilities[capabilityKey] : { state: 'available' as WorkspaceCapabilityState };
@@ -231,21 +284,26 @@ export function ResumeWorkspace() {
                   ? { href, label: `Open ${title}` }
                   : accessSummary
                     ? capabilityAction(title, href, state, accessSummary)
-                    : { href: '/pricing', label: 'Review access' };
+                    : { href, label: 'Sign in to continue' };
                 const statusLabel = capabilityKey ? capabilityLabels[state] : 'Free resource';
                 const isOpen = !capabilityKey || openCapabilityStates.has(state);
-                return <article className={`journey-card${isOpen ? '' : ' workspace-locked'}`} key={href}>{statusLabel && <span className="status-chip">{statusLabel}</span>}<h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href}>{action.label}</Link></article>;
+                return <article className={`journey-card${isOpen ? '' : ' workspace-locked'}`} key={href}>{statusLabel && <span className="status-chip">{statusLabel}</span>}<h3>{title}</h3><p>{description}</p>{verified?.prerequisite && <p>{verified.prerequisite}</p>}<Link className="btn btn-secondary" href={action.href} onClick={() => { if (action.href === '/growth') rememberTool(href); }}>{action.label}</Link></article>;
               })}
             </div>
           </section>}
 
           {!loaded && <div className="workspace-status-card" aria-live="polite"><div className="resume-spinner"/><h2>Verifying your workspace…</h2><p>Checking the current server session. No resources are shown until verification completes.</p></div>}
-          {loaded && error && <div className="resume-alert resume-alert-error" role="alert"><strong>Workspace access could not be verified</strong><span>{error.message}</span><Link className="btn btn-secondary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link></div>}
-          {loaded && !error && !session?.user && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Google OAuth returns you here. Anonymous scans remain accessible only through their scan-owner key.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link></div>}
+          {loaded && error && <div className="resume-alert resume-alert-error" role="alert"><strong>Workspace access could not be verified</strong><span>{error.message}</span><Link prefetch={false} className="btn btn-secondary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link></div>}
+          {loaded && !error && !session?.user && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Sign in to find your reports, saved resumes and remaining credits. Anonymous scans remain accessible only through their scan-owner key until linked to your account. You can also start with a free test or resume check.</p><Link prefetch={false} className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link><div className="task-actions"><Link className="text-link" href="/test">Free career test</Link><Link className="text-link" href="/ats-resume-checker">Free resume check</Link></div></div>}
 
           {loaded && !error && session?.user && <section className="workspace-account-strip" aria-label="Verified account"><div><span>Signed in</span><h2>Welcome back{session.user.name ? `, ${session.user.name}` : ''}</h2></div><div><span>Career Coach</span><strong>{statusModel.coach.state === 'available' ? 'Available' : 'Requires active report'}</strong></div><div><span>Job Feed</span><strong>{statusModel.jobFeed.state === 'available' ? 'Available' : 'Requires eligible access'}</strong></div></section>}
           {loaded && !error && session?.user && tab === 'reports' && (
             <div id="workspace-reports" role="tabpanel" aria-labelledby="workspace-tab-reports" aria-live="polite">
+              {history === null && <p role="status">Previous results could not be checked. Refresh to try again.</p>}
+              {recentFree.length > 0 && <section><h2>Your free results</h2><ResultList items={recentFree}/><Link className="text-link" href="/test">Take another test</Link></section>}
+              {resources.some(r => r.refundStatus && r.refundStatus !== 'none') && <details className="task-list"><summary>Refund history</summary>
+                {resources.filter(r => r.refundStatus && r.refundStatus !== 'none').map(r => <p key={r.orderId}>{displayOrderReference(r.orderId)} · {r.refundStatus === 'refunded' ? 'Refund completed' : r.refundStatus === 'failed' ? 'Refund needs review' : 'Refund in progress'}</p>)}
+                <Link href="/support" className="text-link">Purchase support</Link></details>}
               {reportResources.length ? reportResources.map((resource) => {
                 const reportStatus = verifiedReportStatus(resource);
                 const addon = resources
@@ -253,9 +311,12 @@ export function ResumeWorkspace() {
                   .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
                 const deliveryHref = `/results/${encodeURIComponent(resource.assessmentId)}#full-report`;
                 const canRetry = reportStatus === 'Needs attention' && resource.status === 'fulfilled' && resource.entitlement === 'active';
-                const actionLabel = reportStatus === 'Ready' ? 'View report' : canRetry ? 'Retry report' : reportStatus === 'Needs attention' ? 'Contact support' : null;
-                const actionHref = reportStatus === 'Needs attention' && !canRetry ? 'mailto:support@aicareertest.work' : deliveryHref;
-                const statusCopy = reportStatus === 'Ready'
+                const unavailable = reportStatus === 'File expired' || reportStatus === 'Link unavailable';
+                const actionLabel = unavailable ? 'Contact support' : reportStatus === 'Ready' ? 'View report' : canRetry ? 'Retry report' : reportStatus === 'Needs attention' ? 'Contact support' : null;
+                const actionHref = unavailable || (reportStatus === 'Needs attention' && !canRetry) ? 'mailto:support@aicareertest.work' : deliveryHref;
+                const statusCopy = reportStatus === 'File expired' ? 'The PDF retention period ended. Your order remains on file.'
+                  : reportStatus === 'Link unavailable' ? 'This order needs a link review. Contact support before purchasing again.'
+                  : reportStatus === 'Ready'
                   ? 'secure report available'
                   : reportStatus === 'Generating'
                     ? 'report generation is in progress'
@@ -265,24 +326,25 @@ export function ResumeWorkspace() {
                         ? 'access revoked after refund'
                         : 'open the delivery panel to retry';
                 return (
-                  <article className="workspace-tool-card" key={resource.orderId}>
-                    <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>Assessment {resource.assessmentId.slice(0, 8)} · {statusCopy}</p>
-                      {addonEligibility[resource.orderId]?.eligible && <div className="workspace-addon-offer"><strong>Resume Direction Pack upgrade</strong><p>Pay $10 more within 30 days to add resume, cover letter, interview, negotiation, and ATS tools. Your total stays $19.99.</p>{upgradeError[resource.orderId] && <p className="error" role="alert">{upgradeError[resource.orderId]}</p>}</div>}
+                  <article id={addonEligibility[resource.orderId]?.eligible ? 'purchase-' + resource.assessmentId : undefined} className="workspace-tool-card" key={resource.orderId}>
+                    <div><span className="status-chip">{reportStatus}</span><h2>Career report</h2><p>{resource.assessmentId ? describe(resource.assessmentId) : 'Order ' + resource.orderId.slice(0, 8)} · {statusCopy}</p>
+                      {reportStatus === 'Ready' && resource.fileExpiresAt && <p>Download your PDF before {accessExpiry(resource.fileExpiresAt)} (UTC). Save a copy to keep it.</p>}
+                      {addonEligibility[resource.orderId]?.eligible && <div className="workspace-addon-offer"><strong>Resume Direction Pack upgrade</strong><p>Pay $10 more within 30 days to add resume, cover letter, interview, negotiation, and ATS tools. Your total stays $19.99.</p>{addonEligibility[resource.orderId]?.expiresAt && <p>Upgrade by {new Date(addonEligibility[resource.orderId].expiresAt!).toUTCString()}. An existing plan extends to 90 days from its original start.</p>}{upgradeError[resource.orderId] && <p className="error" role="alert">{upgradeError[resource.orderId]}</p>}</div>}
                       <PurchaseDetails report={resource} addon={addon} accountEmail={session.user?.email} />
                     </div>
                     <div className="workspace-report-actions">
-                      {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <span className="btn btn-disabled" aria-disabled="true">{reportStatus}</span>}
+                      {actionLabel ? <Link className="btn btn-primary" href={actionHref}>{actionLabel}</Link> : reportStatus === 'Generating' ? <button className="btn btn-secondary" type="button" onClick={() => window.location.reload()}>Refresh status</button> : <button className="btn btn-secondary" onClick={() => window.location.reload()} aria-label="Check order status"><span>Payment pending</span> · Refresh</button>}
                       {addonEligibility[resource.orderId]?.eligible && <button className="btn btn-secondary" type="button" disabled={Boolean(upgradeOrderId)} onClick={() => void startAddonCheckout(resource)}>{upgradeOrderId === resource.orderId ? 'Opening secure checkout…' : 'Upgrade for $10'}</button>}
                     </div>
                   </article>
                 );
-              }) : <EmptyReportState resumePackState={resumePackState} openResume={() => setTab('resume')} />}
+              }) : recentFree.length ? null : <EmptyReportState resumePackState={resumePackState} openResume={() => setTab('resume')} />}
             </div>
           )}
           {loaded && !error && session?.user && tab === 'resume' && <ResumeDirectionState state={resumePackState} />}
-          {loaded && !error && session?.user && tab === 'growth' && <div id="workspace-growth" role="tabpanel" aria-labelledby="workspace-tab-growth">{statusModel.growth.state === 'active' ? <article className="workspace-tool-card"><div><span className="status-chip">Private workspace available</span><h2>Continue with Career Growth</h2><p>Create or continue a private 30-day or 90-day plan from an eligible assessment direction.</p><ul><li>Private check-ins and weekly reviews</li><li>Milestones and approved progress sharing</li><li>Your original assessment stays unchanged</li></ul></div><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></article> : statusModel.growth.state === 'activation_required' ? <article className="workspace-tool-card"><div><span className="status-chip">Activation required</span><h2>Activate Career Growth</h2><p>Your payment is confirmed. Choose an eligible assessment direction to create the included plan and unlock private tools.</p><ul><li>No additional payment</li><li>Your original assessment stays unchanged</li><li>Access is confirmed by the server after activation</li></ul></div><Link className="btn btn-primary" href="/growth">Continue activation</Link></article> : <div className="workspace-tool-card workspace-locked"><div><span className="status-chip">Preview available</span><h2>Turn your career direction into an action plan</h2><p>Preview a 30-day or 90-day private plan with check-ins, weekly reviews, milestones, and revocable progress sharing.</p><ul><li>No subscription or automatic renewal</li><li>Plan creation requires verified one-time access</li><li>Private notes are never included in shared cards</li></ul></div><div className="growth-form-actions"><Link className="btn btn-primary" href="/growth">Preview Career Growth</Link><Link className="btn btn-secondary" href="/test">Start a free assessment</Link></div></div>}</div>}
-          {loaded && !error && session?.user && tab === 'coach' && <div id="workspace-coach" role="tabpanel" aria-labelledby="workspace-tab-coach">{statusModel.coach.state === 'available' ? statusModel.coach.resources.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">5 structured sessions per assessment</span><h2>Career Coach</h2><p>Each private session includes an opening question, up to one clarification, structured guidance, and one follow-up. The model receives only mapped intent and restricted aggregate assessment signals.</p></div><Link className="btn btn-primary" href={`/coach?assessmentId=${encodeURIComponent(resource.assessmentId)}`}>Open Coach</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Career Coach requires an active report</h2><p>Purchase and generate a Full Career Report to unlock five structured Coach sessions for that assessment.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
-          {loaded && !error && session?.user && tab === 'jobs' && <div id="workspace-jobs" role="tabpanel" aria-labelledby="workspace-tab-jobs">{statusModel.jobFeed.state === 'available' ? statusModel.jobFeed.resources.map((resource) => <article className="workspace-tool-card" key={resource.assessmentId}><div><span className="status-chip">Provider availability applies</span><h2>Job Feed</h2><p>View live provider listings selected from this assessment&apos;s top career matches.</p></div><Link className="btn btn-primary" href={`/job-feed?assessmentId=${encodeURIComponent(resource.assessmentId)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`}>Open Job Feed</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Job Feed requires eligible access</h2><p>An active report or resume entitlement is required. Listings appear only after a verified provider response.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
+          {loaded && !error && session?.user && tab === 'growth' && <div id="workspace-growth" role="tabpanel" aria-labelledby="workspace-tab-growth">{statusModel.growth.state === 'expired' ? <article className="workspace-tool-card"><div><h2>Your plan has ended</h2><p>You can still check your other purchases and remaining allowances.</p></div><Link className="btn btn-secondary" href="/growth">Check plan history</Link></article> : statusModel.growth.state === 'active' ? <article className="workspace-tool-card"><div><span className="status-chip">Private workspace available</span><h2>Continue with Career Growth</h2><p>Create or continue a private 30-day or 90-day plan from an eligible assessment direction.</p><ul><li>Private check-ins and weekly reviews</li><li>Milestones and approved progress sharing</li><li>Your original assessment stays unchanged</li></ul></div><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></article> : statusModel.growth.state === 'activation_required' ? <article className="workspace-tool-card"><div><span className="status-chip">Activation required</span><h2>Activate Career Growth</h2><p>Your payment is confirmed. Choose an eligible assessment direction to start your included plan.</p><ul><li>No additional payment</li><li>Your original assessment stays unchanged</li><li>Access is confirmed by the server after activation</li></ul></div><Link className="btn btn-primary" href="/growth">Continue activation</Link></article> : <div className="workspace-tool-card workspace-locked"><div><span className="status-chip">Preview available</span><h2>Turn your career direction into an action plan</h2><p>Preview a 30-day or 90-day private plan with check-ins, weekly reviews, milestones, and revocable progress sharing.</p><ul><li>No subscription or automatic renewal</li><li>Plan creation requires verified one-time access</li><li>Private notes are never included in shared cards</li></ul></div><div className="growth-form-actions"><Link className="btn btn-primary" href="/growth">Preview Career Growth</Link><Link className="btn btn-secondary" href="/test">Start a free assessment</Link></div></div>}</div>}
+          {loaded && !error && session?.user && tab === 'coach' && <div id="workspace-coach" role="tabpanel" aria-labelledby="workspace-tab-coach">{statusModel.coach.state === 'available' ? statusModel.coach.resources.map((resource) => <article className="workspace-tool-card" key={resource.orderId}><div><span className="status-chip">5 structured sessions per assessment</span><h2>Career Coach</h2><p>{describe(resource.assessmentId)}</p><p>{history && previous.find(item => item.id === resource.assessmentId)?.coachRemaining != null ? previous.find(item => item.id === resource.assessmentId)?.coachRemaining + ' sessions remaining' : 'Check session availability in Coach'}</p><p>Each private session includes an opening question, up to one clarification, structured guidance, and one follow-up. The model receives only mapped intent and restricted aggregate assessment signals.</p></div><Link className="btn btn-primary" href={`/coach?assessmentId=${encodeURIComponent(resource.assessmentId)}`}>Open Coach</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Career Coach requires an active report</h2><p>Purchase and generate a Full Career Report to unlock five structured Coach sessions for that assessment.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
+          {loaded && !error && session?.user && tab === 'jobs' && <div id="workspace-jobs" role="tabpanel" aria-labelledby="workspace-tab-jobs">{statusModel.jobFeed.state === 'available' ? statusModel.jobFeed.resources.map((resource) => <article className="workspace-tool-card" key={resource.assessmentId}><div><span className="status-chip">Provider availability applies</span><h2>Job Feed</h2><p>{describe(resource.assessmentId)}</p><p>View live provider listings selected from this assessment&apos;s top career matches.</p></div><Link className="btn btn-primary" href={`/job-feed?assessmentId=${encodeURIComponent(resource.assessmentId)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ''}`}>Open Job Feed</Link></article>) : <div className="workspace-status-card workspace-locked"><span className="status-chip">Locked</span><h2>Job Feed requires eligible access</h2><p>An active report or resume entitlement is required. Listings appear only after a verified provider response.</p><Link className="btn btn-secondary" href="/pricing">Review eligible access</Link></div>}</div>}
         </section>
       </div>
     </main>

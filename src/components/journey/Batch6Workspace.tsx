@@ -1,4 +1,5 @@
 'use client';
+import { rememberTool } from './ResumeAfterActivation';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { journeyErrorMessage } from '@/lib/journey-error-copy';
@@ -32,7 +33,7 @@ function ErrorState({ error }: { error: ApiError }) { return <div className="res
 function AccessState({ error, returnTo, onRetry }: { error: ApiError; returnTo: string; onRetry: () => void }) {
   if (error.code === 'AUTH_REQUIRED') return <section className="resume-state" role="alert"><h1>Sign in to start a private {returnTo.includes('mock-interviews') ? 'mock interview' : 'negotiation case'}.</h1><p>Your entries stay private to your account.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
   if (error.code === 'FEATURE_NOT_INCLUDED') return <section className="resume-state" role="alert"><h1>Resume Direction Pack required.</h1><p>This private tool is included with Resume Direction Pack.</p><Link className="btn btn-primary" href="/pricing">View Resume Direction Pack</Link></section>;
-  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="resume-state" role="alert"><h1>Start your included Career Growth plan.</h1><p>Your pack is already available. Start or resume its included plan—do not purchase it again.</p><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></section>;
+  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="resume-state" role="alert"><h1>Start your included Career Growth plan.</h1><p>Your pack is already available. Start or resume its included plan—do not purchase it again.</p><Link className="btn btn-primary" href="/growth" onClick={() => rememberTool(returnTo)}>Open Career Growth</Link></section>;
   return <section className="resume-state" role="alert"><h1>Access could not be verified.</h1><p>{journeyErrorMessage(error, 'Try verifying your access again.')}</p><button className="btn btn-primary" type="button" onClick={onRetry}>Retry access check</button></section>;
 }
 function MockReviewCard({ item }: { item: MockItem }) {

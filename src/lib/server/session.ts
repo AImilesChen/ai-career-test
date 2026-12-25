@@ -166,7 +166,7 @@ export async function createUserSession(userId: string, email: string, name: str
 }
 
 export async function revokeSession(token: string): Promise<void> {
-  await env().DB.prepare('DELETE FROM sessions WHERE id = ?').bind(token).run();
+  await env().DB.prepare("UPDATE sessions SET expires_at=0, csrf_token='', email=NULL, name=NULL, picture=NULL WHERE id=?").bind(token).run();
 }
 
 export function requireSession(request: Request): Promise<Session | null> {
@@ -175,8 +175,8 @@ export function requireSession(request: Request): Promise<Session | null> {
 
 export async function refreshSession(session: Session): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  await env().DB.prepare('UPDATE sessions SET updated_at = ?, expires_at = ? WHERE id = ?')
-    .bind(now, now + SESSION_TTL_SECONDS, session.id)
+  await env().DB.prepare('UPDATE sessions SET updated_at = ?, expires_at = ? WHERE id = ? AND expires_at > ?')
+    .bind(now, now + SESSION_TTL_SECONDS, session.id, now)
     .run();
 }
 

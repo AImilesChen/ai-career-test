@@ -149,6 +149,11 @@ describe('resume workspace access states', () => {
   });
 
   it('uses one status model for a resume-only owner across Growth, Coach, and Job Feed', async () => {
+    mockedApi.getWorkspaceAccess.mockResolvedValue({
+      access: 'active', product: 'resume_direction_pack', sourceOrderId: 'resume-1', upgradeOrderId: null, assessmentId: 'assessment-resume',
+      reasonCode: 'ACTIVE', activatedAt: '2026-08-01T00:00:00Z', expiresAt: '2026-10-30T00:00:00Z',
+      capabilities: { careerGrowth: { state: 'in_progress' } },
+    });
     mockedApi.getSession.mockResolvedValue({
       user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
       access: { resumeDirectionPack: 'active' },
@@ -171,6 +176,11 @@ describe('resume workspace access states', () => {
   });
 
   it('uses the activation-required state consistently in Resume Direction and Career Growth', async () => {
+    mockedApi.getWorkspaceAccess.mockResolvedValue({
+      access: 'activation_required', product: 'resume_direction_pack', sourceOrderId: 'report-1', upgradeOrderId: 'addon-1', assessmentId: 'assessment-addon',
+      reasonCode: 'ACTIVATION_REQUIRED', activatedAt: null, expiresAt: null,
+      capabilities: { careerGrowth: { state: 'needs_prerequisite' } },
+    });
     mockedApi.getSession.mockResolvedValue({
       user: { id: 'user-1', email: 'owner@example.com', name: 'Owner' },
       access: { resumeDirectionPack: 'activation_required' },

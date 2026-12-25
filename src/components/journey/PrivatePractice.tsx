@@ -1,4 +1,5 @@
 'use client';
+import { rememberTool } from './ResumeAfterActivation';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -19,9 +20,9 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 function ErrorState({ error, returnTo }: { error: ApiError; returnTo: string }) {
-  if (error.code === 'AUTH_REQUIRED') return <section className="practice-state" role="alert"><h1>Sign in to practice privately.</h1><p>Your answers and reflections stay in your account and are never published.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
+  if (error.code === 'AUTH_REQUIRED') return <section className="practice-state" role="alert"><h1>{returnTo === '/workspace/action-links' ? 'Sign in to manage linked tasks.' : 'Sign in to practice privately.'}</h1><p>Your answers and reflections stay in your account and are never published.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
   if (error.code === 'FEATURE_NOT_INCLUDED') return <section className="practice-state" role="alert"><h1>Resume Direction Pack required</h1><p>Resume Direction Pack is required for private interview practice.</p><Link className="btn btn-primary" href="/pricing">View Resume Direction Pack</Link></section>;
-  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="practice-state" role="alert"><h1>Start your included Career Growth plan</h1><p>Your Resume Direction Pack is already available. Start or resume its included 90-day Career Growth plan—do not purchase it again.</p><Link className="btn btn-primary" href="/growth">Open Career Growth</Link></section>;
+  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="practice-state" role="alert"><h1>Start your included Career Growth plan</h1><p>Your Resume Direction Pack is already available. Start or resume its included 90-day Career Growth plan—do not purchase it again.</p><Link className="btn btn-primary" href="/growth" onClick={() => rememberTool(returnTo)}>Open Career Growth</Link></section>;
   return <section className="practice-state" role="alert"><h1>Private practice is unavailable.</h1><p>{journeyErrorMessage(error, 'Private practice could not be loaded.')}</p><Link className="btn btn-secondary" href="/interview-prep">Browse interview preparation</Link></section>;
 }
 
@@ -163,7 +164,9 @@ export function NewPractice({ initialItem = '', initialVersion = 1, initialTarge
       location.assign(`/workspace/interview-practice/${value.practice.id}`);
     } catch (caught) { setError(caught as ApiError); setSaving(false); }
   }
-  if (error && ['AUTH_REQUIRED', 'FEATURE_NOT_INCLUDED', 'ACTIVE_PLAN_REQUIRED'].includes(error.code || '')) return <main id="main" className="practice-shell"><ErrorState error={error} returnTo="/workspace/interview-practice/new" /></main>;
+  if (error && ['AUTH_REQUIRED', 'FEATURE_NOT_INCLUDED', 'ACTIVE_PLAN_REQUIRED'].includes(error.code || '')) return <main id="main" className="practice-shell"><ErrorState error={error} returnTo={'/workspace/interview-practice/new' + (initialItem || initialTarget ? '?' + new URLSearchParams({
+    ...(initialItem ? {item:initialItem,version:String(initialVersion)} : {}), ...(initialTarget ? {target:initialTarget} : {})
+  }) : '')} /></main>;
   return <main id="main" className="practice-shell"><Link className="growth-back" href="/workspace/interview-practice">← Interview practice</Link><section className="practice-panel"><span className="growth-eyebrow">Focused practice</span><h1>Choose a real interview question.</h1><p>Select a reviewed question and give it a role context. A saved career or job is optional because you can always enter a role here.</p>{error && <p role="alert">{journeyErrorMessage(error, 'Question practice could not be created.')}</p>}<form className="practice-form" onSubmit={submit}>
     <label>Interview question<select required disabled={!questions?.length} value={catalogItemId} onChange={(event) => setCatalogItemId(event.target.value)}><option value="">{questions === null ? 'Loading reviewed questions…' : 'Choose a reviewed question'}</option>{questions?.map((question) => <option key={`${question.id}:${question.version}`} value={question.id}>{question.title} — {question.interviewType.replace('-', ' ').replace(/^./, (value) => value.toUpperCase())}</option>)}</select></label>
     <label>Saved career or job (optional)<select value={targetId} onChange={(event) => { setTargetId(event.target.value); if (event.target.value) setManualRole(''); }}><option value="">Enter a role instead</option>{targets?.map((target) => <option key={target.targetId} value={target.targetId}>{target.roleTitle}{target.companyName ? ` at ${target.companyName}` : ''} — {target.targetType === 'job' ? 'saved JD' : 'career direction'}</option>)}</select></label>

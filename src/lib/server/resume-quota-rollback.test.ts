@@ -143,6 +143,8 @@ function claimDb(seedSql: string): { DB: ClaimSqliteDb; cleanup: () => void } {
     INSERT INTO sessions VALUES ('session-1', NULL, 2000000000);
     INSERT INTO resume_usage_ledger VALUES ('session:session-1', 1, 0, 0, 0, 0, 'none', '2026-07-23T11:50:00.000Z', 0);
     ${seedSql}
+    ALTER TABLE resume_usage_ledger ADD COLUMN scan_cap INTEGER DEFAULT 4;
+    ALTER TABLE resume_usage_ledger ADD COLUMN access_hold INTEGER NOT NULL DEFAULT 0;
   `]);
   return { DB: new ClaimSqliteDb(file), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -165,6 +167,10 @@ function exportDb(): {
     INSERT INTO analyses VALUES ('scan-1', 'session-1', NULL, 'version_ready');
     INSERT INTO versions VALUES ('version-1', 'scan-1', 'Ada Lovelace\nExperience\nBuilt reliable systems.', 'hash-1', 'version_ready', '2026-07-23T11:50:00.000Z');
     INSERT INTO resume_usage_ledger VALUES ('session:session-1', 0, 0, 0, 0, 0, 'active', '2026-07-23T11:50:00.000Z', 0);
+    ALTER TABLE resume_usage_ledger ADD COLUMN export_cap INTEGER DEFAULT 5;
+    ALTER TABLE resume_usage_ledger ADD COLUMN scan_cap INTEGER DEFAULT 4;
+    ALTER TABLE resume_usage_ledger ADD COLUMN access_hold INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE resume_usage_ledger ADD COLUMN tailor_cap INTEGER DEFAULT 3;
   `]);
   const objects = new Map<string, Uint8Array>();
   const database = new ClaimSqliteDb(file);

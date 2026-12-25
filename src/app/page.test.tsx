@@ -37,8 +37,8 @@ describe('Home page', () => {
       '/workspace/negotiations/new',
       '/careers',
       '/growth',
-      '/coach',
-      '/job-feed',
+      '/workspace?tab=coach&open=1',
+      '/workspace?tab=jobs&open=1',
       '/workspace?tab=tools#career-toolkit',
     ]) {
       for (const area of [menu, directory]) {

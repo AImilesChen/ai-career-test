@@ -66,7 +66,7 @@ describe('Job Feed P2 workspace', () => {
     expect(within(screen.getByRole('article')).getByText('Interviewing', { selector: '.status-chip' })).toBeInTheDocument();
   });
   it('prefills the ATS job description from the owned saved target', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ items: [{ targetId: 'target-1', description: 'Build product insights from verified evidence.' }] }), { status: 200 }));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => String(url).includes('/workspace/resume') ? Response.json({paid:false,free:true,scans:[]}) : new Response(JSON.stringify({ items: [{ targetId: 'target-1', description: 'Build product insights from verified evidence.' }] }), { status: 200 }));
     render(<ResumeUpload targetId="target-1" />);
     expect(await screen.findByDisplayValue('Build product insights from verified evidence.')).toBeInTheDocument();
   });

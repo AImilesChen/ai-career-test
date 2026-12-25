@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { JobFeedClient } from '@/components/JobFeedClient';
 
@@ -8,5 +9,5 @@ export default async function JobFeedPage({ searchParams }: { searchParams: Prom
   const returnTo = requestedReturn === '/workspace/cover-letters/new' ? requestedReturn : undefined;
   return assessmentId
     ? <JobFeedClient assessmentId={assessmentId} returnTo={returnTo} />
-    : <main id="main" className="section"><div className="shell prose panel"><h1>Job Feed</h1><p>Open Job Feed from an entitled assessment result or workspace link.</p></div></main>;
+    : <main id="main" className="section"><div className="shell prose panel"><h1>Job Feed</h1><p>Choose a career report to see openings related to your matches.</p><Link className="btn btn-primary" href={returnTo ? '/workspace?tab=jobs&returnTo=' + encodeURIComponent(returnTo) : '/workspace?tab=jobs'}>Choose my report</Link> <Link className="text-link" href="/test">Take the free test</Link></div></main>;
 }

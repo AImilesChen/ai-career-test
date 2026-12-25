@@ -35,9 +35,9 @@ export async function getAddonEligibility(userId: string, assessmentId: string, 
 export async function recordIneligibleAddonPayment(orderId: string, reason: string, db: Db = env().DB): Promise<void> {
   const now = new Date().toISOString();
   await db.batch([
-    db.prepare("UPDATE orders SET status='paid', entitlement='revoked', refund_status='pending', updated_at=? WHERE id=? AND plan='report_to_resume_addon' AND status!='refunded'").bind(now, orderId),
-    db.prepare("INSERT OR IGNORE INTO refund_outbox (id,order_id,reason,status,attempts,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?)")
-      .bind(generateId('rfnd'), orderId, reason.slice(0, 100), now, now),
+    db.prepare("UPDATE orders SET status='paid', entitlement='revoked', refund_status='pending', updated_at=? WHERE id=? AND plan='report_to_resume_addon' AND status IN ('checkout_pending','processing','failed') AND entitlement<>'active'").bind(now, orderId),
+    db.prepare("INSERT OR IGNORE INTO refund_outbox (id,order_id,reason,status,attempts,created_at,updated_at) SELECT ?,?,?,'pending',0,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE id=? AND status='paid' AND entitlement='revoked' AND refund_status='pending' AND updated_at=?)")
+      .bind(generateId('rfnd'), orderId, reason.slice(0, 100), now, now, orderId, now),
   ]);
 }
 

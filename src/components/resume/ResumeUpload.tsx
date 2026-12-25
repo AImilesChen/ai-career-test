@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { scanCost, useScans } from './ScanAccess';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
@@ -11,6 +12,8 @@ function requestKey() { return typeof crypto !== 'undefined' && 'randomUUID' in 
 
 export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const router = useRouter();
+  const access = useScans();
+  const exhausted = Boolean(access && (access.paid ? access.remaining === 0 : !access.free));
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
@@ -32,6 +35,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (busy || exhausted) return;
     if (!file) { setError('Choose a PDF or DOCX file before starting.'); return; }
     const validation = validateResumeFile(file);
     if (validation) { setError(validation); return; }
@@ -69,7 +73,8 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
       <label className="resume-v5-field-label" htmlFor="job-description">Target Job Description <span>(Optional)</span></label>
       <textarea id="job-description" maxLength={20_000} rows={5} value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the job description here to map your resume evidence against specific requirements..." />
       {error && <div className="resume-v5-alert is-error" role="alert"><strong>Scan not started</strong><span>{error}</span><button type="button" onClick={() => setError('')}>Dismiss</button></div>}
-      <button className="btn btn-primary resume-v5-submit" disabled={busy || !file} type="submit">{busy ? 'Starting private scan…' : 'Start private scan'}</button>
+      {access && <p role="status">{scanCost(access)} {exhausted && <Link className="text-link" href="/workspace?tab=resume">View my scans and access</Link>}</p>}
+      <button className="btn btn-primary resume-v5-submit" disabled={busy || exhausted || !file} type="submit">{busy ? 'Starting private scan…' : 'Start private scan'}</button>
       <div id="upload-disclosure" className="resume-v5-privacy"><span aria-hidden="true">◆</span><p><strong>Private workflow:</strong> Your files stay in private storage and are scheduled for deletion within 30 days. If you start AI tailoring, only selected resume passages and extracted requirement terms are sent to the official DeepSeek API; contact-like lines and raw files are excluded.</p></div>
       <p className="resume-v5-help">Need career context first? <Link href="/test">Take the free career test</Link>. It is optional for a basic scan.</p>
     </form>

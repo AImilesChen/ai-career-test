@@ -6,6 +6,8 @@ export type WorkspaceResource = {
   plan: string;
   status: string;
   entitlement: string;
+  fileExpiresAt?: string | null;
+  refundStatus?: string;
   reportStatus: string | null;
   fulfilledAt: string | null;
   createdAt: string;
@@ -16,7 +18,7 @@ export type WorkspaceResource = {
 
 export type ResumePackState = NonNullable<Session['access']>['resumeDirectionPack'];
 export type CapabilityState = 'available' | 'locked';
-export type GrowthState = 'active' | 'activation_required' | 'preview';
+export type GrowthState = 'active' | 'activation_required' | 'preview' | 'expired';
 
 export type WorkspaceStatusModel = {
   resumePack: ResumePackState;
@@ -26,11 +28,10 @@ export type WorkspaceStatusModel = {
   jobFeed: { state: CapabilityState; resources: WorkspaceResource[] };
 };
 
-const journeyPlans = new Set(['report', 'resume', 'report_to_resume_addon']);
 const planPriority: Record<string, number> = { report: 3, resume: 2, report_to_resume_addon: 1 };
 
 function isActive(resource: WorkspaceResource): boolean {
-  return resource.status === 'fulfilled' && resource.entitlement === 'active';
+  return !!resource.assessmentId && resource.status === 'fulfilled' && resource.entitlement === 'active';
 }
 
 function uniqueAssessments(resources: WorkspaceResource[]): WorkspaceResource[] {
@@ -49,12 +50,17 @@ function uniqueAssessments(resources: WorkspaceResource[]): WorkspaceResource[] 
 export function deriveWorkspaceStatusModel(
   sessionResumePack: ResumePackState | undefined,
   resources: WorkspaceResource[],
+  verifiedGrowth?: string,
 ): WorkspaceStatusModel {
   const resumePack = sessionResumePack ?? 'required';
   const visibleReports = resources.filter((resource) => (resource.plan === 'report' || resource.plan === 'resume') && resource.status !== 'refunded' && resource.entitlement !== 'revoked');
   const activeReports = visibleReports.filter(isActive);
-  const activeJourneyResources = uniqueAssessments(resources.filter((resource) => journeyPlans.has(resource.plan) && isActive(resource)));
-  const growthState: GrowthState = resumePack === 'activation_required'
+  const activeJourneyResources = uniqueAssessments(activeReports);
+  const growthState: GrowthState = verifiedGrowth === 'expired' ? 'expired'
+    : verifiedGrowth === 'needs_prerequisite' ? 'activation_required'
+    : verifiedGrowth === 'in_progress' || verifiedGrowth === 'available' ? 'active'
+    : verifiedGrowth ? 'preview'
+    : resumePack === 'activation_required'
     ? 'activation_required'
     : activeReports.length || resumePack === 'active'
       ? 'active'

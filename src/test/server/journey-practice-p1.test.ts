@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Link = { id: string; userId: string; sourceType: string; sourceId: string; growthPlanId: string; growthActionId: string; label: string; createdAt: string; deletedAt: string | null };
+// Run inside the fixture's plan, irrespective of the machine clock.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-08-06T12:00:00Z')); });
+afterEach(() => { vi.useRealTimers(); });
+
 const calls: Array<{ sql: string; values: unknown[] }> = [];
 const idem = new Map<string, { requestHash: string; status: string; responseJson?: string }>();
 let link: Link | null = null;

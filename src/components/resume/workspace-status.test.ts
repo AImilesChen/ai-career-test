@@ -42,6 +42,12 @@ describe('unified Workspace status model', () => {
     expect(model.resumePack).toBe('activation_required');
     expect(model.growth.state).toBe('activation_required');
     expect(model.coach.state).toBe('locked');
+    expect(model.jobFeed.state).toBe('locked'); // An upgrade alone grants no base product.
+  });
+
+  it('does not reopen a spent plan just because the report is active', () => {
+    const model = deriveWorkspaceStatusModel('required', [resource({ plan: 'report' })], 'expired');
+    expect(model.growth.state).toBe('expired');
     expect(model.jobFeed.state).toBe('available');
   });
 

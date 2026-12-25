@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { trackCareerEvent } from '@/lib/analytics';
 import { api, ApiError, type ReportJob } from '@/lib/api';
 
-type ViewState = 'idle' | 'queued' | 'generating' | 'ready' | 'failed' | 'expired' | 'unauthorized';
+type ViewState = 'idle' | 'queued' | 'generating' | 'ready' | 'failed' | 'expired' | 'unauthorized' | 'retired';
 
 function stateFromJob(job: ReportJob): ViewState {
   return job.status === 'queued' || job.status === 'generating' || job.status === 'ready' ? job.status : 'failed';
@@ -41,7 +41,10 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
       : error && typeof error === 'object' && 'status' in error && 'code' in error
         ? error as { status: number; code: string; message?: string }
         : null;
-    if (apiError?.status === 403) {
+    if (apiError?.code === 'report_retention_expired') {
+      setState('retired');
+      setMessage('The PDF retention period ended. Your payment record is still available in My Reports.');
+    } else if (apiError?.status === 403) {
       setState('unauthorized');
       setMessage('Full report access is available after purchase confirmation. Your free career snapshot remains available above.');
     } else if (apiError && (apiError.status === 410 || apiError.code === 'report_expired')) {
@@ -175,9 +178,10 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
           <div><strong>Want to turn this report into application materials?</strong><p>Eligible $9.99 report owners can pay $10 more within 30 days. Your account will verify the same user and assessment before checkout.</p></div>
           <Link className="btn btn-secondary" href="/workspace?tab=reports">Check $10 upgrade eligibility</Link>
         </aside>}
-        {(state === 'idle' || state === 'failed' || state === 'expired' || state === 'unauthorized') && <div className="test-actions">
+        {(state === 'idle' || state === 'failed' || state === 'expired' || state === 'retired' || state === 'unauthorized') && <div className="test-actions">
           {state === 'idle' && <button className="btn btn-primary" onClick={generate}>Generate my entitled report</button>}
           {state === 'failed' && <button className="btn btn-primary" onClick={retry}>Retry report generation</button>}
+          {state === 'retired' && <Link href="/workspace?tab=reports">My Reports</Link>}
           {state === 'expired' && <button className="btn btn-primary" onClick={download}>Try secure PDF download again</button>}
           {state === 'unauthorized' && <Link className="btn btn-primary" href={`/pricing?assessment_id=${encodeURIComponent(assessmentId)}`}>View complete report options</Link>}
         </div>}

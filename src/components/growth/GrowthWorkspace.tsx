@@ -1,5 +1,6 @@
 'use client';
 
+import { ResumeAfterActivation } from '../journey/ResumeAfterActivation';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CoachValuePlan } from '@/lib/coach-value-plan';
@@ -152,6 +153,7 @@ export function GrowthHome() {
       <div><span className="growth-eyebrow">Career Growth</span><h1>Turn one direction into a practical next step.</h1><p>Build a private 30-day or 90-day plan, take action, and review what you learn. Your original report stays unchanged.</p></div>
       <div className="growth-hero-actions">{activePlan ? <Link className="btn btn-primary" href={planHref}>Continue active plan</Link> : <button className="btn btn-primary" disabled={!careers.length} onClick={() => setChoosing(true)}>Choose a direction</button>}<Link className="btn btn-secondary" href="/workspace">Return to my report</Link></div>
     </section>
+    {(created || activePlan) && <ResumeAfterActivation/>}
     {created && <section className="growth-success" role="status"><strong>Your private plan is ready to review.</strong><Link href={`/growth/plans/${created.id}`}>Open my plan</Link></section>}
     {choosing && !activePlan && <section className="growth-panel"><h2>Review your plan before you create it.</h2><form className="growth-form" onSubmit={requestCreatePlan}>
       <label>Career direction<select value={career} onChange={(event) => { setCareer(event.target.value); setConfirmed(false); }}>{careers.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label>

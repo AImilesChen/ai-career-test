@@ -14,7 +14,7 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
         <h1 id="coach-entry-title">Open Career Coach from your report</h1>
         <p>Career Coach uses the career direction from an entitled assessment. Open one of your reports to start or continue its five included structured sessions.</p>
         <div className="coach-entry-actions">
-          <Link className="btn btn-primary" href="/workspace">View My Reports</Link>
+          <Link className="btn btn-primary" href="/workspace?tab=coach">Choose my report</Link>
           <Link className="btn btn-secondary" href="/test">Take the career test</Link>
         </div>
       </section>

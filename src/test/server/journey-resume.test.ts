@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Run inside the fixture's plan, irrespective of the machine clock.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-08-06T12:00:00Z')); });
+afterEach(() => { vi.useRealTimers(); });
 
 const calls: Array<{ sql: string; values: unknown[] }> = [];
 const flags = { RESUME_BUILDER_V2_ENABLED: 'false' };

@@ -128,7 +128,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     {error && <div className="resume-v5-alert is-error" role="alert"><strong>{error.status === 403 ? 'Access revoked' : error.status === 409 ? 'Usage conflict' : 'Action failed'}</strong><span>{error.message}</span></div>}
     <div className="resume-v5-version-grid">
       <aside className="resume-v5-version-rail">
-        <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>◈</span></div><strong className="resume-v5-usage-number">{version.usage?.atsScans ?? '—'} / 4</strong><p>ATS scans used</p><div className="resume-v5-ledger-row"><span>Exports used</span><strong>{version.usage?.exports ?? '—'} / 5</strong></div><small>Usage totals do not automatically reset.</small></section>
+        <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>◈</span></div><strong className="resume-v5-usage-number">{version.usage?.atsScans ?? '—'} / {version.usage?.atsScanLimit ?? 4}</strong><p>ATS scans used</p><div className="resume-v5-ledger-row"><span>Exports used</span><strong>{version.usage?.exports ?? '—'} / {version.usage?.exportLimit ?? 5}</strong></div><small>Usage totals do not automatically reset.</small></section>
         <section className="resume-v5-panel"><h2>Version history</h2><p>Current authorized version</p><label className="resume-v5-version-option"><input checked readOnly type="radio" /><span><strong>Approved edits</strong><small>Version {version.id}</small></span></label><div className="resume-v5-version-option"><span className="resume-v5-radio"/><span><strong>Original import</strong><small>Read-only source</small></span></div></section>
         <section className="resume-v5-panel resume-v5-template-picker">
           <h2>Resume template</h2>
@@ -142,7 +142,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
       </aside>
       <section className="resume-v5-version-main">
         <section className="resume-v5-export-bar" aria-label="Export actions">
-          <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / 5 exports used</span></div></div>
+          <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exports ?? '—'} / {version.usage?.exportLimit ?? 5} exports used</span></div></div>
           <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== ''} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
           {(['pdf', 'docx'] as const).map((format) => {
             const exportError = exportErrors[format];

@@ -8,6 +8,12 @@ vi.stubGlobal('fetch', mockFetch);
 describe('SavedJobsClient P2 empty state', () => {
   beforeEach(() => mockFetch.mockReset());
 
+  it('returns visitors to saved jobs after signing in', async () => {
+    mockFetch.mockResolvedValueOnce({ok:false, status:401});
+    render(<SavedJobsClient/>);
+    expect(await screen.findByRole('link', {name:'Sign in to continue'})).toHaveAttribute('href','/v1/auth/google/start?return_to=%2Fworkspace%2Fsaved-jobs');
+  });
+
   it('explains the empty state and gives one precise next step', async () => {
     mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ items: [] }) });
 

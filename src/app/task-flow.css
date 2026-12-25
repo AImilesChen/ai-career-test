@@ -1,0 +1,62 @@
+.task-panel,.task-row,.task-actions,.task-credits{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.task-actions{gap:12px 18px}
+.task-panel,.task-row{justify-content:space-between;overflow-wrap:anywhere}
+.task-panel{background:#edf4e9;color:#143b31;border:1px solid #d2e4d6;padding:clamp(18px,3vw,30px);border-radius:20px;margin:20px 0}
+.task-panel>div:first-child{flex:1 1 275px}
+.task-panel .task-actions{flex:0 1 205px;justify-content:center}
+.task-panel h2{font-size:clamp(20px,2.4vw,26px);letter-spacing:-.03em;line-height:1.15;margin:6px 0}
+.task-panel p{margin:5px 0;font-size:15px;line-height:1.5}
+.task-panel .btn,.task-row .btn{white-space:normal;text-align:center}
+.task-list{margin:16px 0;background:#fffefa;border:1px solid #d7e3db;border-radius:17px;padding:0 20px}
+details.task-list{padding-block:16px}
+.task-list summary{font-weight:700;cursor:pointer}
+.task-row{padding:18px 0}
+.task-row+.task-row{border-top:1px solid #d7e3db}
+.task-row small{display:block;color:#50655e;font-size:14px}
+.task-credits{margin:12px 0 18px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#eaf3e7;border-radius:18px;padding:22px;color:#16483b;gap:0}
+.task-credits>div{text-align:center;font-size:14px;font-weight:600;padding:0 5px}
+.task-credits>div+div{border-left:1px solid #c7dacf}
+.task-credits strong{display:block;color:#006749;font-size:30px;line-height:1.22;letter-spacing:-.04em}
+.workspace-tool-card:target{outline:2px solid #197449;scroll-margin-top:110px}
+.workspace-content,.workspace-composition>*{min-width:0}
+@media(max-width:680px){
+ .task-panel .task-actions,.task-panel .btn,.task-row .btn{flex-basis:100%;width:100%}
+ .task-panel,.task-row{gap:12px}
+ .task-credits{padding:15px 4px}
+ .task-credits>div{font-size:12px}
+ .task-credits strong{font-size:26px}
+ .task-row .text-link,.task-actions .text-link{display:inline-flex;align-items:center;min-height:44px}
+}
+
+.task-credits-title{grid-column:1/-1;text-align:center;font-size:12px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;margin-bottom:10px}
+.workspace-content .task-credits{padding:14px}
+.workspace-page .workspace-page-heading h1{font-size:clamp(32px,4vw,48px);font-weight:700;letter-spacing:-.05em}
+.workspace-page .workspace-content h2{font-size:21px;font-weight:700;letter-spacing:-.025em}
+.workspace-page .workspace-account-strip h2{font-size:16px}
+.workspace-page .latest-report{background:#064538;color:#fffdf5;position:relative;overflow:hidden;margin:16px 0}
+.workspace-page .latest-report .eyebrow{color:#f9c88a}
+.workspace-page .latest-report h2{color:#fffdf5;margin:0}
+.workspace-page .latest-report .btn{background:#fffdf5;color:#074634;border-color:transparent}
+.workspace-page .latest-report .btn:hover{background:#f8dfbd}
+.workspace-page .workspace-tool-card{border-radius:18px;padding:clamp(16px,3vw,28px)}
+.workspace-page .workspace-sidebar button[aria-selected=true]{background:#e4f1e9;color:#064538;font-weight:700}
+@media(max-width:900px){
+ .workspace-page .workspace-sidebar [role=tablist]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;overflow:visible}
+ .workspace-page .workspace-sidebar [role=tab]{min-width:0;width:auto;white-space:normal;font-size:13px;text-align:center;justify-content:center;padding:6px 4px;line-height:1.2;min-height:44px;border:1px solid #cbdad3;border-radius:10px}
+ .workspace-page .workspace-sidebar [role=tab]>span[aria-hidden]{display:none}
+ .workspace-page .workspace-account-strip{grid-template-columns:1fr 1fr}
+ .workspace-page .workspace-account-strip>div:first-child{grid-column:1/-1}
+ .workspace-page .workspace-account-strip>div{padding:10px 12px}
+}
+@media(max-width:700px){
+ nav.workspace-mobile-nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
+ body:has(.workspace-mobile-nav) .feedback-trigger{position:static;display:flex;margin:0 auto calc(88px + env(safe-area-inset-bottom))}
+ .workspace-page .workspace-content{padding-bottom:64px}
+ .workspace-page .workspace-account-strip h2{font-size:15px}
+ .workspace-page .workspace-composition{gap:18px;padding-top:14px}
+}
+
+@media(max-width:700px){
+ body:has(.public-v5-price-card) .feedback-trigger{font-size:0;width:42px;height:42px;padding:0;min-width:0;right:8px}
+ body:has(.public-v5-price-card) .feedback-trigger span{font-size:18px}
+}

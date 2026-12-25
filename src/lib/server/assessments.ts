@@ -132,7 +132,7 @@ export async function createAssessment(
 }
 
 export async function getAssessment(id: string, sessionId: string): Promise<AssessmentResult | null> {
-  const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ? AND session_id = ?').bind(id, sessionId).first();
+  const row = await env().DB.prepare('SELECT * FROM assessments WHERE id = ? AND session_id = ? AND user_id IS NULL').bind(id, sessionId).first();
   return deserializeAssessment(row);
 }
 
@@ -166,30 +166,26 @@ function deserializeAssessment(row: Record<string, unknown> | null): AssessmentR
   };
 }
 
-export async function assessmentBelongsToUser(id: string, userId: string): Promise<boolean> {
-  const row = await env().DB.prepare('SELECT id FROM assessments WHERE id = ? AND user_id = ?').bind(id, userId).first();
+export async function assessmentBelongsToUser(id: string, userId: string, requireResult = false): Promise<boolean> {
+  const resultFilter = requireResult ? " AND strongest <> '' AND matches <> '[]'" : '';
+  const row = await env().DB.prepare('SELECT id FROM assessments WHERE id = ? AND user_id = ?' + resultFilter).bind(id, userId).first();
   return !!row;
 }
 
 export async function assessmentBelongsToSession(id: string, sessionId: string): Promise<boolean> {
-  const row = await env().DB.prepare('SELECT id FROM assessments WHERE id = ? AND session_id = ?').bind(id, sessionId).first();
+  const row = await env().DB.prepare('SELECT id FROM assessments WHERE id = ? AND session_id = ? AND user_id IS NULL').bind(id, sessionId).first();
   return !!row;
 }
 
-export async function hasEntitlementForAssessment(assessmentId: string, sessionId: string): Promise<boolean> {
-  const row = await env().DB.prepare(
-    `SELECT 1 FROM orders WHERE assessment_id = ? AND session_id = ? AND entitlement = 'active' AND status IN ('paid', 'fulfilled') LIMIT 1`,
-  )
-    .bind(assessmentId, sessionId)
-    .first();
-  return !!row;
-}
-
-export async function hasEntitlementForAssessmentByUser(assessmentId: string, userId: string): Promise<boolean> {
-  const row = await env().DB.prepare(
-    `SELECT 1 FROM orders WHERE assessment_id = ? AND user_id = ? AND entitlement = 'active' AND status IN ('paid', 'fulfilled') LIMIT 1`,
-  )
-    .bind(assessmentId, userId)
-    .first();
-  return !!row;
+// Resolve ownership, payment and the corresponding assessment in the same query.
+// Never use an unrelated job simply because it was generated more recently.
+export async function ownedReportOrder(assessmentId: string, session: {id:string; userId:string|null}) {
+  const owner = session.userId ? 'o.user_id = ? AND a.user_id=o.user_id'
+    : 'o.session_id = ? AND a.session_id=o.session_id AND o.user_id IS NULL AND a.user_id IS NULL';
+  const row = await env().DB.prepare(`SELECT o.id FROM orders o JOIN assessments a ON o.assessment_id=a.id
+    WHERE o.assessment_id=? AND ${owner} AND o.plan IN ('report','resume') AND o.status='fulfilled' AND o.entitlement='active'
+    ORDER BY EXISTS(SELECT 1 FROM report_jobs r WHERE r.order_id=o.id AND r.assessment_id=o.assessment_id
+      AND r.status='ready' AND r.r2_key IS NOT NULL) DESC, o.fulfilled_at DESC,o.created_at DESC,o.id DESC LIMIT 1`)
+    .bind(assessmentId, session.userId || session.id).first();
+  return row?.id ? String(row.id) : null;
 }

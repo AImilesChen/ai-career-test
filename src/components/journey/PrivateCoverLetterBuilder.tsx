@@ -1,4 +1,5 @@
 'use client';
+import { rememberTool } from './ResumeAfterActivation';
 
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,6 +30,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 function ErrorState({ error, returnTo, onRetry }: { error: ApiError; returnTo: string; onRetry?: () => void }) {
   if (error.code === 'AUTH_REQUIRED') return <section className="resume-state" role="alert"><h1>Sign in to use private Cover Letters.</h1><p>Your resume facts, job description, drafts, and exports stay private to your account.</p><Link className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(returnTo)}`}>Sign in with Google</Link></section>;
+  if (error.code === 'ACTIVE_PLAN_REQUIRED') return <section className="resume-state"><h1>Activate your included plan</h1><p>Start your plan to use this tool. No additional payment is required.</p><Link className="btn btn-primary" href="/growth" onClick={() => rememberTool(returnTo)}>Open Career Growth</Link></section>;
+  if (error.code === 'FEATURE_NOT_INCLUDED') return <section className="resume-state"><h1>Resume Direction Pack required</h1><Link className="btn btn-primary" href="/pricing">View plans</Link></section>;
   return <section className="resume-state" role="alert"><h1>Cover Letters are unavailable.</h1><p>{journeyErrorMessage(error, 'Cover Letters could not be loaded.')}</p><div className="resume-actions">{onRetry ? <button className="btn btn-primary" type="button" onClick={onRetry}>Retry loading Cover Letters</button> : null}<Link className="btn btn-secondary" href="/workspace">Back to workspace</Link></div></section>;
 }
 
@@ -138,12 +141,12 @@ export function CoverLetterProjectList() {
 export function NewCoverLetterProject() {
   const [options, setOptions] = useState<{ resumeVersions: ResumeVersion[]; targets: Target[] } | null>(null); const [error, setError] = useState<ApiError | null>(null); const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState('My cover letter'); const [resumeVersionId, setResumeVersionId] = useState(''); const [targetId, setTargetId] = useState(''); const [selected, setSelected] = useState<string[]>([]); const [tone, setTone] = useState('professional'); const [lengthCode, setLengthCode] = useState('standard');
-  const load = useCallback(async () => { setError(null); try { const value = await api<{ resumeVersions: ResumeVersion[]; targets: Target[] }>('/v1/cover-letter-projects?include=options'); setOptions(value); setResumeVersionId(value.resumeVersions.find((item) => item.evidence.length >= 2)?.id || ''); setTargetId(value.targets[0]?.targetId || ''); } catch (caught) { setError(caught as ApiError); } }, []);
+  const load = useCallback(async () => { setError(null); try { const value = await api<{ resumeVersions: ResumeVersion[]; targets: Target[] }>('/v1/cover-letter-projects?include=options'); setOptions(value); setResumeVersionId(value.resumeVersions.find((item) => item.evidence.length >= 2)?.id || ''); const wanted = new URLSearchParams(location.search).get('target'); setTargetId(value.targets.find(t => t.targetId === wanted)?.targetId || value.targets[0]?.targetId || ''); } catch (caught) { setError(caught as ApiError); } }, []);
   useEffect(() => { void load(); }, [load]);
   const resume = options?.resumeVersions.find((item) => item.id === resumeVersionId); const evidence = resume?.evidence || [];
   useEffect(() => { setSelected([]); }, [resumeVersionId]);
   async function submit(event: FormEvent) { event.preventDefault(); if (selected.length < 2 || selected.length > 3) return; setSaving(true); setError(null); try { const result = await api<{ project: Project }>('/v1/cover-letter-projects', { method: 'POST', headers: { 'Idempotency-Key': requestKey() }, body: JSON.stringify({ title, resumeVersionId, targetId, evidenceIds: selected, tone, lengthCode }) }); location.assign(`/workspace/cover-letters/${result.project.id}`); } catch (caught) { setError(caught as ApiError); setSaving(false); } }
-  if (error && !options) return <main id="main" className="resume-shell"><ErrorState error={error} returnTo="/workspace/cover-letters/new" onRetry={() => void load()} /></main>;
+  if (error && !options) return <main id="main" className="resume-shell"><ErrorState error={error} returnTo={'/workspace/cover-letters/new' + (new URLSearchParams(location.search).has('target') ? '?target=' + encodeURIComponent(new URLSearchParams(location.search).get('target') || '') : '')} onRetry={() => void load()} /></main>;
   if (!options) return <main id="main" className="resume-shell"><p role="status">Loading confirmed facts and target jobs…</p></main>;
   const eligibleResumes = options.resumeVersions.filter((item) => item.evidence.length >= 2);
   const hasResume = eligibleResumes.length > 0;

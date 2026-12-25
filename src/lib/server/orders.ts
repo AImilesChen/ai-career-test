@@ -15,6 +15,7 @@ export type SettlementEvent = 'checkout_complete' | 'checkout_expired' | 'checko
 export function settleOrderState(status: OrderStatus, entitlement: Entitlement, event: SettlementEvent): Pick<Order, 'status' | 'entitlement'> {
   if (status === 'refunded') return { status, entitlement: 'revoked' };
   if (event === 'refunded' || event === 'dispute_opened') return { status: 'refunded', entitlement: 'revoked' };
+  if (status === 'fulfilled' || status === 'paid') return { status, entitlement };
   if (entitlement === 'revoked' && event === 'checkout_complete') return { status, entitlement };
   if (event === 'checkout_complete') return { status: 'paid', entitlement: 'active' };
   if (event === 'checkout_expired') return { status: 'failed', entitlement: 'revoked' };
@@ -103,8 +104,9 @@ export async function getOrderById(id: string): Promise<Order | null> {
 }
 
 export async function bindOrderPayment(checkoutSessionId: string, paymentIntentId: string, settledAmount: number): Promise<void> {
-  await env().DB.prepare('UPDATE orders SET payment_intent_id = COALESCE(payment_intent_id, ?), amount = ?, updated_at = ? WHERE checkout_session_id = ? AND (payment_intent_id IS NULL OR payment_intent_id = ?)')
+  const result = await env().DB.prepare('UPDATE orders SET payment_intent_id = COALESCE(payment_intent_id, ?), amount = ?, updated_at = ? WHERE checkout_session_id = ? AND (payment_intent_id IS NULL OR payment_intent_id = ?)')
     .bind(paymentIntentId, settledAmount, new Date().toISOString(), checkoutSessionId, paymentIntentId).run();
+  if (!result.meta?.changes) throw new Error('order_payment_binding_conflict');
 }
 
 export async function getOrderByPaymentIntentId(paymentIntentId: string): Promise<Order | null> {
@@ -119,13 +121,20 @@ function resumeSubject(order: Pick<Order, 'sessionId' | 'userId'>): string {
 async function syncResumeEntitlement(order: Order): Promise<void> {
   if (!['resume', 'report_to_resume_addon'].includes(order.plan)) return;
   const subjectKey = resumeSubject(order);
-  const active = order.userId
-    ? await env().DB.prepare("SELECT id FROM orders WHERE plan IN ('resume','report_to_resume_addon') AND user_id = ? AND entitlement = 'active' LIMIT 1").bind(order.userId).first()
-    : await env().DB.prepare("SELECT id FROM orders WHERE plan IN ('resume','report_to_resume_addon') AND session_id = ? AND user_id IS NULL AND entitlement = 'active' LIMIT 1").bind(order.sessionId).first();
-  const status = active ? 'active' : 'revoked';
-  await env().DB.prepare(
-    "INSERT INTO resume_usage_ledger (subject_key, entitlement_status, updated_at) VALUES (?, ?, ?) ON CONFLICT(subject_key) DO UPDATE SET entitlement_status = excluded.entitlement_status, updated_at = excluded.updated_at",
-  ).bind(subjectKey, status, new Date().toISOString()).run();
+  // Resolve and write together so a concurrent refund cannot be overwritten by an earlier read.
+  await env().DB.prepare(`INSERT INTO resume_usage_ledger (subject_key, entitlement_status, updated_at)
+    SELECT ?, IIF(EXISTS(
+      SELECT 1 FROM resume_credit_lots lot
+      JOIN resume_credit_owners c ON c.grant_id=lot.grant_id AND c.active=1
+      JOIN orders o ON o.id=c.order_id
+      WHERE lot.subject_key=? AND lot.closed=0 AND o.status IN ('paid','fulfilled') AND o.entitlement='active'
+        AND (o.plan='resume' OR (o.plan='report_to_resume_addon' AND EXISTS (
+          SELECT 1 FROM orders b WHERE b.id=o.original_order_id AND b.user_id=o.user_id
+          AND b.assessment_id=o.assessment_id AND b.plan='report' AND b.status='fulfilled' AND b.entitlement='active'
+        )))
+    ), 'active', 'revoked'), ?
+    ON CONFLICT(subject_key) DO UPDATE SET entitlement_status = excluded.entitlement_status, updated_at = excluded.updated_at WHERE resume_usage_ledger.access_hold=0`)
+    .bind(subjectKey, subjectKey, new Date().toISOString()).run();
 }
 
 export async function updateOrderFromStripeWebhook(checkoutSessionId: string, stripeStatus: string): Promise<Order | null> {
@@ -211,7 +220,9 @@ export async function createCheckoutSession(
   const baseUrl = e.BASE_URL || 'https://ai-career-test.chenminjian08.workers.dev';
   const encodedAssessmentId = encodeURIComponent(assessmentId);
   const successUrl = `${baseUrl}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}&assessment_id=${encodedAssessmentId}`;
-  const cancelUrl = `${baseUrl}/pricing?assessment_id=${encodedAssessmentId}`;
+  const cancelUrl = plan === 'report_to_resume_addon'
+    ? `${baseUrl}/workspace?tab=reports&status=cancel`
+    : `${baseUrl}/checkout?status=cancel&plan=${plan}&assessment_id=${encodedAssessmentId}`;
   const idempotencyDigest = idempotencyKey
     ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(idempotencyKey)))).map(value => value.toString(16).padStart(2, '0')).join('')
     : null;
@@ -305,7 +316,7 @@ export async function fulfillOrder(orderId: string): Promise<void> {
     await syncResumeEntitlement({ ...order, status: 'fulfilled', entitlement: 'active', updatedAt: now });
     return;
   }
-  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ? WHERE id = ? AND status <> 'refunded'")
+  await env().DB.prepare("UPDATE orders SET status = 'fulfilled', entitlement = 'active', fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ? WHERE id = ? AND status = 'paid' AND entitlement = 'active'")
     .bind(now, now, orderId)
     .run();
   await syncResumeEntitlement({ ...order, status: 'fulfilled', entitlement: 'active', updatedAt: now });

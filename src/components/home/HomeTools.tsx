@@ -28,8 +28,8 @@ const groups = [
     links: [
       ['Explore Careers', '/careers'],
       ['Career Growth', '/growth'],
-      ['Career Coach', '/coach'],
-      ['Job Feed', '/job-feed'],
+      ['Career Coach', '/workspace?tab=coach&open=1'],
+      ['Job Feed', '/workspace?tab=jobs&open=1'],
     ],
   },
 ] as const;

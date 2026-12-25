@@ -32,8 +32,8 @@ export function tailoringOutcomeFor(diagnosticJson: unknown, normalizedHash: unk
   }
 }
 
-export function tailoringStatusFor(hasReadyResult: boolean, outcome: TailoringOutcome | undefined, tailoringUsed: number): 'ready' | 'not_started' | 'quota_exhausted' {
+export function tailoringStatusFor(hasReadyResult: boolean, outcome: TailoringOutcome | undefined, tailoringUsed: number, limit = 3): 'ready' | 'not_started' | 'quota_exhausted' {
   if (hasReadyResult) return 'ready';
   if (outcome) return 'not_started';
-  return tailoringUsed >= 3 ? 'quota_exhausted' : 'not_started';
+  return tailoringUsed >= limit ? 'quota_exhausted' : 'not_started';
 }

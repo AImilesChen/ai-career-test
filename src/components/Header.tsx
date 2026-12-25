@@ -26,6 +26,7 @@ type ResourceGroup = {
 
 const primaryNavigation: NavigationItem[] = [
   { label: 'Free Career Test', href: '/test', match: '/test' },
+  { label: 'Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker' },
 ];
 
 const resourceGroups: ResourceGroup[] = [
@@ -34,6 +35,8 @@ const resourceGroups: ResourceGroup[] = [
     tone: 'teal',
     items: [
       { label: 'Explore Careers', href: '/careers', match: '/careers', description: 'Browse reviewed career paths and entry routes.', icon: 'compass', analyticsPlacement: 'desktop_header' },
+      { label: 'Career Coach', href: '/workspace?tab=coach&open=1', match: '/coach', description: 'Continue with a career report.', icon: 'growth' },
+      { label: 'Job Matches', href: '/workspace?tab=jobs&open=1', match: '/job-feed', description: 'Explore roles related to your results.', icon: 'compass' },
       { label: 'Career Growth', href: '/growth', match: '/growth', description: 'Build a practical 30/90-day career action plan.', icon: 'growth', analyticsPlacement: 'career_tools_menu' },
     ],
   },
@@ -52,6 +55,8 @@ const resourceGroups: ResourceGroup[] = [
     tone: 'violet',
     items: [
       { label: 'Interview Prep', href: '/interview-prep', match: '/interview-prep', description: 'Read reviewed interview questions and guidance.', icon: 'prep', analyticsPlacement: 'desktop_header' },
+      { label: 'Mock Interview', href: '/workspace/mock-interviews', match: '/workspace/mock-interviews', description: 'Rehearse with text questions.', icon: 'practice' },
+      { label: 'Salary Negotiation', href: '/workspace/negotiations', match: '/workspace/negotiations', description: 'Prepare for an offer.', icon: 'prep' },
       { label: 'Interview Practice', href: '/workspace/interview-practice', match: '/workspace/interview-practice', description: 'Choose one question or run a private mock interview.', icon: 'practice', analyticsPlacement: 'career_tools_menu' },
     ],
   },
@@ -276,6 +281,7 @@ export function Header() {
               <section className="mobile-nav-section" aria-labelledby="mobile-start-heading">
                 <h2 id="mobile-start-heading">START HERE</h2>
                 {mobileLink({ label: 'Free Career Test', href: '/test', match: '/test', description: 'Discover career directions that fit your strengths.' })}
+                {mobileLink({ label: 'Free Resume Checker', href: '/ats-resume-checker', match: '/ats-resume-checker', description: 'Start with a free basic scan.' })}
               </section>
               <section className="mobile-nav-section mobile-resource-section" aria-labelledby="mobile-resources-heading">
                 <button

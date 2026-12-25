@@ -1,3 +1,4 @@
+import { cleanupAssessmentData } from './src/lib/server/assessment-retention.ts';
 // Thin entrypoint around the generated OpenNext worker. Run `npm run cf:build`
 // before Wrangler so `.open-next/worker.js` exists.
 import { auditEntitlementConsistency, cleanupGrowthData, cleanupResumeBuilderData, processRefundOutboxBatch } from './worker-jobs.ts';
@@ -12,18 +13,10 @@ import nextWorker, {
 export { BucketCachePurge, DOQueueHandler, DOShardedTagCache };
 
 async function cleanupExpiredData(env, now = new Date()) {
-  const assessmentCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const authCutoff = Math.floor(now.getTime() / 1000);
   const idempotencyCutoff = authCutoff - 7 * 24 * 60 * 60;
   const webhookCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
-  const rows = await env.DB.prepare(
-    `SELECT r.r2_key FROM report_jobs r
-     JOIN assessments a ON a.id = r.assessment_id
-     WHERE a.created_at < ? AND r.r2_key IS NOT NULL`,
-  ).bind(assessmentCutoff).all();
-  for (const row of rows.results || []) {
-    if (row.r2_key) await env.REPORTS_BUCKET.delete(row.r2_key);
-  }
+  await cleanupAssessmentData(env.DB, env.REPORTS_BUCKET, now, env.PAID_RETENTION_ENABLED === 'true');
   const nowIso = now.toISOString();
   const resumeIdempotencyCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const queuedDeletions = await env.DB.prepare(
@@ -46,9 +39,7 @@ async function cleanupExpiredData(env, now = new Date()) {
   await env.DB.prepare("DELETE FROM resume_documents WHERE delete_at <= ? AND NOT EXISTS (SELECT 1 FROM resume_audit_logs l WHERE l.action = 'legal_hold' AND ((l.resource_type = 'document' AND l.resource_id = resume_documents.id) OR (l.resource_type = 'analysis' AND EXISTS (SELECT 1 FROM analyses a WHERE a.document_id = resume_documents.id AND a.id = l.resource_id))))").bind(nowIso).run();
   await env.DB.prepare('DELETE FROM resume_idempotency_keys WHERE created_at < ?').bind(resumeIdempotencyCutoff).run();
 
-  await env.DB.prepare('DELETE FROM assessments WHERE created_at < ?').bind(assessmentCutoff).run();
   await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at < ?').bind(Math.floor(now.getTime() / 1000)).run();
-  await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(authCutoff).run();
   await env.DB.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').bind(idempotencyCutoff).run();
   await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE updated_at < ? AND status IN ('processed', 'failed')").bind(webhookCutoff).run();
 }

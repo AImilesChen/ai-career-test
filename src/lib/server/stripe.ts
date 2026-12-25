@@ -82,6 +82,15 @@ async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<
     if (!paymentIntentId) throw new Error('paid_session_missing_payment_relation');
     if (typeof session.amount_total !== 'number') throw new Error('paid_session_missing_amount');
     await bindOrderPayment(session.id, paymentIntentId, session.amount_total);
+    // A second Stripe event ID may describe a previously settled session.
+    // Never recheck an upgrade against its own grant or reopen a revoked order.
+    if (pendingOrder.entitlement === 'revoked' || pendingOrder.status === 'refunded' || pendingOrder.status === 'fulfilled') {
+      return { status: 'already_settled', orderId: pendingOrder.id };
+    }
+    if (pendingOrder.status === 'paid' && pendingOrder.entitlement === 'active') {
+      await triggerFulfillment(pendingOrder.id, session.id);
+      return { status: 'success', orderId: pendingOrder.id };
+    }
     if (pendingOrder?.plan === 'report_to_resume_addon') {
       const eligibility = pendingOrder.userId && pendingOrder.assessmentId && pendingOrder.originalOrderId
         ? await getAddonEligibility(pendingOrder.userId, pendingOrder.assessmentId, pendingOrder.originalOrderId)
@@ -152,10 +161,7 @@ export async function triggerFulfillment(orderId: string, checkoutSessionId: str
     await fulfillOrder(order.id);
     return;
   }
-  if (!order.assessmentId) {
-    await fulfillOrder(order.id);
-    return;
-  }
+  if (!order.assessmentId) throw new Error('paid_order_assessment_missing');
 
   let job = await getReportJobByOrderId(order.id);
   if (!job) job = await createReportJob(order.assessmentId, order.id);

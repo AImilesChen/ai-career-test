@@ -12,6 +12,8 @@ const productLinks = [
   ['Sample report', '/report/sample'],
   ['Pricing', '/pricing'],
   ['Career Toolkit', '/workspace?tab=tools#career-toolkit'],
+  ['My reports', '/workspace?tab=reports'],
+  ['Saved jobs', '/workspace/saved-jobs'],
   ['Blog', '/blog'],
 ] as const;
 

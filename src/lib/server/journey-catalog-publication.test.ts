@@ -127,10 +127,10 @@ function executeLaunchCorpusInWranglerD1(): unknown[] {
   const persistPath = join(directory, 'state');
   try {
     writeFileSync(sqlPath, launchCorpusSql());
-    const execution = spawnSync('npx', [
-      '--yes', 'wrangler@4.115.0', 'd1', 'execute', 'ai_career_test', '--local',
+    const execution = spawnSync(process.execPath, [
+      'node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'ai_career_test', '--local',
       '--persist-to', persistPath, '--file', sqlPath, '--json',
-    ], { cwd: process.cwd(), encoding: 'utf8' });
+    ], { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
     if (execution.status !== 0) {
       throw new Error(`Wrangler D1 execution failed (${execution.status}):\n${execution.stderr || execution.stdout}`);
     }

@@ -10,6 +10,7 @@ const EXPECTED_EXTERNAL = new Set([
   '/v1/auth/session',
   '/v1/workspace',
   '/v1/workspace/access',
+  '/v1/workspace/resume',
   '/v1/assessment-drafts',
   '/v1/assessment-drafts/:id',
   '/v1/assessments',

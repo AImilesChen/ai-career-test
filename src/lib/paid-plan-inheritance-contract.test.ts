@@ -12,8 +12,15 @@ describe('Resume Direction Pack inheritance contract', () => {
   it('allows direct pack owners to create, read, and download their inherited report', () => {
     const jobs = source('src/app/api/v1/assessments/[id]/report-jobs/route.ts');
     const report = source('src/app/api/v1/assessments/[id]/report/route.ts');
-    expect(jobs).toContain("plan IN ('report','resume')");
-    expect(report.match(/plan IN \('report','resume'\)/g)?.length).toBeGreaterThanOrEqual(3);
+    const resend = source('src/app/api/v1/assessments/[id]/report/resend/route.ts');
+    const policy = source('src/lib/server/assessments.ts');
+    for (const endpoint of [jobs, report, resend]) {
+      expect(endpoint).toContain('await ownedReportOrder(id, session)');
+      expect(endpoint).toContain('getReportJobByOrderId(orderId)');
+    }
+    expect(policy).toContain("o.plan IN ('report','resume') AND o.status='fulfilled' AND o.entitlement='active'");
+    expect(policy).toContain('a.user_id=o.user_id');
+    expect(report).toContain("j.assessment_id=o.assessment_id AND o.plan IN ('report','resume')");
   });
 
   it('allows direct pack owners to use the same five-session coach allowance', () => {

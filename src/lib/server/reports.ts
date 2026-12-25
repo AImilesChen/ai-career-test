@@ -62,7 +62,7 @@ export async function getReportJobByAssessmentId(assessmentId: string): Promise<
 }
 
 export async function getReportJobByOrderId(orderId: string): Promise<ReportJob | null> {
-  const row = await env().DB.prepare('SELECT * FROM report_jobs WHERE order_id = ? LIMIT 1').bind(orderId).first();
+  const row = await env().DB.prepare('SELECT * FROM report_jobs WHERE order_id = ? ORDER BY updated_at DESC,id DESC LIMIT 1').bind(orderId).first();
   return row ? mapReportJob(row) : null;
 }
 

@@ -11,13 +11,13 @@ const plans = [
   {
     id: 'report', name: 'Full Career Report', price: '$9.99', promise: 'Tax included · one-time purchase',
     desc: 'Unlock the complete fit explanation and assessment-based exploration support for one result.',
-    features: ['Everything in Free', 'Full HTML/PDF career report', '30-day Career Growth plan', '5 structured Career Coach sessions', 'Each session: opening, up to one clarification, guidance, and one follow-up', 'Job Feed for matched career directions'],
+    features: ['Everything in Free', 'Read your career report online and download the PDF', 'Save your PDF within 30 days of delivery', '30-day Career Growth plan', '5 structured Career Coach sessions', 'Each session: opening, up to one clarification, guidance, and one follow-up', 'Job Feed for matched career directions'],
     cta: 'Get the full report', featured: true, badge: 'For career clarity',
   },
   {
     id: 'resume', name: 'Resume Direction Pack', price: '$19.99', promise: 'Tax included · one-time purchase',
-    desc: 'Move from career clarity to application-ready materials across the opportunities you choose after activating the included 90-day Career Growth plan.',
-    features: ['Everything in Full Career Report', 'Full HTML/PDF career report', '5 structured Career Coach sessions', 'Job Feed for matched career directions', 'Resume Builder from scratch', '12 selectable ATS-friendly layouts built from 7 core templates', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 4 complete ATS scans · 3 tailoring uses · 5 ATS exports'],
+    desc: 'Use ATS credits after purchase. Private application and interview tools unlock after activating the included 90-day Career Growth plan.',
+    features: ['Everything in Full Career Report', 'Read your career report online and download the PDF', 'Save your PDF within 30 days of delivery', '5 structured Career Coach sessions', 'Job Feed for matched career directions', 'Resume Builder from scratch', '12 selectable ATS-friendly layouts built from 7 core templates', 'Cover Letter Builder', 'Interview Practice and private evidence notes', 'Text Mock Interviews', 'Negotiation Planner', '90-day Career Growth plan', 'ATS allowance: 4 complete ATS scans · 3 tailoring uses · 5 ATS exports'],
     cta: 'Get the Resume Direction Pack', featured: false, badge: 'For active job search',
   },
 ] as const;

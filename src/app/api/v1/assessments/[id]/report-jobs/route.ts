@@ -1,7 +1,7 @@
+import { ownedReportOrder } from '@/lib/server/assessments';
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/server/session';
 import { createReportJob, getReportJobByOrderId, processReportJob } from '@/lib/server/reports';
-import { env } from '@/lib/server/env';
 import { jsonResponse, errorResponse, corsHeaders, handleOptions } from '@/lib/server/http';
 import { checkRateLimit, rateLimitKey } from '@/lib/server/ratelimit';
 
@@ -14,14 +14,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const limit = await checkRateLimit(rateLimitKey('report_create', request as unknown as Request), 10);
   if (!limit.allowed) return errorResponse('Too many requests.', 429, 'rate_limited');
 
-  const order = session.userId
-    ? await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND user_id=? AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.userId).first()
-    : await env().DB.prepare("SELECT id FROM orders WHERE assessment_id=? AND session_id=? AND user_id IS NULL AND plan IN ('report','resume') AND status='fulfilled' AND entitlement='active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC LIMIT 1").bind(id, session.id).first();
-  if (!order?.id) return errorResponse('Purchase required.', 403, 'not_entitled');
+  const orderId = await ownedReportOrder(id, session);
+  if (!orderId) return errorResponse('Purchase required.', 403, 'not_entitled');
 
   try {
-    const orderId = String(order.id);
     const existing = await getReportJobByOrderId(orderId);
+    if (existing && existing.assessmentId !== id) return errorResponse('Order link needs review.', 409, 'report_link_mismatch');
+    if (existing?.message === 'report_retention_expired') return errorResponse('The report file retention period ended.', 410, 'report_retention_expired');
     const job = existing || await createReportJob(id, orderId);
     if (job.status === 'ready' || job.status === 'generating') {
       return jsonResponse(job, { headers: corsHeaders() });

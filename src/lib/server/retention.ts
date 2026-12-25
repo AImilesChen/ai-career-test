@@ -1,3 +1,4 @@
+import { cleanupAssessmentData } from './assessment-retention';
 type D1Like = {
   prepare(sql: string): {
     bind(...values: unknown[]): {
@@ -14,12 +15,7 @@ export async function runRetentionCleanup(db: D1Like, reportBucket: BucketLike, 
   const webhookCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
   const authCutoffEpoch = Math.floor(now.getTime() / 1000);
   const idempotencyCutoffEpoch = authCutoffEpoch - 7 * 24 * 60 * 60;
-  const objects = await db.prepare(
-    'SELECT r2_key FROM report_jobs WHERE r2_key IS NOT NULL AND assessment_id IN (SELECT id FROM assessments WHERE created_at < ?)',
-  ).bind(assessmentCutoff).all();
-  const keys = (objects.results || []).map((row) => String(row.r2_key)).filter(Boolean);
-  for (const key of keys) await reportBucket.delete(key);
-
+  const reportObjectsDeleted = await cleanupAssessmentData(db, reportBucket, now);
   const nowIso = now.toISOString();
   const resumeIdempotencyCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const growthIdempotencyCutoff = resumeIdempotencyCutoff;
@@ -60,11 +56,9 @@ export async function runRetentionCleanup(db: D1Like, reportBucket: BucketLike, 
     await db.prepare('DELETE FROM growth_rate_limits WHERE updated_at<=?').bind(growthRateCutoff).run();
   }
 
-  await db.prepare('DELETE FROM assessments WHERE created_at < ?').bind(assessmentCutoff).run();
-  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(authCutoffEpoch).run();
   await db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(authCutoffEpoch).run();
   await db.prepare('DELETE FROM idempotency_keys WHERE created_at <= ?').bind(idempotencyCutoffEpoch).run();
   await db.prepare("DELETE FROM stripe_webhook_events WHERE updated_at < ? AND status IN ('processed', 'failed')")
     .bind(webhookCutoff).run();
-  return { assessmentCutoff, reportObjectsDeleted: keys.length, growthPlansPurged };
+  return { assessmentCutoff, reportObjectsDeleted, growthPlansPurged };
 }

@@ -269,7 +269,7 @@ export function buildJobFeedRecommendation(resultJson: unknown, legacyMatches: u
 }
 
 export async function loadJobFeed(userId: string, assessmentId: string, page = 1, db: Db = env().DB) {
-  const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND status = 'fulfilled' AND entitlement = 'active' AND plan IN ('report','resume','report_to_resume_addon') LIMIT 1`).bind(userId, assessmentId).first();
+  const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND status = 'fulfilled' AND entitlement = 'active' AND plan IN ('report','resume') AND EXISTS (SELECT 1 FROM assessments a WHERE a.id=orders.assessment_id AND a.user_id=orders.user_id) LIMIT 1`).bind(userId, assessmentId).first();
   if (!access) return { access: 'locked' as const, status: 'unavailable' as const, reason: 'configuration_missing' as const, jobs: [], attribution };
   const assessment = await db.prepare('SELECT matches, result_json FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
   const careers = parseCareers(assessment?.matches);

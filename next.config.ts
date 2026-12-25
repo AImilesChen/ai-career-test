@@ -57,6 +57,7 @@ const nextConfig: NextConfig = {
       { source: '/v1/auth/google/start', destination: '/api/v1/auth/google/start' },
       { source: '/v1/auth/session', destination: '/api/v1/auth/session' },
       { source: '/v1/workspace', destination: '/api/v1/workspace' },
+      { source: '/v1/workspace/resume', destination: '/api/v1/workspace/resume' },
       { source: '/v1/workspace/access', destination: '/api/v1/workspace/access' },
       { source: '/v1/assessment-drafts', destination: '/api/v1/assessment-drafts' },
       { source: '/v1/assessment-drafts/:id', destination: '/api/v1/assessment-drafts/:id' },

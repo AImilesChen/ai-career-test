@@ -45,6 +45,8 @@ type AnalyticsWindow = Window & {
 
 function normalizePublicPath(value: string): string {
   const path = value.split(/[?#]/, 1)[0] || '/';
+  if (path.startsWith('/growth/plans/')) return '/growth/plans/:id';
+  if (path.startsWith('/workspace/')) return path.replace(/^((?:\/workspace\/)[^/]+)\/(?!new$)[^/]+.*$/, '$1/:id');
   if (path.startsWith('/growth/share/')) return '/growth/share/:token';
   if (path.startsWith('/results/')) return '/results/:id';
   if (path.startsWith('/report/') && path !== '/report/sample') return '/report/:id';

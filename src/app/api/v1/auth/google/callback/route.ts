@@ -1,3 +1,4 @@
+import { localTask } from '@/lib/continuation';
 import { NextRequest } from 'next/server';
 import { retrieveAndDeleteOAuthState, exchangeGoogleCode, findOrCreateUser } from '@/lib/server/oauth';
 import { createUserSession, signSession, createSessionCookieHeader, getSession } from '@/lib/server/session';
@@ -13,10 +14,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const state = searchParams.get('state');
   const error = searchParams.get('error');
 
-  if (error) {
-    return redirectResponse(`/auth-error?error=${encodeURIComponent(error)}`, 302);
-  }
-  if (!code || !state) {
+  if (!state) {
     return redirectResponse('/auth-error?error=invalid_request', 302);
   }
 
@@ -31,7 +29,12 @@ export async function GET(request: NextRequest): Promise<Response> {
     return redirectResponse('/auth-error?error=csrf', 302);
   }
 
+  let failure = '/auth-error';
   try {
+    const target = new URL(stored.returnTo, request.nextUrl.origin);
+    const path = localTask(target.pathname + target.search + target.hash);
+    if (path) failure += '?back=' + encodeURIComponent(path);
+    if (error || !code) return redirectResponse(failure, 302);
     const payload = await exchangeGoogleCode(code, stored);
     const userId = await findOrCreateUser(payload.sub, payload.email, payload.name, payload.picture || null);
     const priorSession = await getSession(request as unknown as Request);
@@ -43,8 +46,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     const signed = await signSession(session.id, env().SESSION_SECRET);
     const cookie = createSessionCookieHeader(signed);
     return redirectResponse(stored.returnTo, 302, [cookie]);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'oauth_callback_failed';
-    return redirectResponse(`/auth-error?error=${encodeURIComponent(message)}`, 302);
+  } catch {
+    return redirectResponse(failure, 302);
   }
 }

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api, ApiError, type AssessmentResult } from '@/lib/api';
+import type { PaidOption } from '@/lib/continuation';
+import { PlanChoice } from './TaskFlow';
 import { PaidReportPanel } from '@/components/PaidReportPanel';
 import { AccessBadges } from '@/components/AccessBadges';
 import type { Dimension } from '@/lib/questions';
@@ -47,7 +49,7 @@ function matchReason(match: MatchFit): string {
   return `Strong alignment with the ${fit} behind this match. Use it as a direction to validate through real role research.`;
 }
 
-export function ResultView({ id }: { id: string }) {
+export function ResultView({ id, plan }: { id: string; plan?: PaidOption }) {
   const [data, setData] = useState<AssessmentResult | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'expired'>('loading');
   const [message, setMessage] = useState('');
@@ -81,7 +83,7 @@ export function ResultView({ id }: { id: string }) {
         <div className="shell prose panel result-state">
           <h1>{state === 'expired' ? 'This result link has expired' : 'Your result is unavailable'}</h1>
           <p className="muted">{message || 'Check your connection and try again.'}</p>
-          <div className="test-actions"><button className="btn btn-secondary" onClick={() => window.location.reload()}>Try again</button><Link className="btn btn-primary" href="/test">Take the test</Link></div>
+          <div className="test-actions"><button className="btn btn-secondary" onClick={() => window.location.reload()}>Try again</button><Link className="text-link" href="/workspace?tab=reports">Find my results</Link><Link className="btn btn-primary" href="/test">Take the test</Link></div>
         </div>
       </main>
     );
@@ -96,6 +98,7 @@ export function ResultView({ id }: { id: string }) {
           <p className="eyebrow">Free result · Test completed</p>
           <h1>Your free career results are ready</h1>
           <p className="muted result-intro">Based on your interests, personality, values, and skills, here is your starting direction.</p>
+          {plan && <PlanChoice key={id} plan={plan} id={id}/>}
           <div className="primary-signal panel">
             <span className="eyebrow">Your Signal Navigator summary</span>
             <h2>Your strongest career signal: {dimensionName[data.strongest]}</h2>

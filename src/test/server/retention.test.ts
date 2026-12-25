@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runRetentionCleanup } from '@/lib/server/retention';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -11,7 +11,8 @@ class Statement {
   bind(...values: unknown[]) { this.values = values; return this; }
   async all() {
     if (this.sql.includes("name='growth_action_plans'")) return { results: this.db.hasGrowth ? [{ name: 'growth_action_plans' }] : [] };
-    if (this.sql.includes('FROM report_jobs')) return { results: [{ r2_key: 'reports/old.pdf' }] };
+    if (this.sql.includes("name='queue_detached_report'")) return { results: [{ name: 'queue_detached_report' }] };
+    if (this.sql.includes('FROM report_object_deletions')) return { results: [{ r2_key: 'reports/old.pdf' }] };
     if (this.sql.includes('FROM exports')) return { results: [{ id: 'export_1', r2_key: 'resume/exports/old.pdf' }] };
     if (this.sql.includes('FROM resume_documents')) return { results: [{ r2_key: 'resume/quarantine/old.pdf' }] };
     if (this.sql.includes('FROM resume_object_deletions')) return { results: [{ r2_key: 'resume/quarantine/queued.pdf' }] };
@@ -94,15 +95,23 @@ describe('retention cleanup', () => {
     try {
       execFileSync('sqlite3', [file, `
         PRAGMA foreign_keys=ON;
-        CREATE TABLE assessments(id TEXT PRIMARY KEY, created_at TEXT);
-        CREATE TABLE report_jobs(r2_key TEXT, assessment_id TEXT);
+        CREATE TABLE assessments(id TEXT PRIMARY KEY, created_at TEXT, answers TEXT, session_id TEXT,totals TEXT,strongest TEXT,matches TEXT,result_json TEXT);
+        CREATE TABLE report_jobs(id TEXT, r2_key TEXT, assessment_id TEXT, status TEXT, created_at TEXT, updated_at TEXT, delivered_at TEXT, message TEXT);
+        CREATE TABLE growth_action_plans(source_assessment_id TEXT,status TEXT,updated_at TEXT,expiry_at TEXT,delete_at TEXT);
+        CREATE TABLE growth_entitlement_activations(source_assessment_id TEXT,delete_at TEXT);
+        CREATE TABLE growth_share_events(revoked_at TEXT,purge_status TEXT,expires_at TEXT);
+        CREATE TABLE growth_idempotency_keys(updated_at TEXT);
+        CREATE TABLE growth_rate_limits(updated_at TEXT);
+        CREATE TABLE orders(assessment_id TEXT,entitlement TEXT,status TEXT);
+        CREATE TABLE assessment_drafts(updated_at TEXT);
         CREATE TABLE resume_documents(id TEXT PRIMARY KEY, r2_key TEXT, delete_at TEXT);
         CREATE TABLE analyses(id TEXT PRIMARY KEY, document_id TEXT REFERENCES resume_documents(id) ON DELETE CASCADE);
         CREATE TABLE exports(id TEXT PRIMARY KEY, analysis_id TEXT REFERENCES analyses(id) ON DELETE CASCADE, r2_key TEXT, expires_at TEXT);
         CREATE TABLE resume_audit_logs(resource_type TEXT, resource_id TEXT, action TEXT);
         CREATE TABLE resume_object_deletions(r2_key TEXT, resource_type TEXT, resource_id TEXT, status TEXT, attempts INTEGER, created_at TEXT, completed_at TEXT);
         CREATE TABLE resume_idempotency_keys(created_at TEXT);
-        CREATE TABLE sessions(expires_at INTEGER);
+        CREATE TABLE sessions(id TEXT,expires_at INTEGER,email TEXT,csrf_token TEXT,name TEXT,picture TEXT);
+        ${readFileSync('migrations/0033_order_retention.sql','utf8')}
         CREATE TABLE oauth_states(expires_at INTEGER);
         CREATE TABLE idempotency_keys(created_at INTEGER);
         CREATE TABLE stripe_webhook_events(updated_at TEXT, status TEXT);

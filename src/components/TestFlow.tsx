@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { resultPath, type PaidOption } from '@/lib/continuation';
 import { useRouter } from 'next/navigation';
 import { trackCareerEvent } from '@/lib/analytics';
 import { api, ApiError, type AssessmentDraft } from '@/lib/api';
@@ -16,7 +17,7 @@ function failureCopy(error: unknown): string {
   return error instanceof Error ? error.message : 'Your answers could not be submitted. Please try again.';
 }
 
-export function TestFlow() {
+export function TestFlow({plan, offerSignIn}: {plan?: PaidOption; offerSignIn?: boolean} = {}) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -87,7 +88,7 @@ export function TestFlow() {
         idempotencyKey: idempotencyKey.current,
       });
       trackCareerEvent('test_complete', { assessment_id: result.id });
-      router.push(`/results/${encodeURIComponent(result.id)}`);
+      router.push(resultPath(result.id, plan));
     } catch (error) {
       setMessage(failureCopy(error));
       setBusy(false);
@@ -99,6 +100,7 @@ export function TestFlow() {
       <div className="assessment-layout">
       <div className="test-question-column">
       <div className="shell test-shell">
+        {plan && offerSignIn && index === 0 && !hasAnswer && <p className="privacy-note">Already tested? <a className="text-link" href={'/v1/auth/google/start?return_to=' + encodeURIComponent('/test?plan=' + plan)}>Sign in to use a saved result</a></p>}
         <div className="progress-copy"><span>Question {index + 1} of {questions.length}</span><span>{Math.round(((index + 1) / questions.length) * 100)}%</span></div>
         <div className="progress" aria-label={`Test progress: question ${index + 1} of ${questions.length}`}><span style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
         <section className="panel question-panel" aria-labelledby="question">

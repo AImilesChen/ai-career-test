@@ -36,6 +36,8 @@ export type ReportJob = {
 export type ReportDownload = { url: string; expiresAt: string };
 export type WorkspaceCapabilityState = 'available' | 'empty' | 'needs_prerequisite' | 'in_progress' | 'quota_exhausted' | 'temporarily_unavailable' | 'expired' | 'refunded' | 'locked';
 export type WorkspaceAccess = {
+  atsReviewRequired?: boolean;
+  atsRemaining?: { scans: number; tailoring: number; exports: number };
   access: 'active' | 'activation_required' | 'locked';
   product: 'resume_direction_pack' | 'career_report' | null;
   sourceOrderId: string | null; upgradeOrderId: string | null; assessmentId: string | null; activatedAt: string | null; expiresAt: string | null;
@@ -238,6 +240,11 @@ export function createApiClient(
       const value = await request(`/v1/assessments/${encodeURIComponent(assessmentId)}/addon-eligibility?originalOrderId=${encodeURIComponent(originalOrderId)}`);
       assertObject(value);
       return value as {eligible:boolean;expiresAt?:string;code?:string};
+    },
+    async history(): Promise<import('./continuation').ResultHistory> {
+      const body = await request('/v1/assessments', {cache: 'no-store'}) as import('./continuation').ResultHistory;
+      if (!Array.isArray(body?.results)) throw new Error('Result history unavailable');
+      return body;
     },
     async getWorkspaceAccess(): Promise<WorkspaceAccess> {
       const value = await request('/v1/workspace/access');

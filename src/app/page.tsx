@@ -5,6 +5,7 @@ import { TrackedLink } from '@/components/TrackedLink';
 import { FAQSchema } from '@/components/FAQ';
 import { CareerLibrary } from '@/components/home/Interactive';
 import { FitBars, InterestChart, ReportSheets, sample, top } from '@/components/home/Sample';
+import { HomeTools } from '@/components/home/HomeTools';
 import { Icon } from '@/components/home/Icon';
 import { homeFaq } from '@/components/home/questions';
 import { questions, choices } from '@/lib/questions';
@@ -408,6 +409,21 @@ export default function Home() {
               </p>
             </article>
           </div>
+        </div>
+      </section>
+      <section className="tool-directory pad" id="tools" aria-labelledby="tools-heading">
+        <div className="wrap">
+          <div className="sectionline">
+            <h2 id="tools-heading">Career tools</h2>
+            <Link className="inline" href="/workspace?tab=tools#career-toolkit" prefetch={false}>
+              Open my toolkit <Icon name="ArrowRight" />
+            </Link>
+          </div>
+          <p>
+            Start with a free resume check, browse templates or review interview questions. Some tools require
+            sign-in and a paid plan.
+          </p>
+          <HomeTools />
         </div>
       </section>
       <section className="faq pad" id="faq">

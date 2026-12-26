@@ -161,7 +161,7 @@ export default function Home() {
               </div>
               <h3>Your top 5 career matches</h3>
               <p>
-                A research analyst might study customer feedback. An operations analyst might compare ways to
+                Survey researchers might study customer feedback. Operations research analysts might compare ways to
                 use limited resources. Both jobs involve analysis. The difference is the kind of question
                 you’d spend your day answering.
               </p>
@@ -285,9 +285,8 @@ export default function Home() {
               <div>
                 <h3>A score you can understand</h3>
                 <p>
-                  Interests account for 35% of the score. Work style and work values each contribute 20%,
-                  self-rated skills 15% and AI readiness 10%. The work style questions draw on the Big Five
-                  personality traits.
+                  We compare 878 U.S. occupations using interests (65%), work style (20%) and self-rated
+                  skills (15%). Work values and AI readiness guide what to explore next.
                 </p>
               </div>
             </article>

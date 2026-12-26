@@ -1,3 +1,4 @@
+import { DATA_VERSION } from './question-bank';
 import type { Dimension, ScoringResult } from './questions';
 
 export type SessionUser = { id: string; email: string; name?: string; image?: string };
@@ -190,7 +191,7 @@ export function createApiClient(
     async createAssessmentDraft(answers: Record<number, number>): Promise<AssessmentDraft> {
       const value = await request('/v1/assessment-drafts', {
         method: 'POST',
-        body: JSON.stringify({ answers }),
+        body: JSON.stringify({ answers, dataVersion: DATA_VERSION }),
       });
       assertObject(value);
       assertString(value.id, 'draft id');
@@ -199,7 +200,7 @@ export function createApiClient(
     async updateAssessmentDraft(id: string, answers: Record<number, number>): Promise<AssessmentDraft> {
       const value = await request(`/v1/assessment-drafts/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ answers }),
+        body: JSON.stringify({ answers, dataVersion: DATA_VERSION }),
       });
       assertObject(value);
       assertString(value.id, 'draft id');
@@ -211,7 +212,7 @@ export function createApiClient(
     ): Promise<{ id: string }> {
       const value = await request('/v1/assessments', {
         method: 'POST',
-        body: JSON.stringify({ answers, draftId: options.draftId }),
+        body: JSON.stringify({ answers, draftId: options.draftId, dataVersion: DATA_VERSION }),
         headers: options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : undefined,
       });
       assertObject(value);

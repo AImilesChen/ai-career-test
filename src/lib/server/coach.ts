@@ -117,6 +117,7 @@ function parsedAssessmentResult(value: unknown): Record<string, unknown> {
 
 export function coachContextFromAssessment(value: unknown): { topCareer: string | null; otherMatches: string[]; strongestSignal: string | null } {
   const result = parsedAssessmentResult(value);
+  if (result.responseQuality === 'limited') return { topCareer: null, otherMatches: [], strongestSignal: null };
   const matches = Array.isArray(result.careerMatches) ? result.careerMatches : [];
   const titles = matches.flatMap((item) => {
     const title = item && typeof item === 'object' ? (item as Record<string, unknown>).title : null;
@@ -130,6 +131,7 @@ export function coachContextFromAssessment(value: unknown): { topCareer: string 
 
 function assessmentCoachSignals(value: unknown): { dimensionBuckets: string[]; topCareerIds: string[] } {
   const result = parsedAssessmentResult(value);
+  if (result.responseQuality === 'limited') return { dimensionBuckets: [], topCareerIds: [] };
   const totals = result.totals && typeof result.totals === 'object' ? result.totals as Record<string, unknown> : {};
   const dimensionBuckets = ['interests', 'personality', 'values', 'skills'].map((name) => {
     const score = Number(totals[name]);

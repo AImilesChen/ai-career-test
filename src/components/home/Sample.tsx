@@ -4,8 +4,10 @@ import { SampleBook } from './Interactive';
 
 // Synthetic answers. Use the production scorer so the example reflects the live assessment.
 const answers = [
-  2, 5, 3, 4, 3, 4, 4, 4, 4, 5, 4, 4, 5, 3, 5, 3, 5, 5, 4, 4, 5, 3, 3, 3, 4, 2, 3, 5, 4, 5, 4, 4, 5, 5, 4, 4,
-  4, 4, 4, 4,
+  2, 5, 1, 2, 3, 4, 2, 3, 4, 4,
+  3, 4, 5, 4, 4, 2, 5, 5, 5, 4,
+  4, 2, 2, 2, 4, 2, 3, 5, 2, 2,
+  1, 4, 4, 2, 4, 4, 4, 5, 3, 4,
 ];
 export const sample = score(Object.fromEntries(answers.map((a, i) => [i + 1, a])));
 export const top = sample.careerMatches[0];

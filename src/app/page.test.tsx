@@ -58,8 +58,8 @@ describe('Home page', () => {
     const card = hero.getByRole('figure', { name: 'Example career match' });
     expect(card).toHaveTextContent(top.title);
     expect(card).toHaveTextContent(top.matchScore + '/100');
-    expect(top.title).toBe('Research Analyst');
-    expect(sample.careerMatches.map((m) => m.matchScore)).toEqual([91, 89, 88, 86, 85]);
+    expect(top.title).toBe('Survey Researchers');
+    expect(sample.careerMatches.map((m) => m.matchScore)).toEqual([96, 93, 89, 89, 88]);
     expect(container.querySelectorAll('.category')).toHaveLength(8);
     expect(screen.getAllByRole('radio')).toHaveLength(5);
     expect(screen.getByRole('link', { name: 'View Sample Report' })).toHaveAttribute(

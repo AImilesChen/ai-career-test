@@ -36,10 +36,10 @@ describe('private history on a shared device', () => {
       all: () => ({results:db.prepare(query).all(...values)}), first: () => db.prepare(query).get(...values),
     })}));
     db.exec(`
-      CREATE TABLE assessments(id,created_at,matches,strongest,session_id,user_id,answers);
+      CREATE TABLE assessments(id,created_at,matches,strongest,session_id,user_id,answers,result_json);
       CREATE TABLE orders(id,user_id,assessment_id,plan,status,entitlement,fulfilled_at,original_order_id);
       CREATE TABLE coach_ledgers(assessment_id,user_id,status,used_count,reserved_count);
-      INSERT INTO assessments VALUES ('a','4','["Analyst"]','skills','s','u','private'),('b','3','["Teacher"]','skills','s','u','private'),
+      INSERT INTO assessments(id,created_at,matches,strongest,session_id,user_id,answers) VALUES ('a','4','["Analyst"]','skills','s','u','private'),('b','3','["Teacher"]','skills','s','u','private'),
         ('c','1','[]','','s','u','deleted'),('d','2','["Engineer"]','skills','s',null,'private'),('e','5','["Coach"]','skills','s','other','private');
       INSERT INTO orders VALUES ('p','u','a','report','fulfilled','active',datetime('now'),null),
         ('q','u','a','report_to_resume_addon','fulfilled','active',datetime('now'),'p'),
@@ -82,6 +82,10 @@ describe('private history on a shared device', () => {
     const response = await scans(request);
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(await response.json()).toMatchObject({paid:true,remaining:10,edits:1,scans:[{id:'scan',version:'v1'}]});
+  });
+  it('keeps access but does not label an unranked example as the selected career',async()=>{
+    db.prepare("UPDATE assessments SET result_json=? WHERE id='a'").run('{"responseQuality":"limited"}');
+    expect((await resultHistory({id:'s',userId:'u'}))[0]).toMatchObject({title:'Career exploration',access:'resume',coachRemaining:2});
   });
   it('hides private scans during an entitlement review', async () => {
     db.exec('UPDATE resume_usage_ledger SET access_hold=1');

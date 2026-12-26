@@ -1,107 +1,10 @@
-export type Dimension = 'interests' | 'personality' | 'values' | 'skills';
-export type RiasecKey = 'realistic' | 'investigative' | 'artistic' | 'social' | 'enterprising' | 'conventional';
-export type BigFiveKey = 'openness' | 'conscientiousness' | 'extraversion' | 'agreeableness' | 'emotionalStability';
-export type WorkValueKey = 'stability' | 'autonomy' | 'impact' | 'compensation' | 'growth' | 'creativity';
-export type SkillKey = 'communication' | 'analysis' | 'digitalFluency' | 'planning' | 'adaptability';
-export type AiReadinessKey = 'learning' | 'taskIdentification' | 'outputJudgment' | 'privacy' | 'execution' | 'experimentation';
+import occupations from './occupation-index.json';
+import { ALGORITHM_VERSION, DATA_VERSION, questions, validateCompleteAnswers } from './question-bank';
+import type { Dimension, RiasecKey, BigFiveKey, WorkValueKey, SkillKey, AiReadinessKey } from './question-bank';
+export * from './question-bank';
 
-export const ALGORITHM_VERSION = 'career-fit-v1.0.0';
-export const DATA_VERSION = 'question-bank-v2.0.0';
-
-export type Scale =
-  | { family: 'riasec'; key: RiasecKey; reverse?: boolean }
-  | { family: 'bigFive'; key: BigFiveKey; reverse?: boolean }
-  | { family: 'workValues'; key: WorkValueKey; reverse?: boolean }
-  | { family: 'skills'; key: SkillKey; reverse?: boolean }
-  | { family: 'aiReadiness'; key: AiReadinessKey; reverse?: boolean };
-
-const stems = [
-  'I enjoy building or repairing tangible things.', 'I like investigating why systems behave as they do.', 'I feel energized by creative, open-ended work.', 'I enjoy helping people learn or grow.', 'I am comfortable persuading others around an idea.', 'I prefer organizing details into a dependable process.', 'I stay calm when priorities change.', 'I gain energy from frequent collaboration.', 'I usually finish tasks well before a deadline.', 'I look for new approaches rather than familiar ones.',
-  'I value stable expectations in my work.', 'I want room to decide how I reach an outcome.', 'Meaningful social impact matters in my career.', 'Strong earning potential matters to me.', 'I want regular opportunities to learn.', 'Creative expression matters in my work.', 'I can explain complex ideas in simple language.', 'I am confident analyzing information and patterns.', 'I learn new digital tools quickly.', 'I can plan work across several milestones.',
-  'I would enjoy testing ideas through experiments.', 'I would enjoy designing a visual or written concept.', 'I would enjoy coaching someone through a challenge.', 'I would enjoy leading a project toward a goal.', 'I would enjoy maintaining accurate records.', 'I would enjoy working outdoors or with equipment.', 'I prefer reflection before group discussion.', 'I adapt my communication to different people.', 'I notice details others may miss.', 'I am curious about unfamiliar fields.',
-  'I would trade some income for more autonomy.', 'I prefer visible progress over abstract recognition.', 'I want my work to benefit a community.', 'I value a clear path for professional growth.', 'I enjoy learning alongside changing technology.', 'I can identify which tasks technology may support.', 'I can judge whether an automated output makes sense.', 'I know how to protect sensitive information at work.', 'I can turn a broad goal into practical next steps.', 'I am ready to test a new career direction in a small way.',
-] as const;
-
-const scoring: Scale[][] = [
-  [{ family: 'riasec', key: 'realistic' }],
-  [{ family: 'riasec', key: 'investigative' }],
-  [{ family: 'riasec', key: 'artistic' }],
-  [{ family: 'riasec', key: 'social' }],
-  [{ family: 'riasec', key: 'enterprising' }],
-  [{ family: 'riasec', key: 'conventional' }],
-  [{ family: 'bigFive', key: 'emotionalStability' }, { family: 'skills', key: 'adaptability' }],
-  [{ family: 'bigFive', key: 'extraversion' }],
-  [{ family: 'bigFive', key: 'conscientiousness' }],
-  [{ family: 'bigFive', key: 'openness' }],
-  [{ family: 'workValues', key: 'stability' }],
-  [{ family: 'workValues', key: 'autonomy' }],
-  [{ family: 'workValues', key: 'impact' }],
-  [{ family: 'workValues', key: 'compensation' }],
-  [{ family: 'workValues', key: 'growth' }],
-  [{ family: 'workValues', key: 'creativity' }],
-  [{ family: 'skills', key: 'communication' }],
-  [{ family: 'skills', key: 'analysis' }],
-  [{ family: 'skills', key: 'digitalFluency' }],
-  [{ family: 'skills', key: 'planning' }, { family: 'bigFive', key: 'conscientiousness' }],
-  [{ family: 'riasec', key: 'investigative' }],
-  [{ family: 'riasec', key: 'artistic' }],
-  [{ family: 'riasec', key: 'social' }],
-  [{ family: 'riasec', key: 'enterprising' }],
-  [{ family: 'riasec', key: 'conventional' }],
-  [{ family: 'riasec', key: 'realistic' }],
-  [{ family: 'bigFive', key: 'extraversion', reverse: true }],
-  [{ family: 'bigFive', key: 'agreeableness' }, { family: 'skills', key: 'communication' }],
-  [{ family: 'bigFive', key: 'conscientiousness' }, { family: 'skills', key: 'analysis' }],
-  [{ family: 'bigFive', key: 'openness' }, { family: 'skills', key: 'adaptability' }],
-  [{ family: 'workValues', key: 'autonomy' }],
-  [{ family: 'workValues', key: 'stability' }],
-  [{ family: 'workValues', key: 'impact' }],
-  [{ family: 'workValues', key: 'growth' }],
-  [{ family: 'aiReadiness', key: 'learning' }, { family: 'skills', key: 'digitalFluency' }],
-  [{ family: 'aiReadiness', key: 'taskIdentification' }],
-  [{ family: 'aiReadiness', key: 'outputJudgment' }, { family: 'skills', key: 'analysis' }],
-  [{ family: 'aiReadiness', key: 'privacy' }],
-  [{ family: 'aiReadiness', key: 'execution' }, { family: 'skills', key: 'planning' }],
-  [{ family: 'aiReadiness', key: 'experimentation' }, { family: 'skills', key: 'adaptability' }],
-];
-
-function presentationDimension(scales: Scale[]): Dimension {
-  const family = scales[0].family;
-  if (family === 'riasec') return 'interests';
-  if (family === 'bigFive') return 'personality';
-  if (family === 'workValues') return 'values';
-  return 'skills';
-}
-
-export const questions = stems.map((text, index) => ({
-  id: index + 1,
-  text,
-  scales: scoring[index],
-  dimension: presentationDimension(scoring[index]),
-}));
-export const choices = [
-  { label: 'Not like me', value: 1 }, { label: 'A little like me', value: 2 },
-  { label: 'Somewhat like me', value: 3 }, { label: 'Mostly like me', value: 4 },
-  { label: 'Very much like me', value: 5 },
-];
-
-export type AnswerValidation = { valid: true; answers: Record<number, number> } | { valid: false; errors: string[] };
-
-export function validateCompleteAnswers(input: unknown): AnswerValidation {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return { valid: false, errors: ['answers must be an object'] };
-  const entries = Object.entries(input as Record<string, unknown>);
-  const expected = new Set(questions.map((question) => String(question.id)));
-  const errors: string[] = [];
-  if (entries.length !== questions.length) errors.push(`exactly ${questions.length} answers are required`);
-  for (const [key, value] of entries) {
-    if (!expected.has(key)) errors.push(`unknown question: ${key}`);
-    if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 5) errors.push(`answer ${key} must be an integer from 1 to 5`);
-  }
-  for (const id of expected) if (!Object.prototype.hasOwnProperty.call(input, id)) errors.push(`missing question: ${id}`);
-  if (errors.length) return { valid: false, errors: [...new Set(errors)] };
-  return { valid: true, answers: Object.fromEntries(entries.map(([key, value]) => [Number(key), value as number])) };
-}
-
+export const CATALOG_VERSION = 'onet-us-31.1-r1';
+export const MATCH_WEIGHTS = { interest: 65, style: 20, skills: 15 } as const;
 type ScoreMap<K extends string> = Record<K, number>;
 const keys = {
   riasec: ['realistic', 'investigative', 'artistic', 'social', 'enterprising', 'conventional'] as RiasecKey[],
@@ -125,47 +28,27 @@ function average(values: number[]): number {
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-interface CareerProfile {
-  title: string;
-  riasec: Partial<ScoreMap<RiasecKey>>;
-  bigFive: Partial<ScoreMap<BigFiveKey>>;
-  values: Partial<ScoreMap<WorkValueKey>>;
-  skills: Partial<ScoreMap<SkillKey>>;
-  ai: number;
-  leverage: string[];
-}
-
-const careers: CareerProfile[] = [
-  { title: 'Data Analyst', riasec: { investigative: 95, conventional: 70 }, bigFive: { openness: 65, conscientiousness: 80 }, values: { growth: 75, stability: 65 }, skills: { analysis: 95, digitalFluency: 85, planning: 70 }, ai: 85, leverage: ['Use AI to accelerate data cleaning and exploratory analysis.', 'Validate automated findings against source data and business context.'] },
-  { title: 'Research Analyst', riasec: { investigative: 95, artistic: 55 }, bigFive: { openness: 85, conscientiousness: 70 }, values: { growth: 85, autonomy: 65 }, skills: { analysis: 90, communication: 70 }, ai: 75, leverage: ['Use AI for literature discovery and hypothesis expansion.', 'Keep source verification and reasoning under human control.'] },
-  { title: 'Product Designer', riasec: { artistic: 95, investigative: 70, social: 55 }, bigFive: { openness: 90, agreeableness: 65 }, values: { creativity: 95, autonomy: 75 }, skills: { communication: 75, analysis: 65, digitalFluency: 75 }, ai: 75, leverage: ['Generate and compare early concepts faster.', 'Use human research to validate accessibility and usability.'] },
-  { title: 'UX Researcher', riasec: { investigative: 85, social: 80, artistic: 60 }, bigFive: { openness: 80, agreeableness: 80 }, values: { impact: 75, growth: 75 }, skills: { communication: 90, analysis: 85, planning: 70 }, ai: 70, leverage: ['Summarize interview themes while preserving source evidence.', 'Use AI to draft research plans, not replace participant judgment.'] },
-  { title: 'Project Manager', riasec: { enterprising: 85, conventional: 80, social: 70 }, bigFive: { conscientiousness: 90, extraversion: 70 }, values: { stability: 65, growth: 70 }, skills: { planning: 95, communication: 85, adaptability: 80 }, ai: 75, leverage: ['Automate meeting summaries and risk tracking.', 'Keep stakeholder trade-offs and accountability human-led.'] },
-  { title: 'Learning & Development Specialist', riasec: { social: 95, artistic: 65 }, bigFive: { agreeableness: 85, openness: 70 }, values: { impact: 90, growth: 90 }, skills: { communication: 90, planning: 70 }, ai: 65, leverage: ['Create adaptive practice materials and learning outlines.', 'Review content for accuracy, inclusion, and learner context.'] },
-  { title: 'Operations Analyst', riasec: { conventional: 90, investigative: 80, enterprising: 60 }, bigFive: { conscientiousness: 90, emotionalStability: 70 }, values: { stability: 75, growth: 65 }, skills: { analysis: 85, planning: 90, digitalFluency: 75 }, ai: 80, leverage: ['Identify repeatable workflows suitable for automation.', 'Monitor exceptions and process quality after automation.'] },
-  { title: 'AI Enablement Coordinator', riasec: { social: 75, investigative: 75, enterprising: 70 }, bigFive: { openness: 90, conscientiousness: 70 }, values: { growth: 95, impact: 70 }, skills: { digitalFluency: 90, communication: 85, adaptability: 90 }, ai: 95, leverage: ['Translate team needs into safe AI workflows.', 'Train colleagues to verify outputs and protect sensitive data.'] },
-  { title: 'Community Program Manager', riasec: { social: 95, enterprising: 75 }, bigFive: { agreeableness: 85, extraversion: 75 }, values: { impact: 95, autonomy: 65 }, skills: { communication: 90, planning: 80, adaptability: 75 }, ai: 60, leverage: ['Draft outreach and synthesize community feedback.', 'Preserve consent, trust, and local context in decisions.'] },
-  { title: 'Sustainability Coordinator', riasec: { realistic: 70, investigative: 75, social: 65 }, bigFive: { openness: 75, conscientiousness: 75 }, values: { impact: 95, stability: 60 }, skills: { analysis: 75, planning: 80, communication: 70 }, ai: 65, leverage: ['Track sustainability indicators and reporting evidence.', 'Verify calculations and regulatory claims before publication.'] },
-];
-
-function profileSimilarity(user: Record<string, number>, target: Record<string, number | undefined>): number {
-  const entries = Object.entries(target).filter((entry): entry is [string, number] => typeof entry[1] === 'number');
-  return average(entries.map(([key, value]) => 100 - Math.abs((user[key] ?? 50) - value)));
-}
-
 export interface CareerMatch {
   title: string;
-  matchScore: number;
-  interestFit: number;
-  personalityFit: number;
-  valuesFit: number;
-  skillsFit: number;
-  aiLeverageScore: number;
+  matchScore?: number;
+  interestFit?: number;
+  personalityFit?: number;
+  occupationCode?: string;
+  description?: string;
+  reason?: string;
+  activity?: string;
+  valuesFit?: number;
+  skillsFit?: number;
+  aiLeverageScore?: number;
   skillGaps: string[];
   aiLeverage: string[];
 }
 
 export interface ScoringResult {
+  catalogVersion?: string;
+  responseQuality?: 'limited' | 'differentiated';
+  valueChecks?: string[];
+  aiSuggestion?: string;
   algorithmVersion: string;
   dataVersion: string;
   riasec: ScoreMap<RiasecKey>;
@@ -206,34 +89,121 @@ export function score(input: Record<number | string, number>): ScoringResult {
   const skills = normalizedMap(buckets.skills);
   const aiDimensions = normalizedMap(buckets.aiReadiness);
   const aiOverall = average(Object.values(aiDimensions));
-  const careerMatches = careers.map((career): CareerMatch => {
-    const interestFit = profileSimilarity(riasec, career.riasec);
-    const personalityFit = profileSimilarity(bigFive, career.bigFive);
-    const valuesFit = profileSimilarity(workValues, career.values);
-    const skillsFit = profileSimilarity(skills, career.skills);
-    const aiLeverageScore = 100 - Math.abs(aiOverall - career.ai);
-    const matchScore = Math.round(interestFit * 0.35 + personalityFit * 0.2 + valuesFit * 0.2 + skillsFit * 0.15 + aiLeverageScore * 0.1);
-    const gaps = Object.entries(career.skills)
-      .map(([key, target]) => ({ key, gap: (target ?? 0) - skills[key as SkillKey] }))
-      .filter(({ gap }) => gap > 10).sort((a, b) => b.gap - a.gap).slice(0, 3)
-      .map(({ key }) => `Build evidence of ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}.`);
-    return { title: career.title, matchScore, interestFit, personalityFit, valuesFit, skillsFit, aiLeverageScore, skillGaps: gaps.length ? gaps : ['Deepen role-specific evidence through a small real-world project.'], aiLeverage: career.leverage };
-  }).sort((a, b) => b.matchScore - a.matchScore || a.title.localeCompare(b.title)).slice(0, 5);
+
+  const interests = keys.riasec.map(k => riasec[k]);
+  const style = keys.bigFive.map(k => bigFive[k]);
+  const abilities = keys.skills.map(k => skills[k]);
+  const spread = Math.max(...interests) - Math.min(...interests);
+  const limited = spread < 25 || Math.max(...interests) < 50;
+  const valueChecks = keys.workValues
+    .filter(key => workValues[key] >= 75)
+    .sort((a, b) => workValues[b] - workValues[a])
+    .map(key => checks[key]);
+  const aiSuggestion = aiDimensions.privacy < 75
+    ? 'Practice with fictional examples. Check what data your workplace permits before using an AI tool.'
+    : aiDimensions.outputJudgment < 75
+      ? 'Compare an AI summary of a public job posting with the original. Mark any missing requirements.'
+      : aiOverall >= 75
+        ? 'Try two prompts on a public job posting. Compare the results with the original before relying on them.'
+        : 'Try drafting a task checklist from a public job posting, then verify each step yourself.';
+  const selected = limited
+    ? exploration
+    : rankedMatches(interests, style, abilities);
+  const careerMatches: CareerMatch[] = selected.map(({ role, scores }) => {
+    const focus = bestIndex(role.interests.map((v,i) => limited ? v : v * interests[i]));
+    const skill = bestIndex(role.skills.map((v,i) => v - abilities[i]));
+    const gap = role.skills[skill] > abilities[skill] + 15
+      ? 'Try a beginner exercise in ' + skillNames[skill] + ' before judging the fit.'
+      : 'Ask a practitioner for an example of ' + skillNames[bestIndex(role.skills)] + ' in a typical week.';
+    return {
+      title: role.title, occupationCode: role.code, description: role.summary, ...scores,
+      reason: limited ? 'One example to explore. Compare the daily tasks with what you enjoy.'
+        : 'Your answers suggest you enjoy ' + themes[focus] + ', a feature of this role.',
+      activity: role.code === '19-3022.00' ? 'Ask three people the same neutral question. Group their replies and note what your sample leaves out.'
+        : activities[bestIndex(role.interests)],
+      skillGaps: [gap], aiLeverage: [aiSuggestion],
+    };
+  });
   const totals: Record<Dimension, number> = {
-    interests: average(Object.values(riasec)), personality: average(Object.values(bigFive)),
-    values: average(Object.values(workValues)), skills: average([...Object.values(skills), aiOverall]),
+    interests: average(interests), personality: average(style),
+    values: average(Object.values(workValues)), skills: average(abilities),
   };
-  const strongest = (Object.entries(totals) as [Dimension, number][]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+  const strongest = (Object.keys(totals) as Dimension[]).sort((a,b) => totals[b] - totals[a])[0];
   const top = careerMatches[0];
-  const primaryGap = top.skillGaps[0];
   return {
-    algorithmVersion: ALGORITHM_VERSION, dataVersion: DATA_VERSION, riasec, bigFive, workValues, skills,
-    aiReadiness: { ...aiDimensions, overall: aiOverall }, totals, strongest,
-    matches: careerMatches.map((match) => match.title), careerMatches,
+    algorithmVersion: ALGORITHM_VERSION, dataVersion: DATA_VERSION, catalogVersion: CATALOG_VERSION,
+    responseQuality: limited ? 'limited' : 'differentiated', valueChecks, aiSuggestion,
+    riasec, bigFive, workValues, skills, aiReadiness: { ...aiDimensions, overall: aiOverall }, totals, strongest,
+    matches: careerMatches.map(match => match.title), careerMatches,
     roadmap: {
-      day30: [`Validate the ${top.title} direction with five real job descriptions.`, primaryGap, 'Complete one low-risk role experiment.'],
-      day60: ['Create one portfolio artifact that demonstrates the target skill.', 'Speak with two people doing similar work.', 'Practice one responsible AI workflow relevant to the role.'],
-      day90: ['Update resume positioning around demonstrated evidence.', 'Prepare three interview stories using the STAR structure.', 'Apply to a focused set of roles and review feedback weekly.'],
+      day30: [limited ? 'Review the interest items before narrowing your options.' : 'Compare five local postings for ' + top.title + '.', top.activity!, ...valueChecks],
+      day60: [top.skillGaps[0], aiSuggestion],
+      day90: ['Ask a practitioner about entry requirements and compare two paths before committing to training.'],
     },
   };
+}
+
+const themes = ['hands-on work','investigating questions','creative work','helping people','leading or persuading','organizing information'];
+const skillNames = ['explaining ideas', 'evaluating evidence', 'basic programming', 'planning time', 'learning new methods'];
+const activities = [
+  'Find a demonstration of a routine task in this role. Sketch the tools and the order of steps, then ask what training is required.',
+  'Find a question someone in this field investigates. List two possible explanations and the evidence that would distinguish them.',
+  'Choose a typical project brief in this field. Sketch two alternatives and ask someone to compare them.',
+  'Ask someone about a task they find confusing. Explain one step, then check what helped.',
+  'Write a one-minute pitch for a small project in this field. Ask a friend to challenge one assumption.',
+  'Take five example records from this field. Organize them into a table and write a rule for spotting an error.',
+];
+const checks: Record<WorkValueKey,string> = {
+  stability: 'Check shift patterns, overtime and how far ahead schedules are published.',
+  autonomy: 'Ask which decisions people in this role can make independently.',
+  impact: 'Identify who benefits from the work and how the team measures that impact.',
+  compensation: 'Compare posted pay ranges for this role in your region at the same experience level.',
+  growth: 'Ask what training and mentoring are available in the first year.',
+  creativity: 'Ask for an example of an original idea that the team put into practice.',
+};
+function bestIndex(values: number[]) { return values.indexOf(Math.max(...values)); }
+
+// A flat profile cannot support a personalized ranking. Show different fields
+// without scores, with explicit copy in the result view and the report prompt.
+const exploration = ['47-2031.00','19-3022.00','27-1024.00','29-1141.00','11-2022.00']
+  .map(code => ({ role: occupations.find(r => r.code === code)!, scores: {} }));
+
+function similarity(a: number[], b: number[]) {
+  const distance = a.reduce((sum, x, i) => sum + (x - b[i]) ** 2, 0);
+  return 100 - Math.sqrt(distance / a.length);
+}
+function centered(values: number[]) {
+  const mean = values.reduce((a,b) => a+b,0) / values.length;
+  const offsets = values.map(x => x - mean);
+  const length = Math.hypot(...offsets);
+  return offsets.map(x => length ? x / length : 0);
+}
+
+function rankedMatches(interests: number[], style: number[], skills: number[]) {
+  const direction = centered(interests);
+  const ranked = occupations.map(role => {
+    const correlation = centered(role.interests).reduce((sum,x,i) => sum + x * direction[i], 0);
+    const interestFit = 0.6 * similarity(interests, role.interests) + 0.4 * (50 + 50 * correlation);
+    const personalityFit = similarity(style, role.style);
+    const skillsFit = similarity(skills, role.skills);
+    const raw = (MATCH_WEIGHTS.interest * interestFit + MATCH_WEIGHTS.style * personalityFit + MATCH_WEIGHTS.skills * skillsFit) / 100;
+    const scores = {
+      matchScore: Math.round(raw), interestFit: Math.round(interestFit),
+      personalityFit: Math.round(personalityFit), skillsFit: Math.round(skillsFit),
+    };
+    return { role, scores, raw };
+  }).sort((a,b) => b.raw - a.raw || a.role.code.localeCompare(b.role.code));
+  // Limit near-identical specializations without ever promoting a lower
+  // scoring candidate ahead of the highest scoring occupation.
+  const families = new Map<string,number>();
+  const selected: typeof ranked = [];
+  for (const candidate of ranked) {
+    const family = candidate.role.code.slice(0,5);
+    const count = families.get(family) ?? 0;
+    if (count >= 2) continue;
+    families.set(family, count + 1);
+    selected.push(candidate);
+    if (selected.length === 5) break;
+  }
+  return selected;
 }

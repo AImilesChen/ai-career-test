@@ -1,5 +1,6 @@
 import { env } from './env';
-import { Dimension, score, type ScoringResult } from '@/lib/questions';
+import { DATA_VERSION as LEGACY_VERSION, score as legacyScore } from '@/lib/legacy-questions';
+import { DATA_VERSION, type Dimension, score, type ScoringResult } from '@/lib/questions';
 import { generateId } from './crypto';
 
 export const CLAIM_ANONYMOUS_ASSESSMENTS_SQL =
@@ -12,7 +13,20 @@ export async function claimAnonymousAssessments(sessionId: string, userId: strin
   return Number(result.meta?.changes || 0);
 }
 
+// Clients open before the upgrade sent no version. Keep these on the old scorer.
+export function bankVersion(requested: unknown) {
+  if (requested === undefined || requested === LEGACY_VERSION) return LEGACY_VERSION;
+  return requested === DATA_VERSION ? DATA_VERSION : null;
+}
+
+export function draftVersion(id: string) {
+  return id.startsWith('draft_v3_') ? DATA_VERSION : LEGACY_VERSION;
+}
+
+export class DraftNotFound extends Error {}
+
 export interface AssessmentDraft {
+  dataVersion: string;
   id: string;
   sessionId: string;
   answers: Record<number, number>;
@@ -46,15 +60,16 @@ export function deserializeAnswers(input: string): Record<number, number> {
   }
 }
 
-export async function createDraft(sessionId: string, answers: Record<number, number>): Promise<AssessmentDraft> {
-  const id = generateId('draft');
+export async function createDraft(sessionId: string, answers: Record<number, number>, version: string = LEGACY_VERSION): Promise<AssessmentDraft> {
+  if (!bankVersion(version)) throw new Error('Unknown question bank');
+  const id = generateId(version === DATA_VERSION ? 'draft_v3' : 'draft');
   const now = new Date().toISOString();
   await env().DB.prepare(
     'INSERT INTO assessment_drafts (id, session_id, answers, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
   )
     .bind(id, sessionId, serializeAnswers(answers), now, now)
     .run();
-  return { id, sessionId, answers, updatedAt: now };
+  return { id, sessionId, answers, dataVersion: version, updatedAt: now };
 }
 
 export async function getDraft(id: string, sessionId: string): Promise<AssessmentDraft | null> {
@@ -64,22 +79,21 @@ export async function getDraft(id: string, sessionId: string): Promise<Assessmen
   if (!row) return null;
   return {
     id: row.id as string,
+    dataVersion: draftVersion(id),
     sessionId: row.session_id as string,
     answers: deserializeAnswers(row.answers as string),
     updatedAt: row.updated_at as string,
   };
 }
 
-export async function updateDraft(id: string, sessionId: string, answers: Record<number, number>): Promise<AssessmentDraft> {
+export async function updateDraft(id: string, sessionId: string, answers: Record<number, number>, version: string = LEGACY_VERSION): Promise<AssessmentDraft> {
   const now = new Date().toISOString();
-  const existing = await env().DB.prepare('SELECT id FROM assessment_drafts WHERE id = ? AND session_id = ?')
-    .bind(id, sessionId)
-    .first();
-  if (!existing) throw new Error('Draft not found');
-  await env().DB.prepare('UPDATE assessment_drafts SET answers = ?, updated_at = ? WHERE id = ?')
-    .bind(serializeAnswers(answers), now, id)
+  if (draftVersion(id) !== version) throw new Error('Assessment version mismatch');
+  const result = await env().DB.prepare('UPDATE assessment_drafts SET answers = ?, updated_at = ? WHERE id = ? AND session_id = ?')
+    .bind(serializeAnswers(answers), now, id, sessionId)
     .run();
-  return { id, sessionId, answers, updatedAt: now };
+  if (result.meta.changes !== 1) throw new DraftNotFound();
+  return { id, sessionId, answers, dataVersion: version, updatedAt: now };
 }
 
 export async function createAssessment(
@@ -87,35 +101,36 @@ export async function createAssessment(
   userId: string | null,
   answers: Record<number, number>,
   draftId?: string,
+  version: string = LEGACY_VERSION,
 ): Promise<AssessmentResult> {
   const id = generateId('ast');
   const now = new Date().toISOString();
-  const scored = score(answers);
+  if (!bankVersion(version) || (draftId !== undefined && draftVersion(draftId) !== version)) {
+    throw new Error('Assessment version mismatch');
+  }
+  const scored = version === DATA_VERSION ? score(answers) : legacyScore(answers);
   const totals = scored.totals;
   const strongest = scored.strongest;
   const matches = scored.matches;
-  if (draftId) {
-    await env().DB.prepare('DELETE FROM assessment_drafts WHERE id = ? AND session_id = ?').bind(draftId, sessionId).run();
-  }
-  await env().DB.prepare(
+  // D1 executes the two statements atomically. Only the original session can
+  // consume a draft, and a failed insert must leave its answers intact.
+  const db = env().DB;
+  const insert = db.prepare(
     `INSERT INTO assessments (id, session_id, user_id, answers, totals, strongest, matches, result_json, algorithm_version, data_version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      sessionId,
-      userId,
-      serializeAnswers(answers),
-      JSON.stringify(totals),
-      strongest,
-      JSON.stringify(matches),
-      JSON.stringify(scored),
-      scored.algorithmVersion,
-      scored.dataVersion,
-      now,
-      now,
-    )
-    .run();
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE ? IS NULL OR EXISTS(SELECT 1 FROM assessment_drafts WHERE id = ? AND session_id = ?)`,
+  ).bind(id, sessionId, userId, serializeAnswers(answers), JSON.stringify(totals), strongest,
+    JSON.stringify(matches), JSON.stringify(scored), scored.algorithmVersion, scored.dataVersion,
+    now, now, draftId ?? null, draftId ?? null, sessionId);
+  if (draftId !== undefined) {
+    const [saved] = await db.batch([
+      insert,
+      db.prepare('DELETE FROM assessment_drafts WHERE id = ? AND session_id = ?').bind(draftId, sessionId),
+    ]);
+    if (saved.meta.changes !== 1) throw new DraftNotFound();
+  } else {
+    await insert.run();
+  }
   return {
     id,
     sessionId,

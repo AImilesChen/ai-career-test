@@ -59,7 +59,7 @@ describe('API contract', () => {
       credentials: 'include',
       headers: expect.objectContaining({ 'Idempotency-Key': 'request-1' }),
     });
-    expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ answers: { 1: 4, 2: 5 }, draftId: 'draft-1' });
+    expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ answers: { 1: 4, 2: 5 }, draftId: 'draft-1', dataVersion: 'question-bank-v3.0.0' });
   });
 
   it('surfaces a structured API failure without treating it as a result', async () => {

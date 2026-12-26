@@ -1,3 +1,4 @@
+import { score as legacyScore } from './legacy-questions';
 import { describe, expect, it } from 'vitest';
 import {
   ALGORITHM_VERSION,
@@ -29,7 +30,7 @@ describe('career assessment contract', () => {
   });
 
   it('produces versioned normalized psychology, skills, AI readiness, and five ranked career matches', () => {
-    const result = score(allAnswers(3));
+    const result = score({ ...allAnswers(3), 2: 5, 21: 5, 33: 5 });
 
     expect(result.algorithmVersion).toBe(ALGORITHM_VERSION);
     expect(result.dataVersion).toBe(DATA_VERSION);
@@ -41,7 +42,7 @@ describe('career assessment contract', () => {
     expect(result.aiReadiness.overall).toBeLessThanOrEqual(100);
     expect(result.careerMatches).toHaveLength(5);
     expect(result.matches).toEqual(result.careerMatches.map((match) => match.title));
-    expect(result.careerMatches.every((match) => match.matchScore >= 0 && match.matchScore <= 100)).toBe(true);
+    expect(result.careerMatches.every((match) => typeof match.matchScore === 'number' && match.matchScore >= 0 && match.matchScore <= 100)).toBe(true);
     expect(result.careerMatches.every((match) => match.skillGaps.length > 0 && match.aiLeverage.length > 0)).toBe(true);
     expect(result.roadmap).toEqual(expect.objectContaining({ day30: expect.any(Array), day60: expect.any(Array), day90: expect.any(Array) }));
   });
@@ -54,7 +55,8 @@ describe('career assessment contract', () => {
     expect(result.riasec.investigative).toBeGreaterThan(result.riasec.realistic);
     expect(result.skills.analysis).toBeGreaterThanOrEqual(75);
     expect(result.aiReadiness.overall).toBeGreaterThanOrEqual(75);
-    expect(result.matches.slice(0, 3)).toContain('Data Analyst');
+    expect(result.matches.slice(0, 3)).toContain('Economists');
+    expect(legacyScore(answers).matches.slice(0, 3)).toContain('Data Analyst');
   });
 
   it('is deterministic for identical answers', () => {

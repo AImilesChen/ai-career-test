@@ -1,3 +1,6 @@
+import { score, DATA_VERSION } from '../questions';
+import { score as legacyScore, DATA_VERSION as LEGACY_VERSION } from '../legacy-questions';
+import { assessmentBelongsToUser, getAssessment, getAssessmentForUser, getDraft, createDraft, updateDraft, createAssessment, DraftNotFound } from './assessments';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -424,5 +427,81 @@ describe('paid lifecycle on migrated SQLite with foreign keys', () => {
     expect(await check('resume', 32)).toBe('upgrade_available');
     expect(await check('report')).toBe('already_owned');
     expect(await check('resume', 33)).toBe('create');
+  });
+});
+
+describe('question-bank upgrade on production DDL', () => {
+  const originals = Object.fromEntries(Array.from({length:40}, (_,i)=>[i+1,(i%5)+1]));
+  const newer = { ...originals, 2:5, 21:5, 33:5 };
+  const ledgerSnapshot = () => Object.fromEntries([
+    'orders', 'report_jobs', 'resume_usage_ledger', 'resume_credit_lots',
+    'resume_credit_owners', 'coach_ledgers', 'growth_entitlement_activations',
+  ].map(t => [t, sql.prepare('SELECT * FROM ' + t).all()]));
+
+  it('preserves the purchased snapshot, order, scan and download rights while both versions submit', async () => {
+    fixture(true,true);
+    sql.exec(`UPDATE assessments SET strongest='skills', totals='{"skills":60}', matches='["Data Analyst"]' WHERE id='a'`);
+    order(); report();
+    sql.exec(`UPDATE resume_usage_ledger SET ats_scans_limit=14, ats_scans_used=4, tailoring_used=2, exports_used=4 WHERE subject_key='user:u'`);
+    migrate(33,34);
+    const before = ledgerSnapshot();
+    const old = one("SELECT * FROM assessments WHERE id='a'");
+    expect(before.resume_credit_lots[0]).toMatchObject({scans:10,tailoring:1,exports:1});
+    expect(await getAssessmentForUser('a','u')).toMatchObject({matches:['Data Analyst'], scoring:{matches:['Data Analyst']}});
+    const first = await createDraft('s',{1:1});
+    const second = await createDraft('s',{1:3},DATA_VERSION);
+    expect((await getDraft(first.id,'s'))?.dataVersion).toBe(LEGACY_VERSION);
+    expect((await getDraft(second.id,'s'))?.dataVersion).toBe(DATA_VERSION);
+    await updateDraft(second.id,'s',{1:4},DATA_VERSION);
+    const v3 = await createAssessment('s','u',newer,second.id,DATA_VERSION);
+    const v2 = await createAssessment('s','u',originals,first.id);
+    expect((await getAssessmentForUser(v2.id,'u'))?.scoring).toEqual(legacyScore(originals));
+    expect((await getAssessmentForUser(v3.id,'u'))?.scoring).toEqual(score(newer));
+    expect(await getAssessmentForUser(v3.id,'someone-else')).toBeNull();
+    expect(await getAssessment(v3.id,'s')).toBeNull();
+    expect(await getDraft(first.id,'s')).toBeNull();
+    expect(await getDraft(second.id,'s')).toBeNull();
+    expect(await ownedReportOrder('a',{id:'s',userId:'u'})).toBe('o');
+    expect(await ownedReportOrder(v3.id,{id:'s',userId:'u'})).toBeNull();
+    expect(await ownedReportOrder('a',{id:'s',userId:'not-u'})).toBeNull();
+    expect(one("SELECT * FROM assessments WHERE id='a'")).toEqual(old);
+    expect(ledgerSnapshot()).toEqual(before);
+    expect(sql.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('refuses a mismatched, foreign or already consumed draft without consuming another session’s answers',async()=>{
+    fixture(false,true);
+    const d=await createDraft('s',{1:2},DATA_VERSION);
+    await expect(updateDraft(d.id,'s',{1:1})).rejects.toThrow('version mismatch');
+    await expect(createAssessment('s','u',originals,d.id)).rejects.toThrow('version mismatch');
+    await expect(updateDraft(d.id,'other',{1:1},DATA_VERSION)).rejects.toBeInstanceOf(DraftNotFound);
+    await expect(createAssessment('other',null,newer,d.id,DATA_VERSION)).rejects.toBeInstanceOf(DraftNotFound);
+    expect((await getDraft(d.id,'s'))?.answers).toEqual({1:2});
+    await createAssessment('s','u',newer,d.id,DATA_VERSION);
+    await expect(createAssessment('s','u',newer,d.id,DATA_VERSION)).rejects.toBeInstanceOf(DraftNotFound);
+    expect(one('SELECT COUNT(*) AS n FROM assessments')?.n).toBe(2);
+  });
+
+  it('rolls back the entire submission if draft cleanup fails and keeps the original draft usable',async()=>{
+    fixture(false,true);
+    const d=await createDraft('s',{1:2},DATA_VERSION);
+    sql.exec("CREATE TRIGGER sim_failure BEFORE DELETE ON assessment_drafts BEGIN SELECT RAISE(ABORT,'sim_cleanup'); END;");
+    await expect(createAssessment('s','u',newer,d.id,DATA_VERSION)).rejects.toThrow('sim_cleanup');
+    expect(await getDraft(d.id,'s')).toEqual(d);
+    expect(one('SELECT COUNT(*) AS n FROM assessments')?.n).toBe(1);
+    sql.exec('DROP TRIGGER sim_failure');
+    expect((await createAssessment('s','u',newer,d.id,DATA_VERSION)).dataVersion).toBe(DATA_VERSION);
+  });
+
+  it('reads versioned legacy snapshots verbatim and never substitutes a result for an expired one',async()=>{
+    fixture(false,true);
+    const original=await createAssessment('s','u',originals);
+    const frozen={...original.scoring,matches:['Historical choice'],careerMatches:[{title:'Historical choice',matchScore:71}]};
+    sql.prepare("UPDATE assessments SET matches=?,result_json=? WHERE id=?")
+       .run(JSON.stringify(frozen.matches),JSON.stringify(frozen),original.id);
+    const before=sql.prepare('SELECT * FROM assessments WHERE id=?').get(original.id);
+    expect((await getAssessmentForUser(original.id,'u'))?.scoring).toEqual(frozen);
+    expect(await assessmentBelongsToUser('a','u',true)).toBe(false);
+    expect(sql.prepare('SELECT * FROM assessments WHERE id=?').get(original.id)).toEqual(before);
   });
 });

@@ -238,6 +238,9 @@ export function buildJobFeedRecommendation(resultJson: unknown, legacyMatches: u
   let careerMatches: Record<string, unknown>[] = [];
   try {
     const parsed = typeof resultJson === 'string' ? JSON.parse(resultJson) : resultJson;
+    if (parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).responseQuality === 'limited') {
+      return { careerTitle: null, matchScore: null, signals: [] };
+    }
     if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).careerMatches)) {
       careerMatches = ((parsed as Record<string, unknown>).careerMatches as unknown[])
         .filter((candidate): candidate is Record<string, unknown> => Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate))

@@ -1,3 +1,5 @@
+import occupations from '../occupation-index.json';
+
 const CAREER_TITLE_TO_ID = new Map<string, string>([
   ['Data Analyst', 'data-analyst'],
   ['Research Analyst', 'research-analyst'],
@@ -11,6 +13,11 @@ const CAREER_TITLE_TO_ID = new Map<string, string>([
   ['Sustainability Coordinator', 'sustainability-coordinator'],
 ]);
 
+// Only built-in occupational titles may be converted to provider-facing slugs.
+for (const {title, code} of occupations) {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '');
+  CAREER_TITLE_TO_ID.set(title, slug + '-' + code.replace(/[^0-9]/g, ''));
+}
 const CANONICAL_CAREER_IDS = new Set(CAREER_TITLE_TO_ID.values());
 const DIMENSION_BUCKET_PATTERN = /^(interests|personality|values|skills):(low|mid|high)$/;
 

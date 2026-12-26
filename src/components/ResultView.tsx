@@ -89,6 +89,7 @@ export function ResultView({ id, plan }: { id: string; plan?: PaidOption }) {
     );
   }
 
+  const limited = data.scoring?.responseQuality === 'limited';
   const careerMatches = data.scoring?.careerMatches ?? data.matches.map((title) => ({ title, matchScore: 0 }));
 
   return (
@@ -101,16 +102,16 @@ export function ResultView({ id, plan }: { id: string; plan?: PaidOption }) {
           {plan && <PlanChoice key={id} plan={plan} id={id}/>}
           <div className="primary-signal panel">
             <span className="eyebrow">Your Signal Navigator summary</span>
-            <h2>Your strongest career signal: {dimensionName[data.strongest]}</h2>
-            <p>{signalExplanation[data.strongest]}</p>
-            <p className="muted">Start by exploring roles that reward this signal. Treat it as a direction to investigate, not a fixed career label.</p>
+            <h2>{limited ? 'Explore a few different types of work' : 'Your strongest career signal: ' + dimensionName[data.strongest]}</h2>
+            <p>{limited ? 'Your answers do not show a clear interest preference. The five examples below are unranked.' : signalExplanation[data.strongest]}</p>
+            <p className="muted">{limited ? 'Compare the daily tasks and note which ones you would like to try.' : 'Start by exploring roles that reward this signal. Treat it as a direction to investigate, not a fixed career label.'}</p>
           </div>
           <div className="score-grid" aria-label="Your four career signals">
             {(Object.entries(data.totals) as Array<[Dimension, number]>).map(([key, value]) => (
-              <div className={`panel score${key === data.strongest ? ' score-strongest' : ''}`} key={key}>
+              <div className={`panel score${!limited && key === data.strongest ? ' score-strongest' : ''}`} key={key}>
                 <strong>{dimensionName[key]}</strong>
                 <span>{Math.round(value)}%</span>
-                <small>{key === data.strongest ? 'Your clearest signal' : scoreExplanation[key]}</small>
+                <small>{!limited && key === data.strongest ? 'Your clearest signal' : scoreExplanation[key]}</small>
               </div>
             ))}
           </div>
@@ -119,24 +120,25 @@ export function ResultView({ id, plan }: { id: string; plan?: PaidOption }) {
       <section className="section free-career-section" data-testid="free-career-matches">
         <div className="shell">
           <p className="eyebrow">Your free career snapshot</p>
-          <h2>Top career directions to explore</h2>
+          <h2>{limited ? 'Career examples to explore' : 'Top career directions to explore'}</h2>
           <p className="muted free-career-intro">Use these matches as a shortlist for research and small experiments—not as guaranteed outcomes.</p>
           <div className="grid3 free-career-grid">
             {careerMatches.map((match, index) => (
               <article className="panel result-card" key={match.title}>
-                <span className="eyebrow">Match {index + 1}</span>
+                <span className="eyebrow">{limited ? 'Example' : 'Match'} {index + 1}</span>
                 <h3>{match.title}</h3>
-                {match.matchScore > 0 && <strong>{match.matchScore}% fit</strong>}
-                <p className="muted">{matchReason(match)}</p>
+                {!limited && typeof match.matchScore === 'number' && match.matchScore > 0 && <strong>{match.matchScore}{data.scoring?.catalogVersion ? '/100 fit' : '% fit'}</strong>}
+                <p className="muted">{'reason' in match && match.reason ? match.reason : matchReason(match)}</p>
               </article>
             ))}
           </div>
           <aside className="free-result-boundary" aria-label="Free result scope">
             <div>
               <strong>This is your free career snapshot.</strong>
-              <p>It shows your strongest signal and initial career directions. Explore one match this week and note what feels energizing, realistic, and worth learning.</p>
+              <p>{limited ? 'Consider exploring one example or retaking the test after you try a new activity.' : 'It shows your strongest signal and initial career directions. Explore one match this week and note what feels energizing, realistic, and worth learning.'}</p>
             </div>
             <p>The optional complete report explains your fit reasoning, strengths, development areas, and next steps in greater depth.</p>
+            {data.scoring?.catalogVersion && <p>Adapted from O*NET® 31.1. <Link href="/methodology#data-sources">Data credits and scoring</Link></p>}
           </aside>
         </div>
       </section>

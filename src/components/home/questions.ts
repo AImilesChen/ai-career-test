@@ -21,11 +21,11 @@ export const homeFaq = [
   },
   {
     q: 'How does AI affect my career test results?',
-    a: 'Your five matches come from a scoring formula. Questions about learning new technology, judging automated output and protecting information contribute to your AI readiness score. Its fit with each role accounts for 10% of the total match score.',
+    a: 'Your five matches come from a scoring formula. Questions about learning new technology, judging automated output and protecting information contribute to your AI readiness score. AI readiness helps you choose skills to practice and has no weight in the career ranking.',
   },
   {
     q: 'What does the free career test measure?',
-    a: 'The test looks at your interests, personality, work values, self-rated skills and readiness to work with AI. Your free results highlight your strongest area and five suggested career directions with fit scores.',
+    a: 'The test looks at your interests, personality, work values, self-rated skills and readiness to work with AI. If your interests are unclear, you get five unranked examples to explore. Otherwise, you see five career matches with fit scores.',
   },
   {
     q: 'Can I take a career test as a student?',

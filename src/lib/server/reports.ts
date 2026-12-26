@@ -275,7 +275,10 @@ export async function generateReportContent(assessmentId: string, assessmentData
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw new Error('report_provider_empty_content');
   const r2Key = `reports/${assessmentId}_${Date.now()}.pdf`;
-  const pdf = await createReportPdf(content);
+  const credit = (assessmentData as { algorithmVersion?: string } | null)?.algorithmVersion === 'career-fit-v2.0.0'
+    ? '\n\nAdapted from O*NET 31.1, USDOL/ETA (CC BY 4.0). Changes and attribution: aicareertest.work/methodology#data-sources'
+    : '';
+  const pdf = await createReportPdf(content + credit);
   await env().REPORTS_BUCKET.put(r2Key, pdf, {
     httpMetadata: { contentType: 'application/pdf' },
     customMetadata: { assessmentId },
@@ -330,6 +333,7 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
     })
     : [];
   const scoring = {
+    ...(scoringSource.responseQuality === 'limited' ? { responseQuality: 'limited' } : {}),
     riasec: allowlistedScores(scoringSource.riasec, REPORT_SCORE_KEYS.riasec),
     bigFive: allowlistedScores(scoringSource.bigFive, REPORT_SCORE_KEYS.bigFive),
     workValues: allowlistedScores(scoringSource.workValues, REPORT_SCORE_KEYS.workValues),
@@ -369,6 +373,7 @@ export function buildReportPrompt(assessmentData: unknown): string {
 ## 9. 30/60/90-day roadmap
 ## 10. Resume and interview themes
 Sections 1-5 and 7-10: exactly 2 concise sentences each. Section 6: exactly 5 one-sentence bullets, each naming the role, fit evidence, one trade-off, and one validation experiment. Be supportive and non-deterministic. Never claim this is professional career advice or promise an employment outcome. Do not invent personal facts that are absent from the aggregate data. Complete all headings.
+For career-fit-v2, rank only by interests (65%), work style (20%) and self-rated skills (15%). Values and AI readiness guide follow-up questions only. Treat occupation IDs as labels without their trailing codes. If responseQuality is limited, present the five occupations as unranked exploration examples without fit scores or a preferred career.
 Assessment data: ${JSON.stringify(assessmentData)}`;
 }
 

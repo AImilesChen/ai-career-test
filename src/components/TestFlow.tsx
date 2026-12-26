@@ -5,7 +5,7 @@ import { resultPath, type PaidOption } from '@/lib/continuation';
 import { useRouter } from 'next/navigation';
 import { trackCareerEvent } from '@/lib/analytics';
 import { api, ApiError, type AssessmentDraft } from '@/lib/api';
-import { choices, questions } from '@/lib/questions';
+import { choices, questions } from '@/lib/question-bank';
 
 function failureCopy(error: unknown): string {
   if (error instanceof ApiError) {
@@ -133,7 +133,7 @@ export function TestFlow({plan, offerSignIn}: {plan?: PaidOption; offerSignIn?: 
       <aside className="assessment-rail" aria-label="Assessment progress">
         <div><p className="eyebrow">Assessment progress</p><h2>{Math.round(((index + 1) / questions.length) * 100)}% complete</h2><p>Analyzing responses securely.</p></div>
         <ol>
-          {['Core strengths', 'Work style', 'Values & motivation', 'AI-era skills'].map((label, sectionIndex) => {
+          {['Interests & work style', 'Values & skills', 'Interests, style & skills', 'Interests & AI use'].map((label, sectionIndex) => {
             const start = sectionIndex * 10; const complete = index >= start + 10; const current = index >= start && index < start + 10;
             return <li className={current ? 'current' : complete ? 'complete' : ''} aria-current={current ? 'step' : undefined} key={label}><span>{complete ? '✓' : String(sectionIndex + 1).padStart(2, '0')}</span><div><strong>{label}</strong><small>{complete ? 'Complete' : current ? `Question ${index - start + 1} of 10` : 'Not started'}</small></div></li>;
           })}

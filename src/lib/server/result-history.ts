@@ -4,7 +4,8 @@ import { env } from './env';
 
 export const resultHistorySql = (signedIn: boolean) => `
   SELECT a.id, a.created_at,
-    CASE WHEN json_valid(a.matches) THEN json_extract(a.matches, '$[0]') END AS title,
+    CASE WHEN json_extract(CASE WHEN json_valid(a.result_json) THEN a.result_json END, '$.responseQuality')='limited' THEN 'Career exploration'
+         WHEN json_valid(a.matches) THEN json_extract(a.matches, '$[0]') END AS title,
     MAX(CASE WHEN o.status='fulfilled' AND o.entitlement='active'
       THEN CASE WHEN o.plan='report' THEN 1 ELSE 2 END ELSE 0 END) AS tier,
     MAX(CASE WHEN o.status IN ('paid','processing') THEN 1 ELSE 0 END) AS processing,

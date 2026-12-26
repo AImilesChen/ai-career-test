@@ -20,6 +20,21 @@ vi.mock('@/components/PaidReportPanel', () => ({
 const mockedApi = vi.mocked(api);
 
 describe('ResultView Career Growth discovery', () => {
+  it('displays five unranked examples without a match percentage when interests are unclear', async () => {
+    const {score}=await import('@/lib/questions');
+    const scoring=score(Object.fromEntries(Array.from({length:40},(_,i)=>[i+1,3])));
+    mockedApi.getAssessment.mockResolvedValue({
+      id:'limited',status:'complete',createdAt:'2026-07-27T00:00:00Z',
+      totals:scoring.totals,strongest:scoring.strongest,matches:scoring.matches,
+      dataVersion:scoring.dataVersion,algorithmVersion:scoring.algorithmVersion,scoring,
+    });
+    renderAnonymous(<ResultView id="limited" />);
+    expect(await screen.findByText(/five examples below are unranked/i)).toBeInTheDocument();
+    for (const title of scoring.matches) expect(screen.getByRole('heading',{name:title})).toBeInTheDocument();
+    expect(screen.getByTestId('free-career-matches')).not.toHaveTextContent(/% fit|\/100 fit|undefined/);
+    expect(screen.queryByText(/your strongest career signal/i)).not.toBeInTheDocument();
+  });
+
   it('shows a Career Growth next-step card for a completed free assessment', async () => {
     mockedApi.getAssessment.mockResolvedValue({
       id: 'assessment-1',

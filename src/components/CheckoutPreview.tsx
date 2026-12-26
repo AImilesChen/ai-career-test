@@ -260,6 +260,7 @@ export function CheckoutPreview({
   if (deliveredReport && order?.assessmentId) {
     const directPack = order.plan === 'resume';
     const reportHref = `/results/${encodeURIComponent(order.assessmentId)}#full-report`;
+    const limited = assessmentPreview?.scoring?.responseQuality === 'limited';
     const topMatches = assessmentPreview?.scoring?.careerMatches?.slice(0, 2) ?? [];
     return (
       <div className="checkout-delivery">
@@ -283,14 +284,14 @@ export function CheckoutPreview({
           <section className="checkout-report-preview" aria-labelledby="preview-title">
             <div>
               <p className="eyebrow">A quick preview</p>
-              <h2 id="preview-title">Your strongest signal: {assessmentPreview.strongest}</h2>
+              <h2 id="preview-title">{limited ? 'Unranked examples to explore' : 'Your strongest signal: ' + assessmentPreview.strongest}</h2>
               <p className="muted">The full report explains why these directions fit and turns them into practical next steps.</p>
             </div>
             <div className="checkout-preview-matches">
               {topMatches.map((match) => (
                 <article key={match.title}>
                   <strong>{match.title}</strong>
-                  <span>{match.matchScore}% fit</span>
+                  {!limited && typeof match.matchScore === 'number' && <span>{match.matchScore}{assessmentPreview.scoring.catalogVersion ? '/100 fit' : '% fit'}</span>}
                 </article>
               ))}
             </div>

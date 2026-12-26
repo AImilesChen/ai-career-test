@@ -1,205 +1,404 @@
-import type { CSSProperties, ReactNode } from 'react';
-import type { Metadata } from 'next';
-import Image from 'next/image';
+/* eslint-disable @next/next/no-img-element -- local pre-sized artwork served by Workers Assets */
 import Link from 'next/link';
-import { SampleReportNavigation } from './SampleReportNavigation';
-import {
-  sampleCareerMatches,
-  sampleDimensionGroups,
-  sampleReportSections,
-  sampleRoadmap,
-  sampleWorksheets,
-} from '@/lib/sample-report';
 import { publicPageMetadata } from '@/lib/seo-metadata';
-import { articlePageSchema, serializeStructuredData } from '@/lib/structured-data';
+import {
+  articlePageSchema,
+  breadcrumbSchema,
+  absoluteUrl,
+  serializeStructuredData,
+} from '@/lib/structured-data';
+import { roles } from './data';
+import { Icon } from './Icon';
+import { CareerMatches, ReportViewer, SampleActions, SampleHeader, Scores, TestLink } from './Interactive';
+import './sample.css';
 
-export const metadata: Metadata = publicPageMetadata({
-  title: 'Sample Complete Career Report',
-  description: 'Read a complete illustrative career report with interests, work style, values, skills, five career matches, and a 30/60/90-day roadmap.',
-  path: '/report/sample',
+const title = 'Sample Career Test Report';
+const description =
+  'Read a sample career test report and compare five career matches. See how interests and work style shape the results, or open the full 25-page example PDF.';
+const path = '/report/sample';
+export const metadata = publicPageMetadata({
+  title: title + ' & Results Example',
+  path,
+  description,
   image: 'career',
+  type: 'article',
   withBrand: true,
 });
 
-function MetricBars({ items }: { items: ReadonlyArray<{ label: string; score: number; note?: string }> }) {
-  return <div className="sample-report-metrics">
-    {items.map((item) => <div className="sample-report-metric" key={item.label}>
-      <div className="sample-report-metric-heading"><strong>{item.label}</strong><span>{item.score}/100</span></div>
-      <span className="sample-report-track" aria-label={`${item.label}: ${item.score} out of 100`}>
-        <span style={{ '--sample-score': `${item.score}%` } as CSSProperties} />
-      </span>
-      {'note' in item && item.note && <p>{item.note}</p>}
-    </div>)}
-  </div>;
-}
-
-function ReportSection({ index, id, title, children, className = '' }: {
-  index: number;
-  id: string;
-  title: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return <section id={id} tabIndex={-1} className={`sample-report-section ${className}`} data-sample-report-section>
-    <div className="sample-report-section-heading">
-      <span>{String(index).padStart(2, '0')}</span>
-      <h2>{title}</h2>
-    </div>
-    <div className="sample-report-section-body">{children}</div>
-  </section>;
-}
+const schema = [
+  {
+    ...articlePageSchema({ type: 'Report', headline: title, description, path }),
+    inLanguage: 'en',
+    image: absoluteUrl('/sample-career-report-preview.jpg'),
+    encoding: {
+      '@type': 'MediaObject',
+      contentUrl: absoluteUrl('/sample-career-report.pdf'),
+      encodingFormat: 'application/pdf',
+    },
+  },
+  breadcrumbSchema([
+    { name: 'AI Career Test', path: '/' },
+    { name: title, path },
+  ]),
+];
+const features = [
+  '40-question career test',
+  'Five career directions',
+  'Interest and work style overview',
+  'Detailed analysis of five careers',
+  'Side-by-side career comparison',
+  'Skill priorities and a 90-day plan',
+  'Full report PDF',
+];
+const included = (
+  <span className="yes" role="img" aria-label="Included">
+    <Icon name="Check" />
+  </span>
+);
 
 export default function SampleReportPage() {
-  const schema = articlePageSchema({
-    type: 'Report',
-    headline: 'Sample Complete Career Report',
-    description: 'A complete illustrative career report with interests, work style, values, skills, five career matches, and a 30/60/90-day roadmap.',
-    path: '/report/sample',
-  });
-  return <main id="main" className="sample-report-page">
-    <script type="application/ld+json">{serializeStructuredData(schema)}</script>
-    <section className="sample-report-hero">
-      <div className="shell sample-report-hero-grid">
-        <div>
-          <p className="eyebrow">Complete report sample · Illustrative data</p>
-          <h1>Sample Complete Career Report</h1>
-          <p className="sample-report-profile">Creative Systems Explorer</p>
-          <p className="sample-report-lead">See how a paid report connects aggregate assessment signals to career hypotheses, practical trade-offs, validation experiments, and a measurable action plan.</p>
-          <div className="sample-report-actions">
-            <Link className="btn btn-primary" href="/test">Start Free Career Test</Link>
-            <a className="btn btn-secondary" href="/sample-career-report.pdf" target="_blank" rel="noreferrer">View Sample PDF</a>
+  return (
+    <div className="report-example">
+      <script type="application/ld+json">{serializeStructuredData(schema)}</script>
+      <SampleHeader />
+      <main id="main">
+        <div className="sr-hero">
+          <div className="sr-wrap intro">
+            <div className="pitch">
+              <div className="kicker">
+                <Icon name="BookOpen" /> <span>Full report preview</span>
+              </div>
+              <h1>
+                Sample Career <br />
+                Test{' '}
+                <span className="under">
+                  Report
+                  <svg viewBox="0 0 234 23" preserveAspectRatio="none" aria-hidden="true">
+                    <path
+                      d="M3 17Q95 -9 230 12Q235 13 232 18Q231 20 225 19Q117 5 5 22Q1 22 3 17"
+                      fill="#fa742c"
+                    />
+                  </svg>
+                </span>
+              </h1>
+              <p className="lede">
+                See why survey research tops this example, how it compares with four other careers, and what
+                could change the decision.
+              </p>
+              <div className="sr-actions">
+                <TestLink placement="hero" />
+                <a href="/sample-career-report.pdf" target="_blank" rel="noopener" className="pdf textlink">
+                  <Icon name="DocumentText" /> View Sample PDF
+                </a>
+              </div>
+              <div className="trust">
+                <Icon name="CheckCircle" /> Free results <i></i> <Icon name="Clock" /> About 10 min <i></i>{' '}
+                <Icon name="User" /> No sign-up
+              </div>
+            </div>
+            <div className="artbox">
+              <div className="sr-stage">
+                <div className="ground"></div>
+                <a className="book" href="#preview" aria-label="Go to the sample report viewer">
+                  <div className="sr-paper">
+                    <div className="paperhead">
+                      <b>
+                        <img src="/home/mark.webp" alt="" />
+                        AI Career Test
+                      </b>
+                      <span>SAMPLE</span>
+                    </div>
+                    <div className="papertitle">Your career direction</div>
+                    <small>Personal career report</small>
+                    <img
+                      className="heroart"
+                      fetchPriority="high"
+                      src="/home/finder.webp"
+                      alt="Illustrated cover of the sample career report"
+                    />
+                    <div className="ribbon">
+                      <b>40</b> questions <i></i>
+                      <b>5</b> matches <i></i>
+                      <b>25</b> pages
+                    </div>
+                    <div className="papertoc">
+                      <strong>Inside this report</strong>
+                      <div>
+                        <b>02</b>Your career direction
+                      </div>
+                      <div>
+                        <b>03</b>Interests &amp; work style
+                      </div>
+                      <div>
+                        <b>07</b>Career profiles
+                      </div>
+                    </div>
+                  </div>
+                </a>
+                <a href="#matches" className="sr-float" aria-label="See the top match and four other careers">
+                  <div className="tiny">
+                    <Icon name="Sparkles" /> Top career match
+                  </div>
+                  <strong>{roles[0].title}</strong>
+                  <div className="sr-score">
+                    <b>{roles[0].score}</b>
+                    <span>/100</span>
+                  </div>
+                  <Scores role={roles[0]} />
+                </a>
+                <svg
+                  className="sun"
+                  width="70"
+                  height="63"
+                  viewBox="0 0 70 63"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M8 28 17 5M26 38 52 14M36 53 64 47"
+                    stroke="#ef792c"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </div>
           </div>
-          <p className="sample-report-disclosure">This fictional profile contains no personal data. Your result will differ and should be tested against your circumstances and real-world evidence.</p>
         </div>
-        <aside className="sample-report-cover panel" aria-label="What the complete report includes">
-          <span className="sample-report-stamp">Sample · Illustrative data</span>
-          <p className="eyebrow">Included in this preview</p>
-          <strong>10 report sections</strong>
-          <ul>
-            <li>Five evidence-linked career matches</li>
-            <li>Skills, AI readiness, risks, and leverage</li>
-            <li>30/60/90-day decision roadmap</li>
-            <li>Resume, interview, and worksheet themes</li>
-          </ul>
-          <span className="sample-report-page-count">10+ page PDF delivery format</span>
-        </aside>
-      </div>
-    </section>
-
-    <section className="section sample-report-reader-section">
-      <div className="shell sample-report-reader">
-        <SampleReportNavigation sections={sampleReportSections} />
-
-        <article className="sample-report-document" aria-label="Illustrative complete career report">
-          <ReportSection index={1} {...sampleReportSections[0]}>
-            <div className="sample-report-callout">
-              <strong>Working hypothesis</strong>
-              <p>This profile is most engaged when research, creative problem solving, and clear communication come together. Product design, customer research, learning design, content strategy, and service design are credible directions to investigate—not fixed prescriptions.</p>
+        <div className="jump" role="navigation" aria-label="Sample report sections">
+          <div className="sr-wrap jumpin">
+            <a href="#matches">
+              <Icon name="ChartBar" /> Matches
+            </a>
+            <a href="#compare">
+              <Icon name="Scale" /> Comparison
+            </a>
+            <a href="#plan">
+              <Icon name="CalendarDays" /> Next steps
+            </a>
+            <a href="#preview">
+              <Icon name="BookOpen" /> PDF preview
+            </a>
+            <a href="#options">
+              <Icon name="Squares2X2" /> Free vs. paid
+            </a>
+          </div>
+        </div>
+        <section id="matches" className="space sr-wrap">
+          <div className="sr-eyebrow">Career test results example</div>
+          <div className="sr-heading">
+            <h2>Five career matches</h2>
+            <div className="fiction">
+              <Icon name="InformationCircle" /> Fictional profile
             </div>
-            <div className="sample-report-summary-grid">
-              <div><strong>Likely strengths</strong><p>Finding patterns, reframing unclear problems, explaining complexity, and improving ideas through feedback.</p></div>
-              <div><strong>Environment to test</strong><p>Collaborative work with autonomy, visible user impact, learning, and enough structure to move from insight to delivery.</p></div>
-              <div><strong>Main uncertainty</strong><p>Whether the profile prefers hands-on creation, deep research, teaching, or cross-service coordination in daily work.</p></div>
-              <div><strong>Important limit</strong><p>This aggregate assessment does not know qualifications, finances, health, location, or the actual labor market.</p></div>
+          </div>
+          <p className="sub">
+            This person enjoys investigating questions and organizing evidence. Select a career to see where
+            those interests could lead.
+          </p>
+          <CareerMatches />
+        </section>
+        <section className="sr-compare" id="compare">
+          <div className="sr-wrap space">
+            <div className="sr-eyebrow">Comparing career paths</div>
+            <h2>What would you rather figure out?</h2>
+            <p className="sub">
+              Two careers can look equally promising on paper. The difference often comes down to the question
+              you’d want to spend your day answering.
+            </p>
+            <div className="pair">
+              <article>
+                <div className="jobname">
+                  <Icon name="ChatBubbleLeftRight" /> Survey Researchers
+                </div>
+                <h3>“Did the way we asked the question change the answer?”</h3>
+                <p>
+                  A survey shows that fewer people are satisfied with a service. Before recommending a change,
+                  you check whether the wording, sample or timing was different this year.
+                </p>
+                <b>Choose this direction if</b>
+                <p>
+                  You enjoy finding out how evidence was collected and making the next measurement more
+                  reliable.
+                </p>
+              </article>
+              <article>
+                <div className="jobname">
+                  <Icon name="AdjustmentsHorizontal" /> Operations Research Analysts
+                </div>
+                <h3>“How can we serve more people with the staff we have?”</h3>
+                <p>
+                  Demand has increased, but the budget is fixed. You compare schedules, check which limits
+                  matter and explain what each option would mean for waiting times.
+                </p>
+                <b>Choose this direction if</b>
+                <p>
+                  You enjoy turning a real constraint into a model and weighing the consequences of different
+                  decisions.
+                </p>
+              </article>
             </div>
-          </ReportSection>
-
-          <ReportSection index={2} {...sampleReportSections[1]}>
-            <p className="sample-report-intro">Interest scores indicate preferred task patterns, not ability or guaranteed satisfaction. Investigative, artistic, and social signals form the strongest combination in this sample.</p>
-            <MetricBars items={sampleDimensionGroups.interests} />
-            <p className="sample-report-note"><strong>Validate it:</strong> Compare how much research, creation, and direct interaction each target role actually contains during a normal week.</p>
-          </ReportSection>
-
-          <ReportSection index={3} {...sampleReportSections[2]}>
-            <p className="sample-report-intro">The sample suggests an exploratory, considerate work style with enough organization to carry ideas into delivery. Feedback cadence and decision clarity may matter more than a specific industry label.</p>
-            <MetricBars items={sampleDimensionGroups.personality} />
-            <div className="sample-report-two-column">
-              <div><strong>May support</strong><p>Discovery work, facilitation, iterative projects, synthesis, and communicating a recommendation.</p></div>
-              <div><strong>Watch for</strong><p>Roles where constant context switching or unclear ownership prevents thoughtful work from becoming a finished outcome.</p></div>
+            <div className="take">
+              <Icon name="LightBulb" />{' '}
+              <p>
+                <strong>What the three-point gap leaves open</strong> Look for the first decision a junior
+                analyst actually owns. Revising a questionnaire and changing the constraints of a model can
+                both be advertised as analytical work. Which decision would you be more curious to revisit
+                after an unexpected result?
+              </p>
             </div>
-          </ReportSection>
+          </div>
+        </section>
+        <section id="plan" className="sr-wrap space sr-plan">
+          <div>
+            <div className="sr-eyebrow">A possible next step</div>
+            <h2>
+              From a shortlist <br />
+              to a decision
+            </h2>
+            <p className="sub">
+              Here’s how someone with these results could use the next three months. The timeline is flexible.
+            </p>
+            <img src="/home/compass.webp" loading="lazy" alt="" />
+          </div>
+          <ol>
+            <li>
+              <b>30 days</b>
+              <h3>Narrow the options</h3>
+              <p>
+                Compare the responsibilities in a survey research opening with those in an operations research
+                opening. Look for the verbs that describe the work itself. Designing questions, checking
+                response quality and interpreting patterns point to a different day from modeling capacity or
+                allocating resources.
+              </p>
+            </li>
+            <li>
+              <b>60 days</b>
+              <h3>Check what the work requires</h3>
+              <p>
+                If survey design still interests you, check how often openings mention questionnaire testing
+                and sampling. If most of the roles available to you focus on collection logistics, consider
+                whether a research methods position would be closer to what drew you in.
+              </p>
+            </li>
+            <li>
+              <b>90 days</b>
+              <h3>Decide what to pursue</h3>
+              <p>
+                Keep survey research as your direction if revising questions still sounds worthwhile after you
+                account for data checks and follow-up. If deciding how to allocate resources consistently
+                attracts you more, prioritize operations research and check its mathematical requirements.
+              </p>
+            </li>
+          </ol>
+        </section>
 
-          <ReportSection index={4} {...sampleReportSections[3]}>
-            <p className="sample-report-intro">Values describe what makes work feel worthwhile. Growth, autonomy, and visible impact are stronger than a preference for maximum predictability in this fictional profile.</p>
-            <MetricBars items={sampleDimensionGroups.values} />
-            <p className="sample-report-note"><strong>Potential tension:</strong> High autonomy can conflict with the stakeholder review and operational constraints present in many design and research roles.</p>
-          </ReportSection>
-
-          <ReportSection index={5} {...sampleReportSections[4]}>
-            <div className="sample-report-skill-layout">
-              <div><h3>Practical strengths</h3><MetricBars items={sampleDimensionGroups.skills} /></div>
-              <div><h3>AI readiness signals</h3><MetricBars items={sampleDimensionGroups.ai} /></div>
-            </div>
-            <p className="sample-report-note"><strong>Interpret carefully:</strong> These scores reflect assessment responses. Portfolio evidence, work samples, and observed performance are needed before treating a skill as job-ready.</p>
-          </ReportSection>
-
-          <ReportSection index={6} {...sampleReportSections[5]} className="sample-report-matches-section">
-            <p className="sample-report-intro">Match scores organize hypotheses from the available signals. They do not rank job quality, predict hiring, or replace research into daily work and entry requirements.</p>
-            <div className="sample-career-match-list">
-              {sampleCareerMatches.map((match, index) => <article className="sample-career-match" data-sample-career-match key={match.title}>
-                <header><div><span>Match {index + 1}</span><h3>{match.title}</h3></div><strong>{match.score}<small>/100</small></strong></header>
-                <ul className="sample-career-fit-tags" aria-label={`${match.title} fit signals`}>{match.fits.map((fit) => <li key={fit}>{fit}</li>)}</ul>
-                <dl>
-                  <div><dt>Why it fits</dt><dd>{match.evidence}</dd></div>
-                  <div><dt>Trade-off</dt><dd>{match.tradeoff}</dd></div>
-                  <div><dt>Validation experiment</dt><dd>{match.experiment}</dd></div>
-                </dl>
-              </article>)}
-            </div>
-            <Link className="text-link" href="/careers">Explore reviewed career profiles</Link>
-          </ReportSection>
-
-          <ReportSection index={7} {...sampleReportSections[6]}>
-            <div className="sample-report-priority-list">
-              <article><span>01</span><div><h3>Research synthesis</h3><p>Move from collecting observations to a concise evidence-backed recommendation.</p><strong>Proof: a research readout with themes, evidence, and one decision.</strong></div></article>
-              <article><span>02</span><div><h3>Role-specific craft</h3><p>Choose one target path and practice its core artifact rather than learning several tools without context.</p><strong>Proof: a prototype, learning module, content model, or service map.</strong></div></article>
-              <article><span>03</span><div><h3>Outcome measurement</h3><p>Define how the work changed understanding, behavior, efficiency, or task completion.</p><strong>Proof: before/after evidence and a truthful explanation of your contribution.</strong></div></article>
-            </div>
-          </ReportSection>
-
-          <ReportSection index={8} {...sampleReportSections[7]}>
-            <div className="sample-report-two-column sample-report-ai-grid">
-              <div><span className="sample-report-mini-label">Risk to monitor</span><h3>Routine production can accelerate</h3><p>Drafting, summarizing, basic layouts, and initial analysis may require less manual time. Roles still need people who frame the question, verify evidence, and own consequences.</p></div>
-              <div><span className="sample-report-mini-label">Leverage opportunity</span><h3>Use AI to widen exploration</h3><p>Use AI for alternatives and first drafts, then check claims against source material, user evidence, policy, and domain constraints before acting.</p></div>
-            </div>
-            <ul className="sample-report-checklist"><li>Do not upload confidential employer or participant data without authorization.</li><li>Keep a source trail for factual claims and research summaries.</li><li>Be ready to explain your own judgment, edits, and final decision.</li></ul>
-          </ReportSection>
-
-          <ReportSection index={9} {...sampleReportSections[8]}>
-            <div className="sample-report-roadmap">
-              {sampleRoadmap.map((phase) => <article key={phase.days}><span>{phase.days}</span><h3>{phase.title}</h3><ul>{phase.actions.map((action) => <li key={action}>{action}</li>)}</ul><strong>Outcome: {phase.outcome}</strong></article>)}
-            </div>
-          </ReportSection>
-
-          <ReportSection index={10} {...sampleReportSections[9]}>
-            <div className="sample-report-two-column">
-              <div><h3>Resume themes</h3><ul><li>Frame ambiguous problems and identify the user or business need.</li><li>Show the research, analysis, or design action you personally took.</li><li>State a measured outcome or the evidence gained without exaggeration.</li></ul></div>
-              <div><h3>Interview themes</h3><ul><li>A time feedback changed your original approach.</li><li>How you balanced user needs with delivery constraints.</li><li>How you verified an AI-assisted or evidence-based recommendation.</li></ul></div>
-            </div>
-            <div className="sample-report-worksheet-preview">
-              <div><span className="eyebrow">Practical PDF worksheets</span><h3>Turn the report into evidence</h3><p>The complete PDF includes guided pages for comparing roles, planning skill experiments, tracking 30/60/90-day progress, and preparing truthful resume and interview evidence.</p></div>
-              <ul>{sampleWorksheets.map((worksheet) => <li key={worksheet}>{worksheet}</li>)}</ul>
-            </div>
-          </ReportSection>
-        </article>
-      </div>
-    </section>
-
-    <section className="section sample-report-pdf-section">
-      <div className="shell">
-        <div className="sample-report-pdf-heading"><div><p className="eyebrow">Delivery preview</p><h2>Read the 10+ page sample PDF</h2><p>This public PDF uses the same section structure and practical worksheet format as the paid report, with a fictional profile and permanent sample watermark.</p></div><a className="btn btn-secondary" href="/sample-career-report.pdf" target="_blank" rel="noreferrer">View Sample PDF</a></div>
-        <a className="sample-report-pdf-preview" href="/sample-career-report.pdf" target="_blank" rel="noreferrer" aria-label="Open the complete sample career report PDF">
-          <Image src="/sample-career-report-preview.jpg" width={1020} height={1320} alt="Cover of the Sample Complete Career Report PDF" priority unoptimized />
-          <span>Open all 11 sample pages</span>
-        </a>
-      </div>
-    </section>
-
-    <section className="section sample-report-final-cta">
-      <div className="shell sample-report-final-panel">
-        <div><p className="eyebrow">Your next step</p><h2>Start with the free result.</h2><p>Purchase only if you want the complete report, five evidence-linked career hypotheses, and practical worksheets.</p></div>
-        <div className="sample-report-actions"><Link className="btn btn-primary" href="/test">Start Free Career Test</Link><Link className="btn btn-secondary" href="/pricing">Compare Report Options</Link></div>
-      </div>
-    </section>
-  </main>;
+        <ReportViewer />
+        <section className="sr-wrap space sr-options" id="options">
+          <div className="sr-eyebrow">Choose your report</div>
+          <h2>What’s free and what’s included?</h2>
+          <p className="sub">
+            Start with your free results. The full report goes deeper into the work, the trade-offs and how to
+            choose between paths.
+          </p>
+          <div className="sr-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>What you get</th>
+                  <th>
+                    Free results<span>$0</span>
+                  </th>
+                  <th>
+                    Full report<span>$9.99</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {features.map((name, i) => (
+                  <tr key={name}>
+                    <th scope="row">{name}</th>
+                    <td>{i < 3 ? included : <span aria-label="Not included">—</span>}</td>
+                    <td>{included}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="sr-actions">
+            <TestLink placement="compare_plans" />
+            <Link prefetch={false} href="/pricing" className="textlink">
+              Compare all plans <Icon name="ArrowRight" />
+            </Link>
+          </div>
+        </section>
+        <section id="faq" className="sr-wrap space sr-faq">
+          <div>
+            <div className="sr-eyebrow">Frequently asked questions</div>
+            <h2>Before you start</h2>
+          </div>
+          <div>
+            <details>
+              <summary>What does a career test report tell me?</summary>
+              <p>
+                It connects your answers to the work you might enjoy. In this example, a preference for
+                investigating ideas and organizing information points toward survey research. The report also
+                explains why you might prefer a different kind of analysis.
+              </p>
+            </details>
+            <details>
+              <summary>Why does this sample show five careers?</summary>
+              <p>
+                The assessment compares your answers with 878 US occupational profiles. When your interests
+                are distinct, you’ll see five matches. If your answers don’t distinguish the options clearly,
+                you’ll see five unranked examples to explore instead.
+              </p>
+            </details>
+            <details>
+              <summary>How should I interpret a match score of 96?</summary>
+              <p>
+                A score of 96 out of 100 means the work closely matches this sample profile on the three
+                scoring dimensions. It does not mean a 96% chance of employment or satisfaction. Near ties are
+                a reason to compare daily tasks.
+              </p>
+            </details>
+            <details>
+              <summary>Can I read the sample without creating an account?</summary>
+              <p>
+                Yes. You can explore every career on this page and download the complete example for free. The
+                profile is fictional, and no one’s private assessment is shown.
+              </p>
+            </details>
+            <details>
+              <summary>Will my own career assessment report look like this?</summary>
+              <p>
+                The full report follows the same visual format. Your results, recommendations and length
+                depend on your answers. Values and AI preferences help explain choices but do not change your
+                career ranking.
+              </p>
+            </details>
+            <details>
+              <summary>Do I have to pay to see my results?</summary>
+              <p>
+                No. Take the 40-question career test and see your free results first. If you want more detail,
+                the full report is an optional one-time purchase for $9.99. You can read it online or download
+                a private PDF.
+              </p>
+            </details>
+          </div>
+        </section>
+        <section className="sr-finish">
+          <div className="sr-wrap">
+            <h2>Which careers fit you?</h2>
+            <p>Answer 40 questions and see your own results in about 10 minutes.</p>
+            <TestLink placement="bottom" />
+            <Link prefetch={false} className="sr-back" href="/workspace">
+              Already taken the test? View your results <Icon name="ArrowUpRight" />
+            </Link>
+          </div>
+        </section>
+      </main>
+      <SampleActions />
+    </div>
+  );
 }

@@ -5,7 +5,7 @@ import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } 
 import { sampleCareerMatches, sampleReportSections, sampleRoadmap, sampleWorksheets } from '../src/lib/sample-report';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const output = resolve(root, 'public/sample-career-report.pdf');
+const output = resolve(root, 'legacy-sample-career-report.pdf');
 const pageWidth = 612;
 const pageHeight = 792;
 const teal = rgb(0.047, 0.486, 0.439);

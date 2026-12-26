@@ -2,90 +2,69 @@ import { readFile } from 'node:fs/promises';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import SampleReportPage from './page';
+import SampleReportPage, { metadata } from './page';
+import { roles, slides } from './data';
 
-const expectedSections = [
-  'Executive summary and limits',
-  'Interests',
-  'Personality and work style',
-  'Work values',
-  'Skills and AI readiness',
-  'Top 5 career matches',
-  'Skill gaps and development',
-  'AI risk and leverage',
-  '30/60/90-day roadmap',
-  'Resume and interview themes',
-] as const;
-
-describe('public sample career report', () => {
-  it('renders the complete ten-section paid-report contract with illustrative data', () => {
+describe('public career test report sample', () => {
+  it('exposes the illustrative example, matching limits and canonical metadata', () => {
     const { container } = render(<SampleReportPage />);
-
-    expect(screen.getByRole('heading', { level: 1, name: 'Sample Complete Career Report' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Illustrative data/i).length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('[data-sample-report-section]')).toHaveLength(10);
-    for (const title of expectedSections) {
-      expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument();
-    }
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sample Career Test Report');
+    expect(screen.getByText('Fictional profile')).toBeInTheDocument();
+    expect(screen.getByText(/don’t predict hiring chances/)).toBeVisible();
+    expect(metadata.alternates?.canonical).toBe('/report/sample');
+    const [report, trail] = JSON.parse(container.querySelector('script')!.textContent!);
+    expect(report['@type']).toBe('Report');
+    expect(report.encoding.contentUrl).toMatch(/\/sample-career-report.pdf$/);
+    expect(trail['@type']).toBe('BreadcrumbList');
+    expect(container.querySelectorAll('#faq details')).toHaveLength(6);
   });
-
-  it('shows five distinct career matches with evidence, trade-offs, and experiments', () => {
+  it('has working section links, mobile menu and a public path to the test, pricing and workspace', () => {
+    render(<SampleReportPage />);
+    const nav = screen.getByRole('navigation', { name: 'Sample report sections' });
+    const links = within(nav).getAllByRole('link');
+    expect(links).toHaveLength(5);
+    for (const link of links) expect(document.querySelector(link.getAttribute('href')!)).toBeTruthy();
+    const menu = screen.getByRole('button', { name: 'Open navigation' });
+    fireEvent.click(menu);
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByText('FAQ'));
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    for (const a of screen.getAllByRole('link', { name: /Start Free Career Test/ }))
+      expect(a).toHaveAttribute('href', '/test');
+    expect(screen.getByText('Compare all plans')).toHaveAttribute('href', '/pricing');
+    expect(screen.getByText(/Already taken/)).toHaveAttribute('href', '/workspace');
+  });
+  it('keeps all five narratives available and synchronizes the selected profile', () => {
     const { container } = render(<SampleReportPage />);
-    const cards = [...container.querySelectorAll('[data-sample-career-match]')];
-
-    expect(cards).toHaveLength(5);
-    expect(new Set(cards.map((card) => within(card as HTMLElement).getByRole('heading', { level: 3 }).textContent)).size).toBe(5);
-    for (const card of cards) {
-      expect(within(card as HTMLElement).getByText('Why it fits')).toBeInTheDocument();
-      expect(within(card as HTMLElement).getByText('Trade-off')).toBeInTheDocument();
-      expect(within(card as HTMLElement).getByText('Validation experiment')).toBeInTheDocument();
+    const buttons = within(screen.getByRole('group', { name: 'Select a career' })).getAllByRole('button');
+    expect(buttons).toHaveLength(5);
+    expect(new Set(roles.map((r) => r.title)).size).toBe(5);
+    expect(container.querySelectorAll('article.careerDetail')).toHaveLength(5);
+    buttons.forEach((button, i) => {
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      const role = roles[i];
+      const article = screen.getByRole('article', { name: role.title });
+      expect(article).toHaveTextContent(role.evidence);
+      expect(article).toHaveTextContent(role.friction);
+      fireEvent.click(within(article).getByText(/Daily work/));
+      expect(article).toHaveTextContent(role.readiness);
+    });
+    fireEvent.keyDown(buttons[4], { key: 'ArrowRight' });
+    expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('cycles six previews and serves the same 25-page sample for viewing and download', async () => {
+    const { container } = render(<SampleReportPage />);
+    for (const slide of slides) {
+      expect(container.querySelector('#sheet')).toHaveAttribute('src', slide.src);
+      expect((await readFile('public' + slide.src)).length).toBeGreaterThan(10000);
+      fireEvent.click(screen.getByRole('button', { name: 'Next highlight' }));
     }
-  });
-
-  it('keeps section navigation available and identifies the current section', () => {
-    window.history.replaceState(null, '', '/report/sample');
-    render(<SampleReportPage />);
-
-    const desktopNavigation = screen.getByRole('navigation', { name: 'Sample report sections' });
-    expect(within(desktopNavigation).getByRole('link', { name: /01 Executive summary and limits/ })).toHaveAttribute('aria-current', 'location');
-
-    const trigger = screen.getByRole('button', { name: 'Choose report section' });
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveTextContent('01 / 10');
-    expect(trigger).toHaveTextContent('Executive summary and limits');
-
-    fireEvent.click(trigger);
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-
-    const mobileNavigation = screen.getByRole('navigation', { name: 'Mobile sample report sections' });
-    fireEvent.click(within(mobileNavigation).getByRole('link', { name: /09 30\/60\/90-day roadmap/ }));
-
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveTextContent('09 / 10');
-    expect(trigger).toHaveTextContent('30/60/90-day roadmap');
-    for (const link of screen.getAllByRole('link', { name: /09 30\/60\/90-day roadmap/ })) {
-      expect(link).toHaveAttribute('aria-current', 'location');
-    }
-  });
-
-  it('preserves viewport sticky positioning while clipping horizontal overflow', async () => {
-    const stylesheet = await readFile('src/app/globals.css', 'utf8');
-
-    expect(stylesheet).toMatch(/\.sample-report-page\{[^}]*overflow-x:clip/);
-    expect(stylesheet).not.toMatch(/\.sample-report-page\{[^}]*overflow-x:hidden/);
-    expect(stylesheet).toMatch(/\.sample-report-toc\{[^}]*position:sticky;top:96px/);
-  });
-
-  it('offers the bounded public next steps and a real static sample PDF', async () => {
-    render(<SampleReportPage />);
-
-    expect(screen.getAllByRole('link', { name: /Start Free Career Test/i })[0]).toHaveAttribute('href', '/test');
-    expect(screen.getAllByRole('link', { name: /Compare Report Options/i })[0]).toHaveAttribute('href', '/pricing');
-    expect(screen.getAllByRole('link', { name: /View Sample PDF/i })[0]).toHaveAttribute('href', '/sample-career-report.pdf');
-    expect(screen.getByRole('img', { name: 'Cover of the Sample Complete Career Report PDF' })).toHaveAttribute('src', expect.stringContaining('sample-career-report-preview.jpg'));
-
-    const file = await readFile('public/sample-career-report.pdf');
-    const pdf = await PDFDocument.load(Uint8Array.from(file));
-    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(10);
+    expect(container.querySelector('#sheet')).toHaveAttribute('src', slides[0].src);
+    expect(container.querySelectorAll('a[href="/sample-career-report.pdf"]')).toHaveLength(3);
+    expect(screen.getByText('Download')).toHaveAttribute('download', 'Sample-Career-Test-Report.pdf');
+    const doc = await PDFDocument.load(Uint8Array.from(await readFile('public/sample-career-report.pdf')));
+    expect(doc.getPageCount()).toBe(25);
+    expect(doc.getTitle()).toContain('Sample Career Test Report');
   });
 });

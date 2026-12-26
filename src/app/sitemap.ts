@@ -36,7 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const paths = mergePublicCatalogPaths(basePaths, careerPaths, interviewPaths);
   const base = paths.map((path) => ({
     url: `${siteUrl}${path}`,
-    lastModified: new Date(path === '' ? '2026-12-25' : path.startsWith('/resources/') ? '2026-08-08' : '2026-07-31'),
+    lastModified: new Date(path === '' ? '2026-12-25' : path === '/report/sample' ? '2026-12-26' : path.startsWith('/resources/') ? '2026-08-08' : '2026-07-31'),
     changeFrequency: (path === '' ? 'weekly' : 'monthly') as 'weekly' | 'monthly',
     priority: path === '' ? 1 : path === '/ats-resume-checker' || path.startsWith('/report') || path === '/pricing' ? 0.8 : path.startsWith('/resources/') ? 0.75 : 0.7,
   }));

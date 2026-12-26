@@ -39,12 +39,12 @@ describe('P0 SEO core pages', () => {
     expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('Without a job description');
     expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('With a job description');
     expect(screen.getByRole('region', { name: 'Privacy and limits' })).toHaveTextContent('No made-up pass score');
-    const railHeadings = screen.getByRole('complementary', { name: 'Resume checker details' }).querySelectorAll('h2');
-    expect([...railHeadings].map((heading) => heading.textContent)).toEqual([
-      'Evidence Map',
-      'Usage Ledger',
-      'Transparency: what this tool does not do',
-    ]);
+    expect(screen.getByTestId('resume-upload')).toBeInTheDocument();
+    expect(screen.getByRole('heading',{level:1})).toHaveTextContent(/Free ATS\s+Resume Checker/);
+    expect(screen.getByRole('link',{name:'See a sample scan'})).toHaveAttribute('href','#example');
+    expect(screen.getByText('3 of 4 required skills supported')).toBeInTheDocument();
+    expect(screen.getByText('What does the Resume Direction Pack include?')).toBeInTheDocument();
+    expect(container.textContent).toContain('BreadcrumbList');
     expect(screen.getByRole('heading', { level: 2, name: 'How to make your resume easier for an ATS to read' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Solve the next resume question' })).toBeInTheDocument();
     expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/resources/ats-resumes/'))).toHaveLength(8);

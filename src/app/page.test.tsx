@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import Home from './page';
 import { top, sample } from '@/components/home/Sample';
-import { HomeNav } from '@/components/home/Interactive';
+import { Header } from '@/components/Header';
 import { vi } from 'vitest';
 vi.mock('@/components/AuthControls', () => ({ AuthControls: () => <button>Sign in</button> }));
 
@@ -10,11 +10,11 @@ describe('Home page', () => {
   it('keeps tools reachable in the live home header and in the directory', () => {
     render(
       <>
-        <HomeNav />
+        <Header />
         <Home />
       </>,
     );
-    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
     expect(within(nav).getByRole('link', { name: 'ATS Resume Checker' })).toHaveAttribute(
       'href',
       '/ats-resume-checker',
@@ -27,7 +27,6 @@ describe('Home page', () => {
     expect(menu).toBeVisible();
     const directory = screen.getByRole('region', { name: 'Career tools' });
     for (const path of [
-      '/ats-resume-checker',
       '/resume-templates',
       '/workspace/resumes/new',
       '/workspace/cover-letters/new',
@@ -41,12 +40,13 @@ describe('Home page', () => {
       '/workspace?tab=jobs&open=1',
       '/workspace?tab=tools#career-toolkit',
     ]) {
-      for (const area of [menu, directory]) {
-        expect(area.querySelector('a[href="' + path + '"]')).toBeVisible();
-      }
+      expect(directory.querySelector('a[href="' + path + '"]')).toBeVisible();
+      const destination = /\/(interview-practice|mock-interviews|negotiations)\/new$/.test(path) ? path.slice(0,-4) : path;
+      expect(menu.querySelector('a[href="' + destination + '"]')).toBeVisible();
     }
+    trigger.focus();
     fireEvent.keyDown(trigger, { key: 'Escape' });
-    expect(menu).not.toBeVisible();
+    expect(menu).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
   it('shows a reproducible assessment example beside a single test action', () => {

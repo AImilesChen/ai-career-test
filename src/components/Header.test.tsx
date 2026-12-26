@@ -20,7 +20,7 @@ const resourceGroups = [
     heading: 'RESUME',
     links: [
       ['Resume Templates', '/resume-templates', 'Compare 12 layouts built from 7 core templates.'],
-      ['ATS Resume Checker', '/ats-resume-checker', 'Check how well your resume works with ATS screening.'],
+      ['My scans','/workspace?tab=resume','Reopen a saved resume review.'],
       ['Resume Builder', '/workspace/resumes/new', 'Create and export a private, evidence-based resume.'],
       ['Cover Letter Builder', '/workspace/cover-letters/new', 'Draft a private cover letter for a specific role.'],
     ],
@@ -60,9 +60,9 @@ describe('public product navigation', () => {
     expect(within(desktop).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '/pricing');
     expect(within(desktop).getByRole('link', { name: 'Blog' })).toHaveAttribute('href', '/blog');
     expect(within(desktop).queryByRole('link', { name: 'Explore Careers' })).not.toBeInTheDocument();
-    expect(within(desktop).queryByRole('button', { name: 'Career Tools' })).not.toBeInTheDocument();
+    expect(within(desktop).getByRole('link',{name:'ATS Resume Checker'})).toHaveAttribute('href','/ats-resume-checker');
 
-    const trigger = within(desktop).getByRole('button', { name: 'Career Resources' });
+    const trigger = within(desktop).getByRole('button', { name: 'Career tools' });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -70,9 +70,9 @@ describe('public product navigation', () => {
     const resources = screen.getByRole('navigation', { name: 'Career resources' });
     for (const group of resourceGroups) {
       const section = within(resources).getByRole('region', { name: group.heading });
-      for (const [label, href, description] of group.links) {
+      for (const [label, href] of group.links) {
         expect(within(section).getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', href);
-        expect(within(section).getByText(description)).toBeInTheDocument();
+        expect(within(section).getAllByRole('link',{name:label})).toHaveLength(1);
       }
     }
     expect(within(resources).queryByText(/^Free$/)).not.toBeInTheDocument();
@@ -83,17 +83,17 @@ describe('public product navigation', () => {
     expect(trackCareerEvent).toHaveBeenCalledWith('navigation_click', { destination: '/careers', placement: 'desktop_header' });
 
     fireEvent.click(trigger);
-    const reopenedResources = screen.getByRole('navigation', { name: 'Career resources' });
-    const atsLink = within(reopenedResources).getByRole('link', { name: /ATS Resume Checker/ });
+    expect(within(desktop).getAllByRole('link',{name:'ATS Resume Checker'})).toHaveLength(1);
+    const atsLink = within(desktop).getByRole('link', { name: /ATS Resume Checker/ });
     atsLink.addEventListener('click', (event) => event.preventDefault());
     fireEvent.click(atsLink);
-    expect(trackCareerEvent).toHaveBeenCalledWith('navigation_click', { destination: '/ats-resume-checker', placement: 'career_tools_menu' });
+    expect(trackCareerEvent).toHaveBeenCalledWith('navigation_click', { destination: '/ats-resume-checker', placement: 'home_header' });
   });
 
   it('closes the desktop menu on Escape and outside interaction', () => {
     render(<Header />);
     const desktop = screen.getByRole('navigation', { name: 'Main navigation' });
-    const trigger = within(desktop).getByRole('button', { name: 'Career Resources' });
+    const trigger = within(desktop).getByRole('button', { name: 'Career tools' });
 
     fireEvent.click(trigger);
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -106,7 +106,7 @@ describe('public product navigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Career resources' })).not.toBeInTheDocument();
   });
 
-  it('uses one collapsed Career Resources group in the mobile drawer without duplicate links or Free badges', () => {
+  it('uses one collapsed Career tools group in the mobile drawer without duplicate links or Free badges', () => {
     render(<Header />);
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
 
@@ -115,7 +115,7 @@ describe('public product navigation', () => {
     expect(within(mobile).getByRole('link', { name: /Pricing/ })).toHaveAttribute('href', '/pricing');
     expect(within(mobile).getByRole('link', { name: /Blog/ })).toHaveAttribute('href', '/blog');
 
-    const resourcesTrigger = within(mobile).getByRole('button', { name: 'Career Resources' });
+    const resourcesTrigger = within(mobile).getByRole('button', { name: 'Career tools' });
     expect(resourcesTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(within(mobile).queryByRole('link', { name: /Explore Careers/ })).not.toBeInTheDocument();
     fireEvent.click(resourcesTrigger);
@@ -123,9 +123,9 @@ describe('public product navigation', () => {
 
     for (const group of resourceGroups) {
       expect(within(mobile).getByText(group.heading)).toBeInTheDocument();
-      for (const [label, href, description] of group.links) {
+      for (const [label, href] of group.links) {
         expect(within(mobile).getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', href);
-        expect(within(mobile).getByText(description)).toBeInTheDocument();
+        expect(within(mobile).getAllByRole('link',{name:label})).toHaveLength(1);
       }
     }
     expect(within(mobile).queryByText(/^Free$/)).not.toBeInTheDocument();

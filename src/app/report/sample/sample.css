@@ -1,26 +1,20 @@
-@font-face {
-  font-family: SampleDM;
-  src: url(/home/dm.woff2);
-  font-weight: 100 1000;
-  font-display: swap;
-}
 .report-example * {
   box-sizing: border-box;
 }
 .report-example {
-  --ink: #082f26;
-  --green: #006346;
-  --orange: #f47128;
-  --quiet: #415b51;
-  --paper: #fbf8f0;
-  --edge: #dce2d8;
-  --sage: #edf4eb;
+  --ink: var(--career-ink);
+  --green: var(--career-action);
+  --orange: var(--career-accent);
+  --quiet: var(--career-text);
+  --paper: var(--career-paper);
+  --edge: var(--career-line);
+  --sage: var(--career-mint);
 }
 .report-example {
   margin: 0;
   background: #fffefb;
   font:
-    17px/1.58 SampleDM,
+    17px/1.58 SiteDM,
     Arial,
     sans-serif;
   color: var(--ink);

@@ -303,7 +303,7 @@ export async function completeUpload(request: Request, id: string): Promise<Row>
     const now = nowIso();
     await db().batch([
       env().DB.prepare("UPDATE resume_documents SET status = 'parsing', safe_error_code = NULL, updated_at = ? WHERE id = ? AND status IN ('quarantined','parse_failed')").bind(now, id),
-      env().DB.prepare("INSERT INTO parse_jobs (id, document_id, status, parser_version, created_at, updated_at) VALUES (?, ?, 'parsing', 'local-v2.2', ?, ?)").bind(jobId, id, now, now),
+      env().DB.prepare("INSERT INTO parse_jobs (id, document_id, status, parser_version, created_at, updated_at) VALUES (?, ?, 'parsing', 'local-v3.0', ?, ?)").bind(jobId, id, now, now),
     ]);
     try {
       const object = await bucket().get(String(document.r2_key));
@@ -314,11 +314,11 @@ export async function completeUpload(request: Request, id: string): Promise<Row>
         : { text: extractDocxText(bytes), pageCount: 1 };
       const completed = nowIso();
       await db().batch([
-        env().DB.prepare("UPDATE resume_documents SET status = 'parsed', parser_version = 'local-v2.2', parsed_text = ?, parsed_text_bytes = ?, page_count = ?, safe_error_code = NULL, updated_at = ? WHERE id = ?")
+        env().DB.prepare("UPDATE resume_documents SET status = 'parsed', parser_version = 'local-v3.0', parsed_text = ?, parsed_text_bytes = ?, page_count = ?, safe_error_code = NULL, updated_at = ? WHERE id = ?")
           .bind(parsed.text, new TextEncoder().encode(parsed.text).byteLength, parsed.pageCount, completed, id),
         env().DB.prepare("UPDATE parse_jobs SET status = 'ready', safe_error_code = NULL, updated_at = ? WHERE id = ?").bind(completed, jobId),
       ]);
-      return { id: jobId, documentId: id, status: 'ready', parserVersion: 'local-v2.2', pageCount: parsed.pageCount };
+      return { id: jobId, documentId: id, status: 'ready', parserVersion: 'local-v3.0', pageCount: parsed.pageCount };
     } catch (error) {
       const code = error instanceof Error ? error.message.replace(/[^a-z0-9_]/gi, '_').slice(0, 80) : 'parse_failed';
       const failed = nowIso();
@@ -338,6 +338,11 @@ export async function getParseJob(request: Request, id: string): Promise<Row> {
   return { id: row.id, documentId: row.document_id, status: row.status, code: row.safe_error_code || undefined };
 }
 
+// A role label is optional. Never derive a job title from the applicant's own resume.
+function explicitJobTitle(jd: string) {
+  return jd.match(/^\s*(?:job title|position|role|title)\s*:\s*([^\r\n<>@]{2,80})\s*$/im)?.[1]?.trim();
+}
+
 export async function createScan(request: Request): Promise<Row> {
   assertMutableRequest(request);
   const session = await resumeSession(request);
@@ -354,14 +359,14 @@ export async function createScan(request: Request): Promise<Row> {
       const now = nowIso();
       const jd = body.jobDescription?.trim() || '';
       const mapped = jd ? mapEvidence(String(doc.parsed_text), jd) : { requirements: [], evidence: [] };
-      const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), requirements: mapped.requirements };
+      const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), jobTitle: explicitJobTitle(jd), requirements: mapped.requirements };
       const response = { id, status: jd ? 'jd_mapped_result' : 'no_jd_result', diagnostic, evidence: mapped.evidence.map((item) => ({ requirementId: item.requirementId, resumeSpanIds: item.spanIds, state: item.state, rationale: item.rationale })), usage: allocation.usage, lineage: { scanId: id, documentId: body.documentId } };
       const reservationStatus = allocation.paid ? 103 : 102;
       const leaseGuard = 'EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)';
       const analysisInsert = session.userId
-        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'v2.2-deterministic', ?, ?, ?, ?, ? WHERE ${leaseGuard}`)
+        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard}`)
           .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, allocation.paid ? 1 : 0, futureIso(RETENTION_DAYS), now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)
-        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, 'v2.2-deterministic', ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)`)
+        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)`)
           .bind(id, body.documentId, session.id, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, allocation.paid ? 1 : 0, futureIso(RETENTION_DAYS), now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, session.id, Math.floor(Date.now() / 1000));
       // D1 batch is one transaction: the analysis graph and exact-key replay response
       // commit together, closing the crash window between persistence and finalization.
@@ -385,6 +390,25 @@ export async function getScan(request: Request, id: string): Promise<Row> {
   const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   if (Number(scan.requires_pack) === 1) await requireActivePack(session);
+  // Read the requested source only on explicit user action. Older scans may
+  // outlive their source. A missing original must not hide the saved diagnosis.
+  const part = new URL(request.url).searchParams.get('source');
+  if (part !== null) {
+    const unavailable = () => safeError('Source no longer available.', 410, 'source_unavailable');
+    if (!['scan_ready','no_jd_result','jd_mapped_result'].includes(String(scan.status)) ||
+        !(Date.parse(String(scan.delete_at)) > Date.now())) throw unavailable();
+    const [where, owner] = ownerWhere(session);
+    const source = part === 'resume'
+      ? await db().prepare("SELECT parsed_text AS text FROM resume_documents WHERE id = ? AND " + where +
+          " AND status='parsed' AND delete_at > ? AND sha256 = ?")
+        .bind(scan.document_id, owner, nowIso(), scan.source_checksum).first<Row>()
+      : part === 'job' && scan.status === 'jd_mapped_result'
+        ? await db().prepare('SELECT encrypted_text AS text FROM job_descriptions WHERE scan_id = ? AND delete_at > ? LIMIT 1')
+          .bind(id, nowIso()).first<Row>()
+        : null;
+    if (typeof source?.text !== 'string' || !source.text.trim()) throw unavailable();
+    return {id, text:source.text};
+  }
   const evidence = await db().prepare('SELECT id, jd_requirement_id, resume_span_ids, state, rationale FROM evidence_mappings WHERE analysis_id = ?').bind(id).all<Row>();
   return { id, status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
 }
@@ -409,7 +433,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
     const source = await db().prepare('SELECT parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
     if (!source?.parsed_text) throw safeError('The parsed resume is no longer available.', 409, 'resume_source_missing');
     const mapped = mapEvidence(String(source.parsed_text), jobDescription);
-    const diagnostic = { ...buildDiagnostic(String(source.parsed_text)), requirements: mapped.requirements };
+    const diagnostic = { ...buildDiagnostic(String(source.parsed_text)), jobTitle: explicitJobTitle(jobDescription), requirements: mapped.requirements };
     const normalizedHash = await sha256(new TextEncoder().encode(jobDescription));
     const jdId = generateId('jd');
     const now = nowIso();
@@ -425,7 +449,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
           .bind(`resume:tailor-generation:${id}`, `single-generation:${id}`),
         ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)')
           .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, existing.id, normalizedHash, id)),
-        env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
+        env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', rules_version = 'ats-d-v3.0', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
           .bind(JSON.stringify(diagnostic), now, id, existing.id, normalizedHash, id),
       ]);
       if (!replaced[1]?.meta?.changes) throw safeError('The target changed or suggestions were generated before it could be replaced.', 409, 'scan_state_changed');
@@ -437,7 +461,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
         .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now, id, ownerId, subject(session), id),
       ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)')
         .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, jdId)),
-      env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
+      env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', rules_version = 'ats-d-v3.0', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
         .bind(JSON.stringify(diagnostic), now, id, jdId),
     ]);
     if (!persisted[0]?.meta?.changes) {

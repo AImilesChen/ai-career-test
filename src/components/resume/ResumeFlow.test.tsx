@@ -14,6 +14,11 @@ vi.mock('@/lib/resume-api', async (original) => {
   return { ...actual, resumeApi: { createScan: vi.fn(), getScan: vi.fn(), deleteScan: vi.fn(), addJobDescription: vi.fn(), getTailoring: vi.fn(), startTailoring: vi.fn(), decideSuggestion: vi.fn(), getVersion: vi.fn(), rescanVersion: vi.fn(), createExport: vi.fn(), getExportStatus: vi.fn() } };
 });
 
+// This regression suite exercises paid scan and tailoring actions.
+vi.mock('./ScanAccess', async (original) => ({
+  ...await original<typeof import('./ScanAccess')>(),
+  useScans: () => ({ paid:true, free:false, remaining:4, scans:[] }),
+}));
 const mocked = vi.mocked(resumeApi);
 beforeEach(() => {
   vi.resetAllMocks();
@@ -51,7 +56,7 @@ describe('resume frontend contract states', () => {
       id: 'scan-1',
       status: 'jd_mapped_result',
       jobDescriptionStatus: 'AVAILABLE',
-      usage: { tailoring: 0 },
+      usage: { tailoring: 0, tailoringLimit: 3 },
       evidence: [
         ...Array.from({ length: 16 }, (_, index) => ({ id: `supported-${index}`, label: `Supported ${index + 1}`, state: 'supported' as const, rationale: 'Source span found' })),
         { id: 'gap-1', label: 'Full-stack delivery', state: 'missing_evidence', rationale: 'No factual source' },
@@ -206,7 +211,7 @@ describe('resume frontend contract states', () => {
 
   it('renders a fresh quota-exhausted response instead of silently reopening generation', async () => {
     mocked.getScan.mockResolvedValue({ id: 'scan-1', status: 'jd_mapped_result', fileName: 'resume.pdf', jobDescriptionStatus: 'AVAILABLE', usage: { tailoring: 2 } });
-    mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'quota_exhausted', suggestions: [], usage: { tailoring: 3 } });
+    mocked.getTailoring.mockResolvedValue({ id: 'tailor-1', scanId: 'scan-1', status: 'quota_exhausted', suggestions: [], usage: { tailoring: 3, tailoringLimit: 3 } });
     render(<ResumeScanView scanId="scan-1" />);
     expect(await screen.findByRole('status')).toHaveTextContent('No tailoring uses remain');
     expect(screen.getByText('3 / 3')).toBeInTheDocument();

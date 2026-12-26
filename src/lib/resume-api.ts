@@ -6,10 +6,10 @@ export const RESUME_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.w
 
 export type ResumeScanStatus = 'upload_ready' | 'uploading' | 'quarantined' | 'parsing' | 'parse_failed' | 'scan_ready' | 'no_jd_result' | 'jd_mapped_result' | 'delete_queued' | 'deleted' | 'entitlement_revoked';
 export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
-export type EvidenceItem = { id: string; label: string; state: EvidenceState; rationale: string; resumeSpanIds?: string[]; jdRequirementId?: string };
+export type EvidenceItem = { kind?: string; importance?: string; id: string; label: string; state: EvidenceState; rationale: string; resumeSpanIds?: string[]; jdRequirementId?: string };
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: number; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: number };
-export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
+export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
 export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
@@ -69,6 +69,7 @@ function optionalString(value: unknown): string | undefined { return typeof valu
 function strings(value: unknown): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; }
 function idempotencyHeaders(key: string): HeadersInit { return { 'Idempotency-Key': key }; }
 function rejectTerminalStatus(value: JsonRecord): void {
+  if (value.status === 'delete_queued') throw new ApiError('This scan is already queued for deletion.', 410, 'delete_queued');
   if (['deleted', 'revoked', 'quota_exhausted', 'entitlement_revoked', 'expired'].includes(String(value.status || ''))) throw new ApiError('The requested resume resource is no longer available.', 409, String(value.status));
 }
 function titleFromCode(code: string): string { const text = code.replace(/[_-]+/g, ' ').trim(); return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Resume diagnostic'; }
@@ -98,9 +99,11 @@ function mapScan(value: unknown): ResumeScan {
   if (typeof value.status !== 'string') throw new ApiError('The service response is missing scan status.', 502, 'invalid_response');
   rejectTerminalStatus(value);
   const diagnostic = value.diagnostic && typeof value.diagnostic === 'object' ? value.diagnostic as JsonRecord : undefined;
-  const requirements = new Map<string, string>();
+  const requirements = new Map<string, Pick<EvidenceItem, 'label' | 'kind' | 'importance'>>();
   if (Array.isArray(diagnostic?.requirements)) for (const item of diagnostic.requirements) {
-    if (item && typeof item === 'object') { const row = item as JsonRecord; if (typeof row.id === 'string' && typeof row.term === 'string') requirements.set(row.id, row.term); }
+    if (item && typeof item === 'object') { const row = item as JsonRecord; if (typeof row.id === 'string' && typeof row.term === 'string') requirements.set(row.id, {
+      label: row.term, kind: optionalString(row.kind), importance: optionalString(row.importance),
+    }); }
   }
   const issues: ResumeIssue[] | undefined = Array.isArray(diagnostic?.issues) ? diagnostic.issues.flatMap((item, index) => {
     if (!item || typeof item !== 'object') return [];
@@ -112,10 +115,10 @@ function mapScan(value: unknown): ResumeScan {
     if (!item || typeof item !== 'object') return [];
     const row = item as JsonRecord, requirementId = optionalString(row.requirementId), state = String(row.state);
     if (!requirementId || !['supported', 'missing_wording', 'missing_evidence', 'ambiguous'].includes(state) || typeof row.rationale !== 'string') return [];
-    return [{ id: optionalString(row.id) || `${value.id}:${requirementId}:${index}`, label: requirements.get(requirementId) || requirementId, state: state as EvidenceState, rationale: row.rationale, resumeSpanIds: strings(row.resumeSpanIds), jdRequirementId: requirementId }];
+    return [{ id: optionalString(row.id) || `${value.id}:${requirementId}:${index}`, ...(requirements.get(requirementId) || { label: requirementId }), state: state as EvidenceState, rationale: row.rationale, resumeSpanIds: strings(row.resumeSpanIds), jdRequirementId: requirementId }];
   }) : undefined;
   const status = value.status as ResumeScanStatus;
-  return { id: value.id, status, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
+  return { id: value.id, status, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
 }
 function mapTailoring(value: unknown): TailoringSet {
   assertId(value);
@@ -186,7 +189,17 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
       assertId(completeValue); if (completeValue.status !== 'ready') throw new ApiError('The private document parser is unavailable; no scan was created.', 503, String(completeValue.code || 'parse_failed'));
       return mapScan(await request('/v1/resume/scans', { method: 'POST', body: JSON.stringify({ documentId: uploadValue.id, ...(jobDescription.trim() ? { jobDescription: jobDescription.trim() } : {}) }), headers: idempotencyHeaders(idempotencyKey) }));
     },
-    async getScan(id: string): Promise<ResumeScan> { return mapScan(await request(`/v1/resume/scans/${encodeURIComponent(id)}`)); },
+    async getScan(id: string): Promise<ResumeScan> {
+      return mapScan(await request("/v1/resume/scans/" + encodeURIComponent(id), {cache:'no-store'}));
+    },
+    async getScanSource(id: string, part: 'job' | 'resume'): Promise<string> {
+      const data = await request('/v1/resume/scans/' + encodeURIComponent(id) + '?source=' + part, {cache:'no-store'});
+      assertId(data);
+      if (data.id !== id || typeof data.text !== 'string' || !data.text.trim()) {
+        throw new ApiError('Source no longer available.', 410, 'source_unavailable');
+      }
+      return data.text;
+    },
     async deleteScan(id: string, idempotencyKey: string): Promise<ResumeDeletion> {
       const value = await request(`/v1/resume/scans/${encodeURIComponent(id)}?confirm=true`, { method: 'DELETE', headers: idempotencyHeaders(idempotencyKey) }); assertId(value);
       if (typeof value.scanId !== 'string' || !['queued', 'completed'].includes(String(value.status))) throw new ApiError('The service returned an invalid deletion job.', 502, 'invalid_response');

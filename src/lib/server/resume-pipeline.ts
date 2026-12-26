@@ -1,29 +1,23 @@
 import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, type ResumeTemplate, type ResumeTemplateTheme } from '@/lib/resume-templates';
 import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { extractText } from 'unpdf';
+import { extractResumePdf, sectionName } from './ats-document';
+import { matchJobEvidence, type Requirement, type Evidence } from './ats-evidence';
+export type { Requirement, Evidence, EvidenceState } from './ats-evidence';
 import { env } from './env';
 import { SUPPORTED_RESUME_FONT_CHUNKS } from './resume-font-chunks';
 
 export type ExportTemplate = ResumeTemplate;
-export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence' | 'ambiguous';
-export interface Requirement { id: string; term: string; }
-export interface Evidence { requirementId: string; spanIds: string[]; state: EvidenceState; rationale: string; }
 export interface PipelineSuggestion { sourceSpanIds: string[]; requirementIds: string[]; sourceText: string; proposedText: string; rationale: string; }
 export interface ActionableEvidenceGap { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string; }
 
 const MAX_PARSED_CHARS = 250_000;
-const STOP = new Set(['about','after','also','and','are','but','for','from','have','into','need','our','that','the','their','this','with','will','you','your','experience','years','work','role']);
 const normalize = (value: string) => value.replace(/\r/g, '').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 const words = (value: string): string[] => value.toLowerCase().match(/\bai\b|[a-z][a-z0-9+#.-]{2,}/g) || [];
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
 export async function extractPdfText(bytes: Uint8Array): Promise<{ text: string; pageCount: number }> {
-  const parsed = await extractText(bytes, { mergePages: true });
-  const text = normalize(parsed.text);
-  if (!text) throw new Error('resume_has_no_extractable_text');
-  if (text.length > MAX_PARSED_CHARS) throw new Error('resume_text_too_large');
-  return { text, pageCount: parsed.totalPages };
+  return extractResumePdf(bytes, MAX_PARSED_CHARS);
 }
 
 export function extractDocxText(bytes: Uint8Array): string {
@@ -35,7 +29,7 @@ export function extractDocxText(bytes: Uint8Array): string {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('docx_unsafe_xml');
   const text = normalize(xml
     .replace(/<w:tab\s*\/>/g, '\t').replace(/<w:br\s*\/>/g, '\n')
-    .replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '')
+    .replace(/<\/w:(?:p|tr)>/g, '\n').replace(/<\/w:tc>/g, ' ').replace(/<[^>]+>/g, '')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
   if (!text) throw new Error('resume_has_no_extractable_text');
   if (text.length > MAX_PARSED_CHARS) throw new Error('resume_text_too_large');
@@ -44,8 +38,7 @@ export function extractDocxText(bytes: Uint8Array): string {
 
 export function buildDiagnostic(text: string) {
   const lower = text.toLowerCase();
-  const known = ['summary', 'experience', 'education', 'skills', 'projects', 'certifications'];
-  const sections = known.filter((section) => new RegExp(`(^|\\n)${section}(?:\\s|:|$)`, 'i').test(text));
+  const sections = [...new Set(text.split('\n').map(sectionName).filter((key): key is string => !!key))];
   const bullets = text.split('\n').filter((line) => /^\s*(?:[-•*]|\d+[.)])\s+/.test(line)).length;
   const quantified = (text.match(/\b\d+(?:\.\d+)?%|\$[\d,.]+|\b\d+[xX]\b/g) || []).length;
   const contact = { email: /\b[^\s@]+@[^\s@]+\.[^\s@]+\b/.test(text), phone: /(?:\+?\d[\d ()-]{7,}\d)/.test(text) };
@@ -55,20 +48,11 @@ export function buildDiagnostic(text: string) {
   if (!contact.email && !contact.phone) issues.push({ code: 'contact_not_detected', severity: 'warning', message: 'No email or phone number was detected.' });
   if (lower.length < 300) issues.push({ code: 'limited_detail', severity: 'info', message: 'The resume contains limited extractable detail.' });
   const score = Math.max(0, Math.min(100, 35 + sections.length * 8 + (contact.email ? 8 : 0) + Math.min(12, bullets * 2) + Math.min(12, quantified * 4)));
-  return { score, sections, metrics: { characters: text.length, words: words(text).length, bullets, quantifiedStatements: quantified }, contactDetected: contact, issues };
+  return { rulesVersion: 'ats-d-v3.0', scoreKind: 'structure', score, sections, metrics: { characters: text.length, words: words(text).length, bullets, quantifiedStatements: quantified }, contactDetected: contact, issues };
 }
 
 export function mapEvidence(resume: string, jd: string): { requirements: Requirement[]; evidence: Evidence[] } {
-  const frequency = new Map<string, number>();
-  for (const token of words(jd)) if (!STOP.has(token)) frequency.set(token, (frequency.get(token) || 0) + 1);
-  const terms = [...frequency].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(([term]) => term);
-  const lines = resume.split('\n').map((line) => line.trim()).filter(Boolean);
-  const requirements = terms.map((term, i) => ({ id: `req-${i + 1}`, term }));
-  const evidence = requirements.map((requirement) => {
-    const spans = lines.map((line, i) => ({ line, i })).filter(({ line }) => words(line).includes(requirement.term));
-    return { requirementId: requirement.id, spanIds: spans.map(({ i }) => `span-${i + 1}`), state: spans.length ? 'supported' as const : 'missing_evidence' as const, rationale: spans.length ? `The source resume explicitly contains “${requirement.term}”.` : `The source resume does not contain evidence for “${requirement.term}”.` };
-  });
-  return { requirements, evidence };
+  return matchJobEvidence(resume, jd);
 }
 
 const ACTIONABLE_GAP_GROUPS = [
@@ -106,12 +90,12 @@ export function buildActionableEvidenceGaps(gaps: Array<{ id: string; label: str
 export function proposeTailoring(resume: string, jd: string): PipelineSuggestion[] {
   const mapped = mapEvidence(resume, jd);
   const supported = new Map(mapped.evidence.filter((item) => item.state === 'supported').map((item) => [item.requirementId, item]));
-  const lines = resume.split('\n');
+  const lines = resume.split('\n').map(line=>line.trim()).filter(Boolean);
   const proposals: PipelineSuggestion[] = [];
   for (let i = 0; i < lines.length && proposals.length < 12; i++) {
     const source = lines[i].trim();
     if (!source || source.length < 20 || /^(experience|education|skills|summary|projects)$/i.test(source)) continue;
-    const requirementIds = mapped.requirements.filter((r) => supported.has(r.id) && words(source).includes(r.term)).map((r) => r.id);
+    const requirementIds = mapped.requirements.filter((r) => supported.get(r.id)?.spanIds.includes('span-'+(i+1))).map((r) => r.id);
     if (!requirementIds.length) continue;
     const bare = source.replace(/^[-•*]\s*/, '');
     const proposed = `• ${bare.charAt(0).toUpperCase()}${bare.slice(1)}`;

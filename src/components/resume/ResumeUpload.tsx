@@ -7,76 +7,254 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { resumeApi, validateResumeFile } from '@/lib/resume-api';
 import { trackCareerEvent } from '@/lib/analytics';
-
-function requestKey() { return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `resume-${Date.now()}`; }
+import { ScanIcon as Icon } from './ScanIcon';
 
 export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const router = useRouter();
   const access = useScans();
-  const exhausted = Boolean(access && (access.paid ? access.remaining === 0 : !access.free));
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-
+  const [drag, setDrag] = useState(false);
+  const [targetState, setTarget] = useState(targetId ? 'loading' : '');
+  const edited = useRef(false);
+  const pending = useRef(false);
+  const attempt = useRef('');
+  const unknown =
+    access === null ||
+    (!!access &&
+      (typeof access.paid !== 'boolean' ||
+        (access.paid ? !Number.isSafeInteger(access.remaining) : typeof access.free !== 'boolean')));
+  const exhausted = !!access && (access.paid ? (access.remaining ?? 0) <= 0 : !access.free);
+  const blocked = !access || access.review || exhausted || unknown;
+  const latest = access?.scans[0];
   useEffect(() => {
     if (!targetId) return;
     let active = true;
-    fetch('/v1/job-feed/saved', { credentials: 'same-origin' })
-      .then(async (response) => response.ok ? response.json() : { items: [] })
-      .then((value: { items?: Array<{ targetId?: string | null; description?: string }> }) => {
-        const target = value.items?.find((item) => item.targetId === targetId);
-        if (active && target?.description) setJobDescription(target.description.slice(0, 20_000));
+    fetch('/v1/job-feed/saved', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (res) => (res.ok ? res.json() : { items: [] }))
+      .then((data: { items?: { targetId?: string; description?: string }[] }) => {
+        if (!active || edited.current) return;
+        const text = data.items?.find((item) => item.targetId === targetId)?.description;
+        if (!text || text.length > 50000) {
+          setTarget('missing');
+          return;
+        }
+        setJobDescription(text);
+        setTarget('ready');
       })
-      .catch(() => undefined);
-    return () => { active = false; };
+      .catch(() => {
+        if (active && !edited.current) setTarget('missing');
+      });
+    return () => {
+      active = false;
+    };
   }, [targetId]);
 
+  function choose(files: FileList | null) {
+    if (busy || blocked || !files?.length) return;
+    const next = files[0];
+    const reason = files.length !== 1 ? 'Choose one resume at a time.' : validateResumeFile(next);
+    setFile(reason ? null : next);
+    setError(reason || '');
+    attempt.current = '';
+    if (input.current) input.current.value = '';
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || exhausted) return;
-    if (!file) { setError('Choose a PDF or DOCX file before starting.'); return; }
-    const validation = validateResumeFile(file);
-    if (validation) { setError(validation); return; }
-    setBusy(true); setError('');
-    trackCareerEvent('ats_scan_start', { source: 'ats_checker' });
+    if (pending.current || busy || blocked || !file || targetState === 'loading') return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
     try {
-      const scan = await resumeApi.createScan(file, jobDescription, requestKey());
+      if (!attempt.current)
+        attempt.current =
+          typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'resume-' + Date.now();
+      trackCareerEvent('ats_scan_start', { source: 'ats_checker' });
+      const scan = await resumeApi.createScan(file, jobDescription, attempt.current);
       trackCareerEvent('ats_scan_complete', { source: 'ats_checker' });
-      router.push(`/ats-resume-checker/scan/${encodeURIComponent(scan.id)}`);
+      router.push('/ats-resume-checker/scan/' + encodeURIComponent(scan.id));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'The private scan could not start.');
-    } finally { setBusy(false); }
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : 'Scan interrupted. Check your scan history before retrying.',
+      );
+      pending.current = false;
+      setBusy(false);
+    }
   }
-
-  function clearFile() { setFile(null); setError(''); if (input.current) input.current.value = ''; }
-
   return (
-    <form id="resume-upload" className="resume-v5-upload" onSubmit={submit} aria-describedby="upload-disclosure">
-      <div className="resume-v5-upload-title">
-        <div><span className="resume-v5-icon" aria-hidden="true">⇧</span><h2>Upload your resume</h2></div>
-        <span className="resume-v5-private">Private scan</span>
+    <form
+      id="resume-upload"
+      className="entry-form"
+      onSubmit={submit}
+      data-clarity-mask="true"
+      aria-labelledby="upload-title"
+      aria-busy={busy}
+    >
+      <div className="entry-row">
+        <h2 id="upload-title">Upload your resume</h2>
+        <Icon name="LockClosed" />
       </div>
-      <label className={file ? 'resume-v5-drop is-ready' : 'resume-v5-drop'} htmlFor="resume-file">
-        <span className="resume-v5-file-icon" aria-hidden="true">{file ? '✓' : '⇧'}</span>
-        <strong>{file ? file.name : 'Choose a PDF or DOCX'}</strong>
-        <span>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · Ready for analysis` : '10 MB maximum file size'}</span>
-        <span className="btn btn-secondary">{file ? 'Choose another file' : 'Browse files'}</span>
-      </label>
-      <input ref={input} className="sr-only" id="resume-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(event) => {
-        const next = event.target.files?.[0] ?? null;
-        setFile(next); setError(next ? validateResumeFile(next) ?? '' : '');
-      }} />
-      {file && <button className="resume-v5-remove" type="button" onClick={clearFile}>Remove file</button>}
-      <div className="resume-v5-requirements"><span>PDF or DOCX</span><span>Maximum 10 MB</span></div>
-      <label className="resume-v5-field-label" htmlFor="job-description">Target Job Description <span>(Optional)</span></label>
-      <textarea id="job-description" maxLength={20_000} rows={5} value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the job description here to map your resume evidence against specific requirements..." />
-      {error && <div className="resume-v5-alert is-error" role="alert"><strong>Scan not started</strong><span>{error}</span><button type="button" onClick={() => setError('')}>Dismiss</button></div>}
-      {access && <p role="status">{scanCost(access)} {exhausted && <Link className="text-link" href="/workspace?tab=resume">View my scans and access</Link>}</p>}
-      <button className="btn btn-primary resume-v5-submit" disabled={busy || exhausted || !file} type="submit">{busy ? 'Starting private scan…' : 'Start private scan'}</button>
-      <div id="upload-disclosure" className="resume-v5-privacy"><span aria-hidden="true">◆</span><p><strong>Private workflow:</strong> Your files stay in private storage and are scheduled for deletion within 30 days. If you start AI tailoring, only selected resume passages and extracted requirement terms are sent to the official DeepSeek API; contact-like lines and raw files are excluded.</p></div>
-      <p className="resume-v5-help">Need career context first? <Link href="/test">Take the free career test</Link>. It is optional for a basic scan.</p>
+      {blocked ? (
+        <div className="entry-access" data-loading={access === undefined} role="status">
+          <strong>
+            {access === undefined
+              ? 'Checking your scan allowance…'
+              : unknown
+                ? 'We couldn’t verify your allowance.'
+                : access?.review
+                  ? 'Your credits need review.'
+                  : access
+                    ? scanCost(access)
+                    : ''}
+          </strong>
+          {unknown ? (
+            <button type="button" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          ) : access?.review ? (
+            <Link href="/support">Contact support</Link>
+          ) : exhausted ? (
+            <Link href="/workspace?tab=resume">View my scans and access</Link>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <input
+            className="sr-only"
+            type="file"
+            aria-label="Choose a PDF or DOCX"
+            id="resume-file"
+            ref={input}
+            disabled={busy}
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(e) => choose(e.target.files)}
+          />
+          <div
+            className={'entry-drop' + (drag ? ' dragging' : '') + (file ? ' chosen' : '')}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(true);
+            }}
+            onDragLeave={(e) => {
+              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+                setDrag(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              choose(e.dataTransfer.files);
+            }}
+          >
+            {file ? (
+              <>
+                <Icon name="DocumentText" />
+                <div>
+                  <strong>{file.name}</strong>
+                  <small>
+                    {Math.max(1, Math.ceil(file.size / 1024)).toLocaleString('en-US')} KB ·{' '}
+                    <label htmlFor="resume-file">Change file</label>
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label="Remove file"
+                  onClick={() => {
+                    setFile(null);
+                    setError('');
+                    attempt.current = '';
+                    input.current?.focus();
+                  }}
+                >
+                  <Icon name="XMark" />
+                </button>
+              </>
+            ) : (
+              <label htmlFor="resume-file">
+                <span className="entry-cta">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+                  </svg>
+                  Choose resume
+                </span>
+                <small>
+                  <span>or drop a file here · </span>PDF or DOCX, up to 10 MB
+                </small>
+              </label>
+            )}
+          </div>
+          {error && (
+            <p className="entry-error" role="alert">
+              {error}
+            </p>
+          )}
+          <label className="entry-job" htmlFor="job-description">
+            Target job description <span>Optional</span>
+          </label>
+          <textarea
+            id="job-description"
+            disabled={busy}
+            maxLength={50000}
+            rows={3}
+            value={jobDescription}
+            placeholder="Paste a job posting to compare your skills with the role."
+            onChange={(e) => {
+              edited.current = true;
+              setTarget('');
+              attempt.current = '';
+              setJobDescription(e.target.value);
+            }}
+          />
+          {targetState && (
+            <small role="status">
+              {targetState === 'loading'
+                ? 'Loading saved job…'
+                : targetState === 'ready'
+                  ? 'Added from your saved job.'
+                  : 'Job unavailable. Paste the description or continue without one.'}
+            </small>
+          )}
+          <p role="status" className="entry-cost">
+            <Icon name="Check" />
+            {access && scanCost(access)}
+          </p>
+          {file && (
+            <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
+              {busy ? 'Starting private scan…' : 'Start private scan'}
+              <Icon name="ArrowRight" />
+            </button>
+          )}
+        </>
+      )}
+      {latest && (
+        <Link className="entry-latest" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
+          View my latest scan <Icon name="ArrowUpRight" />
+        </Link>
+      )}
+      <details className="entry-privacy">
+        <summary>
+          How we handle your data <Icon name="ChevronDown" />
+        </summary>
+        <p>
+          Your file is uploaded only when you start the scan. Files are private and scheduled for deletion
+          within 30 days. If you start AI tailoring, only selected resume passages and extracted requirement
+          terms are sent to the official DeepSeek API. Raw files and contact-like lines are excluded.{' '}
+          <Link href="/privacy">Privacy policy</Link>
+        </p>
+      </details>
     </form>
   );
 }

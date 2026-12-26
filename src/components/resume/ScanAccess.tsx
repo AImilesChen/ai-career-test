@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-type ScanAccess = {
+export type ScanAccess = {
   paid: boolean; free: boolean; review?: boolean; remaining?: number; edits?: number;
   scans: Array<{id: string; created: string; expires: string; version?: string}>;
 };
@@ -52,11 +52,16 @@ export function TailoringChoice({id}: {id: string}) {
       <p>The Resume Direction Pack includes targeted edits. Choose a career result or take the free test to include a career report with your pack.</p></div>
     <div className="task-actions">
       <Link className="btn btn-primary" href="/test?plan=resume" onClick={() => {
-        try { sessionStorage.setItem(key, JSON.stringify({id, until: Date.now() + 3600000})); } catch { /* History is also available after sign-in. */ }
+        rememberScan(id);
       }}>Review pack · $19.99</Link>
       <Link href="/workspace?tab=resume" className="text-link">Already purchased? Sign in</Link>
     </div>
   </div>;
+}
+
+export function rememberScan(id: string, assessment?: string) {
+  try { sessionStorage.setItem(key, JSON.stringify({ id, assessment, until: Date.now() + 3600000 })); }
+  catch { /* Workspace history remains available without storage. */ }
 }
 
 export function clearScanReturn() {

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 
 const productLinks = [
@@ -39,8 +40,8 @@ export function Footer() {
       <div className="shell footer-grid">
         <section className="footer-brand" aria-labelledby="footer-brand-title">
           <Link className="brand" href="/" prefetch={false} id="footer-brand-title" aria-label="AI Career Test home">
-            <span className="brand-mark" aria-hidden="true">AI</span>
-            <span>Career Test</span>
+            <Image src="/home/mark.webp" width={32} height={28} alt="" unoptimized/>
+            <span>AI Career Test</span>
           </Link>
           <p>Structured career self-exploration built around your interests, values, personality, and practical strengths.</p>
           <p className="footer-disclaimer">Informational guidance only. Not employment, psychological, legal, or professional advice.</p>

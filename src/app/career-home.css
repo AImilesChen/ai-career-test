@@ -1,18 +1,11 @@
-@font-face {
-  font-family: CareerDM;
-  src: url(/home/dm.woff2) format('woff2');
-  font-style: normal;
-  font-weight: 100 1000;
-  font-display: swap;
-}
 .career-home {
-  --ink: #0b342a;
-  --text: #39554b;
-  --pine: #006848;
-  --orange: #f47b2c;
-  --paper: #fcf8f1;
-  --line: #d7e0d6;
-  --mint: #edf4e9;
+  --ink: var(--career-ink);
+  --text: var(--career-text);
+  --pine: var(--career-action);
+  --orange: var(--career-accent);
+  --paper: var(--career-paper);
+  --line: var(--career-line);
+  --mint: var(--career-mint);
   --field: url(/home/fields.webp);
 }
 .career-home * {
@@ -36,7 +29,7 @@ html:has(.career-home) {
 }
 .career-home {
   font:
-    17px/1.55 CareerDM,
+    17px/1.55 SiteDM,
     Arial,
     sans-serif;
   color: var(--ink);
@@ -2095,31 +2088,6 @@ body:has(.career-home dialog[open]) {
 }
 .career-home .facts {
   padding: 0;
-}
-body:has(.career-home) .site-footer {
-  background: #092f26;
-  color: #fffaf0;
-  border-top: 0;
-  padding-block: 52px 30px;
-}
-body:has(.career-home) .site-footer :is(a, button, p, span, h2) {
-  color: #d7eadf;
-}
-body:has(.career-home) .site-footer :is(h2, .brand) {
-  color: white;
-}
-body:has(.career-home) .site-footer .brand-mark {
-  color: #12382d;
-  background: #d9eee0;
-}
-body:has(.career-home) .site-footer .footer-bottom {
-  border-color: #336052;
-}
-body:has(.career-home) .site-footer .footer-grid {
-  align-items: start;
-}
-body:has(.career-home) .site-footer .shell {
-  width: min(89%, 1250px);
 }
 .cc-consent {
   padding: 14px;

@@ -139,6 +139,7 @@ export default async function SlugPage({ params }: { params: Promise<{ slug: str
               <h2>Assessment data and permissions</h2>
               <p>AI Career Test adapted 17 activity prompts from the <a href="https://ipip.ori.org/newORVISKey.htm">Oregon Vocational Interest Scales</a> and five work-style prompts from the <a href="https://ipip.ori.org/newBigFive5broadKey.htm">Big-Five Factor Markers</a>. The <a href="https://ipip.ori.org/">International Personality Item Pool</a> publishes these items in the public domain. We wrote the other 18 prompts. Our grouping, abbreviated questionnaire and scoring are our own.</p>
               <p>Includes modified information from the <a href="https://www.onetcenter.org/database.html">O*NET® 31.1 Database</a> by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), used under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. AI Career Test filtered and joined the files, rescaled ratings and created its own comparisons. USDOL/ETA has not approved, endorsed, or tested these modifications. O*NET® is a trademark of USDOL/ETA.</p>
+              <p>Our resume checker filters and normalizes O*NET® 31.1 Software Skills examples and adds local aliases. <a href="/licenses/ats/notices.txt">Resume checker licenses and attribution</a></p>
             </section>}
             <section id="trust-related" className="legal-v5-contact">
               <h2><span>{String(trust.sections.length + 1).padStart(2, '0')}</span>Related information</h2>

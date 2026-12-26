@@ -1,0 +1,1222 @@
+.atsReview {
+  --ink: var(--career-ink);
+  --text: var(--career-text);
+  --pine: var(--career-action);
+  --orange: var(--career-accent);
+  --paper: var(--career-paper);
+  --line: var(--career-line);
+  --mint: var(--career-mint);
+  --white: var(--career-surface);
+}
+.atsReview * {
+  box-sizing: border-box;
+}
+.atsReview {
+  background: var(--white);
+  margin: 0;
+  font:
+    17px/1.5 SiteDM,
+    Arial,
+    sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+.atsReview button,
+.atsReview select,
+.atsReview summary,
+.atsReview a {
+  cursor: pointer;
+  font-family: inherit;
+  color: inherit;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  font-size: inherit;
+}
+.atsReview button,
+.atsReview a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: none;
+  padding: 0;
+  border: none;
+  text-decoration: none;
+}
+.atsReview button:hover,
+.atsReview a:hover,
+.atsReview summary:hover {
+  color: var(--pine);
+}
+.atsReview svg {
+  height: 1.2em;
+  width: 1.2em;
+  vertical-align: middle;
+  flex: none;
+}
+.atsReview button:focus-visible,
+.atsReview summary:focus-visible,
+.atsReview a:focus-visible,
+.atsReview select:focus-visible {
+  outline: 3px solid var(--orange);
+  outline-offset: 4px;
+}
+.atsReview h1,
+.atsReview h2,
+.atsReview h3,
+.atsReview p,
+.atsReview blockquote {
+  margin: 0;
+}
+.atsReview h1,
+.atsReview h2,
+.atsReview h3 {
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+}
+.atsReview h2 {
+  font-size: 34px;
+  font-weight: 780;
+}
+.atsReview p {
+  color: var(--text);
+}
+.atsReview .wrap {
+  width: min(87%, 1220px);
+  margin: auto;
+}
+.atsReview .hero {
+  background: var(--paper);
+  position: relative;
+  isolation: isolate;
+}
+.atsReview .hero:before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  filter: saturate(0.78);
+  height: min(21vw, 365px);
+  background: url(/home/bridge.webp) center bottom -1vw/100% auto no-repeat;
+  mask-image: linear-gradient(to top, #000 0%, #000 50%, transparent 100%);
+  z-index: -1;
+}
+.atsReview header,
+.atsReview nav,
+.atsReview .logo,
+.atsReview .actions,
+.atsReview .top,
+.atsReview .meter,
+.atsReview .tip,
+.atsReview .row,
+.atsReview summary,
+.atsReview .status,
+.atsReview footer,
+.atsReview .total,
+.atsReview .purchase,
+.atsReview .cost,
+.atsReview .benefits {
+  display: flex;
+  align-items: center;
+}
+.atsReview header {
+  justify-content: space-between;
+  height: 86px;
+  font-size: 16px;
+}
+.atsReview .logo {
+  letter-spacing: -0.06em;
+  font-size: 25px;
+  font-weight: 820;
+  gap: 8px;
+}
+.atsReview .logo img {
+  width: 38px;
+}
+.atsReview nav {
+  gap: 44px;
+}
+.atsReview header nav {
+  margin-right: 8%;
+}
+.atsReview header .ico {
+  display: none;
+}
+.atsReview .plain {
+  font-weight: 700;
+}
+.atsReview .heroGrid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  column-gap: 6%;
+  padding: clamp(48px, 5vw, 86px) 0 clamp(160px, 17.3vw, 305px);
+}
+.atsReview .intro {
+  align-self: end;
+}
+.atsReview .intro h1 {
+  font-size: clamp(44px, 4.5vw, 68px);
+  letter-spacing: -0.068em;
+  font-weight: 830;
+  line-height: 1.08;
+}
+.atsReview .intro span {
+  position: relative;
+}
+.atsReview .stroke {
+  width: 100%;
+  position: absolute;
+  height: 0.22em;
+  left: 0;
+  bottom: -0.06em;
+}
+.atsReview .intro p {
+  font-size: clamp(20px, 1.68vw, 26px);
+  margin: 28px 0 0;
+  max-width: 465px;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+}
+.atsReview .intro b {
+  font-weight: 740;
+  color: var(--ink);
+}
+.atsReview .actions {
+  gap: 24px;
+  align-self: start;
+  margin-top: 34px;
+  flex-wrap: wrap;
+}
+.atsReview .actions a,
+.atsReview .text,
+.atsReview .reading a {
+  font-size: 16px;
+  color: var(--pine);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.atsReview .actions a svg,
+.atsReview .text svg {
+  width: 17px;
+}
+.atsReview .cta {
+  width: auto;
+  background: var(--pine);
+  color: white;
+  font-weight: 750;
+  padding: 0 29px;
+  min-height: 61px;
+  font-size: 19px;
+  border-radius: 99px;
+  gap: 15px;
+  letter-spacing: -0.025em;
+  box-shadow: 0 8px 18px #1533231b;
+  transition: background 0.18s;
+}
+.atsReview .cta:hover {
+  background: #014f39;
+  color: #fff;
+}
+.atsReview .cta svg {
+  width: 23px;
+}
+.atsReview .report {
+  grid-area: 1/2/3/3;
+  position: relative;
+  background: var(--white);
+  border: 1px solid #d4dece;
+  padding: 29px 32px 30px;
+  box-shadow:
+    0 12px 28px #172e1d0b,
+    0 2px 4px #172e1d06;
+  border-radius: 27px;
+}
+.atsReview .rays {
+  position: absolute;
+  right: -1px;
+  top: 0;
+}
+.atsReview .rays i {
+  position: absolute;
+  width: 4px;
+  height: 21px;
+  border-radius: 5px;
+  background: #ff892f;
+  transform: rotate(22deg);
+  top: -26px;
+  right: 6px;
+}
+.atsReview .rays i + i {
+  transform: rotate(45deg);
+  top: -17px;
+  right: -10px;
+  height: 24px;
+}
+.atsReview .rays i:last-child {
+  transform: rotate(73deg);
+  top: 2px;
+  right: -22px;
+  height: 17px;
+}
+.atsReview .top {
+  justify-content: space-between;
+  gap: 5px;
+}
+.atsReview .top > div {
+  flex: 1;
+}
+.atsReview .top img {
+  width: 48%;
+  margin-right: -6px;
+}
+.atsReview .top small,
+.atsReview .edits small {
+  display: inline-block;
+  font-weight: 760;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--pine);
+}
+.atsReview .top small {
+  background: var(--mint);
+  padding: 4px 11px;
+  border-radius: 7px;
+}
+.atsReview .top h2 {
+  margin: 12px 0 7px;
+  white-space: nowrap;
+  font-size: clamp(25px, 2.43vw, 37px);
+}
+.atsReview .text {
+  font-size: 15px;
+}
+.atsReview .top .text {
+  font-size: 14px;
+  text-decoration: none;
+  gap: 4px;
+}
+.atsReview .meter {
+  width: 100%;
+  justify-content: space-between;
+  font-weight: 650;
+  margin: 20px 0 7px;
+}
+.atsReview .meter svg {
+  width: 16px;
+  margin-left: 3px;
+  color: var(--text);
+}
+.atsReview .meter b {
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  color: var(--pine);
+}
+.atsReview .meter em {
+  font-style: normal;
+  font-size: 15px;
+  margin-left: 2px;
+}
+.atsReview .track {
+  height: 8px;
+  background: #e1ebe4;
+  border-radius: 20px;
+}
+.atsReview .track i {
+  display: block;
+  width: 87%;
+  height: 100%;
+  background: #43876e;
+  border-radius: inherit;
+}
+.atsReview .tip {
+  border-top: 1px solid var(--line);
+  margin-top: 26px;
+  padding-top: 22px;
+  align-items: flex-start;
+  gap: 12px;
+}
+.atsReview .tip > svg {
+  color: #d46019;
+  font-size: 21px;
+}
+.atsReview .tip h3 {
+  font:
+    italic 700 23px/1.22 Georgia,
+    serif;
+  letter-spacing: -0.03em;
+}
+.atsReview .tip p {
+  margin-top: 5px;
+  font-size: 17px;
+  line-height: 1.42;
+}
+.atsReview .reading {
+  width: min(780px, 87%);
+  margin: 62px auto 70px;
+}
+.atsReview .row,
+.atsReview footer,
+.atsReview .purchase,
+.atsReview .total {
+  justify-content: space-between;
+  gap: 12px;
+}
+.atsReview .row {
+  margin-bottom: 20px;
+}
+.atsReview .reading details {
+  border-top: 1px solid var(--line);
+}
+.atsReview summary {
+  list-style: none;
+  gap: 16px;
+  padding: 20px 0;
+}
+.atsReview summary::-webkit-details-marker {
+  display: none;
+}
+.atsReview summary strong {
+  font-size: 19px;
+}
+.atsReview .status {
+  margin-left: auto;
+  color: var(--pine);
+  font-size: 14px;
+  gap: 6px;
+}
+.atsReview .s0 {
+  color: #984709;
+}
+.atsReview .s4 {
+  color: var(--text);
+}
+.atsReview summary > svg {
+  width: 18px;
+}
+.atsReview details[open] summary > svg {
+  transform: rotate(180deg);
+}
+.atsReview .note {
+  padding: 0 0 22px;
+}
+.atsReview .note blockquote {
+  border-left: 3px solid #a5c3ac;
+  padding: 3px 0 3px 16px;
+  margin-bottom: 9px;
+  font-weight: 650;
+}
+.atsReview .note p {
+  font-size: 16px;
+}
+.atsReview mark {
+  background: #ffe5b7;
+  color: inherit;
+  border-radius: 3px;
+}
+.atsReview #sample {
+  margin-top: 42px;
+}
+.atsReview .edits {
+  margin: 23px 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.atsReview .edits > div {
+  background: var(--paper);
+  padding: 20px;
+  border-radius: 14px;
+}
+.atsReview .edits > div + div {
+  background: var(--mint);
+}
+.atsReview .edits small {
+  display: block;
+  margin-bottom: 6px;
+}
+.atsReview #sample .cta {
+  font-size: 16px;
+  min-height: 50px;
+}
+.atsReview footer {
+  border-top: 1px solid var(--line);
+  padding: 22px 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.atsReview footer .text {
+  font-size: 14px;
+  text-decoration: none;
+}
+.atsReview select {
+  background: var(--white);
+  border: 1px solid #bccdc0;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.atsReview dialog {
+  border: none;
+  background: var(--white);
+  color: var(--ink);
+  width: min(438px, 92%);
+  max-height: 90dvh;
+  border-radius: 25px;
+  padding: 31px;
+  box-shadow: 0 18px 65px #08241e22;
+}
+.atsReview dialog::backdrop {
+  background: rgba(19, 44, 32, 0.33);
+  backdrop-filter: blur(5px);
+}
+body:has(.atsReview dialog[open]) {
+  overflow: hidden;
+}
+.atsReview .ico {
+  min-height: 36px;
+  min-width: 36px;
+}
+.atsReview dialog .ico {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--ink);
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  min-width: 0;
+}
+.atsReview dialog h2 {
+  font-size: 27px;
+  letter-spacing: -0.045em;
+  margin: 5px 20px 17px 0;
+}
+.atsReview dialog p,
+.atsReview .source {
+  margin: 15px 0;
+  font-size: 16px;
+}
+.atsReview .source {
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+.atsReview dialog nav {
+  display: grid;
+  gap: 0;
+}
+.atsReview dialog nav a {
+  justify-content: space-between;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.atsReview dialog .edits {
+  grid-template-columns: 1fr;
+}
+.atsReview dialog .cta {
+  font-size: 17px;
+  width: 100%;
+  min-height: 53px;
+  padding: 0 10px;
+  gap: 11px;
+}
+.atsReview dialog .cta svg {
+  height: 19px;
+}
+.atsReview dialog > .text {
+  display: flex;
+  margin: 16px auto 0;
+}
+.atsReview .cost {
+  gap: 14px;
+  margin-top: -7px;
+}
+.atsReview .cost b,
+.atsReview .total b {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  color: var(--pine);
+}
+.atsReview dialog span,
+.atsReview .safe {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.atsReview .benefits {
+  justify-content: space-around;
+  background: var(--mint);
+  padding: 16px 0;
+  border-radius: 14px;
+  margin-top: 14px;
+}
+.atsReview .benefits span {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+}
+.atsReview .benefits span + span {
+  border-left: 1px solid #cddac9;
+}
+.atsReview .benefits b {
+  display: block;
+  font-size: 24px;
+  color: var(--ink);
+  line-height: 1.18;
+}
+.atsReview .deal details {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.atsReview .deal summary {
+  font-size: 15px;
+  justify-content: space-between;
+  padding: 13px 0;
+}
+.atsReview .deal details p {
+  font-size: 15px;
+  margin: 0 0 13px;
+}
+.atsReview .deal label {
+  font-size: 14px;
+  display: block;
+  font-weight: 650;
+}
+.atsReview .deal select {
+  font-weight: 500;
+  width: 100%;
+  font-size: 16px;
+  margin: 7px 0 19px;
+  height: 46px;
+}
+.atsReview .purchase {
+  padding: 18px 0;
+  border-block: 1px solid var(--line);
+  margin: 24px 0 20px;
+}
+.atsReview .purchase strong {
+  font-size: 16px;
+}
+.atsReview .purchase span,
+.atsReview .total span {
+  display: block;
+  margin-top: 3px;
+}
+.atsReview .total {
+  font-weight: 750;
+  font-size: 18px;
+  margin-bottom: 19px;
+}
+.atsReview .safe {
+  margin-top: 11px;
+  display: block;
+  text-align: center;
+  font-size: 13px;
+}
+@media (max-width: 1090px) {
+  .atsReview .heroGrid {
+    column-gap: 4%;
+    grid-template-columns: 1.14fr 1fr;
+  }
+  .atsReview .wrap {
+    width: 90%;
+  }
+  .atsReview .actions {
+    gap: 15px;
+  }
+  .atsReview .actions .cta {
+    padding: 0 21px;
+    font-size: 17px;
+    min-height: 54px;
+  }
+  .atsReview .actions a {
+    font-size: 14px;
+  }
+  .atsReview .report {
+    padding: 23px;
+  }
+  .atsReview .top img {
+    width: 46%;
+  }
+  .atsReview .intro h1 {
+    font-size: 4.45vw;
+  }
+  .atsReview .tip p {
+    font-size: 16px;
+  }
+}
+@media (max-width: 850px) {
+  .atsReview .wrap,
+  .atsReview .reading {
+    width: min(92% - 8px, 540px);
+  }
+  .atsReview header {
+    height: 67px;
+    gap: 16px;
+  }
+  .atsReview .logo {
+    font-size: 20px;
+    gap: 7px;
+  }
+  .atsReview .logo img {
+    width: 29px;
+  }
+  .atsReview header .plain {
+    margin-left: auto;
+    font-size: 14px;
+  }
+  .atsReview header nav {
+    display: none;
+  }
+  .atsReview header .ico {
+    display: flex;
+    margin-right: -6px;
+    font-size: 21px;
+  }
+  .atsReview .heroGrid {
+    display: flex;
+    flex-direction: column;
+    padding: 30px 0 clamp(98px, 24vw, 154px);
+  }
+  .atsReview .intro {
+    text-align: center;
+    align-self: center;
+  }
+  .atsReview .intro h1 {
+    font-size: clamp(30px, 9.1vw, 50px);
+  }
+  .atsReview .intro p {
+    font-size: 18px;
+    margin: 19px auto 0;
+    text-wrap: balance;
+    line-height: 1.4;
+    max-width: 380px;
+  }
+  .atsReview .report {
+    width: 100%;
+    border-radius: 21px;
+    padding: 20px 21px 21px;
+    margin-top: 29px;
+  }
+  .atsReview .top h2 {
+    font-size: clamp(21px, 6.15vw, 30px);
+    margin: 8px 0 3px;
+  }
+  .atsReview .top small {
+    font-size: 10px;
+    padding: 4px 9px;
+  }
+  .atsReview .top img {
+    width: 47%;
+    margin-right: -3px;
+  }
+  .atsReview .rays {
+    transform: scale(0.67);
+    right: 5px;
+    top: 0;
+  }
+  .atsReview .meter {
+    font-size: 14px;
+    margin: 14px 0 5px;
+  }
+  .atsReview .meter b {
+    font-size: 22px;
+  }
+  .atsReview .meter em {
+    font-size: 13px;
+  }
+  .atsReview .track {
+    height: 7px;
+  }
+  .atsReview .tip {
+    margin-top: 18px;
+    padding-top: 16px;
+    gap: 9px;
+  }
+  .atsReview .tip h3 {
+    font-size: 19px;
+  }
+  .atsReview .tip p {
+    font-size: 15px;
+    margin-top: 4px;
+  }
+  .atsReview .tip > svg {
+    font-size: 18px;
+  }
+  .atsReview .actions {
+    align-self: stretch;
+    flex-direction: column;
+    margin-top: 21px;
+    gap: 14px;
+  }
+  .atsReview .actions .cta {
+    width: 100%;
+    min-height: 55px;
+    font-size: 18px;
+  }
+  .atsReview .actions a {
+    font-size: 15px;
+    min-height: 30px;
+  }
+  .atsReview .hero:before {
+    height: clamp(98px, 24vw, 154px);
+    background-position: bottom center;
+    background-size: max(100%, 440px) auto;
+    mask-image: linear-gradient(to top, black 0%, black 60%, transparent 100%);
+  }
+  .atsReview .reading {
+    margin: 35px auto 43px;
+  }
+  .atsReview h2 {
+    font-size: 26px;
+  }
+  .atsReview .row {
+    margin-bottom: 14px;
+  }
+  .atsReview .edits {
+    grid-template-columns: 1fr;
+  }
+  .atsReview .reading summary {
+    padding: 16px 0;
+    gap: 10px;
+  }
+  .atsReview .reading summary strong {
+    font-size: 17px;
+  }
+  .atsReview .status {
+    font-size: 13px;
+  }
+  .atsReview .reading p,
+  .atsReview .reading blockquote,
+  .atsReview .edits {
+    font-size: 15px;
+  }
+  .atsReview footer span {
+    display: none;
+  }
+  .atsReview dialog {
+    padding: 25px 22px 23px;
+    border-radius: 21px;
+  }
+  .atsReview dialog h2 {
+    font-size: 23px;
+    margin-right: 19px;
+  }
+  .atsReview .cost b,
+  .atsReview .total b {
+    font-size: 29px;
+  }
+  .atsReview dialog span {
+    font-size: 13px;
+  }
+  .atsReview .benefits span {
+    font-size: 12px;
+  }
+  .atsReview .benefits b {
+    font-size: 22px;
+  }
+  .atsReview .purchase strong {
+    font-size: 15px;
+  }
+}
+@media (max-width: 365px) {
+  .atsReview header {
+    gap: 8px;
+  }
+  .atsReview .logo {
+    font-size: 18px;
+  }
+  .atsReview .report {
+    padding: 16px;
+  }
+  .atsReview .intro p {
+    font-size: 16px;
+  }
+  .atsReview .tip p {
+    font-size: 14px;
+  }
+  .atsReview .tip {
+    gap: 6px;
+  }
+  .atsReview .actions .cta {
+    font-size: 16px;
+  }
+  .atsReview dialog h2 {
+    font-size: 20px;
+  }
+  .atsReview .benefits span {
+    font-size: 11px;
+  }
+  .atsReview .cost {
+    gap: 9px;
+  }
+  .atsReview .cost span {
+    font-size: 12px;
+  }
+  .atsReview .total span {
+    font-size: 12px;
+  }
+  .atsReview .top img {
+    width: 44%;
+  }
+  .atsReview .top h2 {
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 1750px) {
+  .atsReview .hero:before {
+    background-size: 1750px auto;
+    mask-image:
+      linear-gradient(to top, #000 0%, #000 45%, transparent 100%),
+      linear-gradient(
+        90deg,
+        transparent calc(50% - 875px),
+        black calc(50% - 730px),
+        black calc(50% + 730px),
+        transparent calc(50% + 875px)
+      );
+    mask-composite: intersect;
+  }
+}
+
+.atsReview {
+  min-height: 100vh;
+  overflow-wrap: anywhere;
+  color-scheme: light;
+}
+.atsReview .hero {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  display: block;
+  overflow: visible;
+  text-align: left;
+}
+.atsReview .report,
+.atsReview .intro,
+.atsReview .actions,
+.atsReview .top > div,
+.atsReview .heroGrid > * {
+  min-width: 0;
+}
+.atsReview .report .top h2 {
+  white-space: normal;
+  text-wrap: balance;
+}
+.atsReview .logo img {
+  height: auto;
+}
+.atsReview .top img {
+  height: auto;
+  flex: none;
+}
+.atsReview .intro h1 {
+  max-width: none;
+}
+.atsReview .intro p {
+  text-wrap: balance;
+}
+.atsReview :is(button, a, select):disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+.atsReview :is(h1, h2, h3, summary, .logo) {
+  color: var(--ink);
+}
+.atsReview .reading :is(h2, h3) {
+  margin: 0;
+  line-height: 1.17;
+}
+.atsReview .reading .row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.atsReview .status {
+  flex: none;
+}
+.atsReview .reading summary strong {
+  line-height: 1.4;
+  min-width: 0;
+}
+.atsReview .finding {
+  margin: 18px 0;
+}
+.atsReview .note .text,
+.atsReview #sample p {
+  margin-top: 8px;
+}
+.atsReview .source {
+  max-height: 54dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.atsReview dialog {
+  margin: auto;
+}
+.atsReview dialog p a,
+.atsReview .manageActions a,
+.atsReview .actions p a {
+  text-decoration: underline;
+}
+.atsReview .safe {
+  display: block;
+}
+.atsReview .paidTools {
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+}
+.atsReview .paidTools .resume-v5-map-action,
+.atsReview .paidTools .resume-v5-map-action-copy {
+  display: block;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.atsReview .paidTools .resume-v5-map-action-copy p {
+  margin: 6px 0;
+  font-size: 15px;
+}
+.atsReview .paidTools .resume-v5-map-action-copy strong {
+  color: var(--ink);
+  font-size: 19px;
+}
+.atsReview .paidTools .resume-v5-map-action-copy small,
+.atsReview .paidTools small {
+  font-size: 14px;
+  color: var(--text);
+}
+.atsReview .paidTools :is(.resume-v5-alert, .resume-v5-jd-recovery) {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  border-radius: 16px;
+  padding: 17px;
+  color: var(--ink);
+  font-size: 15px;
+  max-width: 100%;
+}
+.atsReview .paidTools textarea {
+  color: var(--ink);
+  background: white;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #98aea1;
+  border-radius: 8px;
+  padding: 12px;
+}
+.atsReview .paidTools .resume-v5-jd-actions {
+  display: block;
+}
+.atsReview .paidTools .resume-v5-no-charge {
+  margin: 0;
+  color: var(--pine);
+}
+.atsReview .resume-v5-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.atsReview .btn {
+  border-radius: 30px;
+  background: var(--white);
+  border: 1px solid #8ca597;
+  color: var(--pine);
+  font:
+    700 15px/1.3 SiteDM,
+    Arial;
+  padding: 12px 18px;
+  min-height: 46px;
+  text-decoration: none;
+  white-space: normal;
+}
+.atsReview .btn-primary {
+  background: var(--pine);
+  color: white;
+  border-color: var(--pine);
+}
+.atsReview .paidTools .resume-v5-map-action-compact[hidden] {
+  display: none;
+}
+.atsReview .paidTools .resume-v5-map-action-compact:not([hidden]) {
+  background: var(--white);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+  position: fixed;
+  top: auto;
+  margin: 0;
+  border-radius: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 5% max(env(safe-area-inset-bottom), 10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  z-index: 28;
+  font-size: 14px;
+}
+.atsReview:has(.resume-v5-map-action-compact:not([hidden])) {
+  padding-bottom: 105px;
+}
+.atsReview .management {
+  margin: 54px 0 25px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.atsReview .allowances {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  margin: 16px 0 24px;
+  font-size: 15px;
+}
+.atsReview .allowances strong {
+  display: block;
+  font-size: 20px;
+}
+.atsReview .manageActions > p:first-child {
+  display: none;
+}
+.atsReview .manageActions h2 {
+  font-size: 19px;
+  margin: 14px 0 6px;
+}
+.atsReview .manageActions p,
+.atsReview .resume-v5-delete-confirm {
+  font-size: 14px;
+  max-width: 620px;
+}
+.atsReview .manageActions > .btn-danger,
+.atsReview .resume-v5-delete-confirm {
+  margin-top: 12px;
+}
+.atsReview .manageActions .btn-danger {
+  color: #973b21;
+  border-color: #e1c6ba;
+}
+.atsReview .manageActions [role='alert'] {
+  padding: 14px;
+  display: grid;
+}
+.atsReview .resume-v5-delete-confirm span {
+  display: block;
+}
+.atsReview .savedEvidence .resume-v5-evidence-grid {
+  display: block;
+  margin: 20px 0;
+}
+.atsReview .savedEvidence .resume-v5-evidence-column {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  overflow: visible;
+  color: var(--ink);
+}
+.atsReview .savedEvidence summary {
+  justify-content: space-between;
+}
+.atsReview .savedEvidence summary i {
+  margin-right: 10px;
+}
+.atsReview .savedEvidence article {
+  padding: 14px 0;
+}
+.atsReview .savedEvidence h3 {
+  font-size: 19px;
+}
+.atsReview .savedEvidence .resume-v5-evidence-more {
+  display: flex;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+.atsReview .savedEvidence p {
+  color: var(--text);
+  font-size: 15px;
+}
+@media (max-width: 850px) {
+  .atsReview .hero .intro {
+    width: 100%;
+    text-align: center;
+  }
+  .atsReview .hero .actions {
+    align-self: stretch;
+  }
+  .atsReview .actions .cta,
+  .atsReview .paidTools .btn {
+    width: 100%;
+  }
+  .atsReview .paidTools .resume-v5-map-action-compact:not([hidden]) {
+    display: grid;
+    text-align: center;
+    gap: 4px;
+  }
+  .atsReview .paidTools .resume-v5-actions {
+    display: grid;
+  }
+  .atsReview footer {
+    flex-wrap: wrap;
+  }
+  .atsReview .allowances {
+    font-size: 13px;
+  }
+}
+
+.atsReview .meter span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.atsReview .meter svg {
+  height: 16px;
+}
+.atsReview .paidTools .resume-v5-jd-recovery h3 {
+  font-size: 20px;
+  font-weight: 750;
+  margin-bottom: 5px;
+}
+.atsReview .savedEvidence .resume-v5-evidence-column {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.atsReview .savedEvidence summary strong {
+  padding: 0 9px;
+  border-radius: 18px;
+}
+.atsReview .savedEvidence .resume-v5-evidence-column article {
+  padding: 12px 14px;
+}
+.atsReview .savedEvidence .resume-v5-evidence-column article h3 {
+  font-weight: 700;
+}
+.atsReview .manageActions > .btn-danger {
+  min-height: 42px;
+}
+body:has(.atsReview) .feedback-trigger {
+  position: static;
+  display: flex;
+  margin: 0 auto 32px;
+  box-shadow: none;
+}
+body:has(.atsReview .resume-v5-map-action-compact:not([hidden])) .feedback-trigger {
+  margin-bottom: 140px;
+}
+@media (max-width: 850px) {
+  .atsReview #sample .cta {
+    width: 100%;
+  }
+}

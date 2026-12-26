@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './task-flow.css';
+import './brand.css';
 import { RouteChrome } from '@/components/RouteChrome';
 import { ConsentAnalytics } from '@/components/ConsentAnalytics';
 import { FeedbackWidget } from '@/components/FeedbackWidget';

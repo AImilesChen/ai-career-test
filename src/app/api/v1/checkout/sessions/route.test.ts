@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkoutRequestKey, checkoutStripeOperationKey, checkoutUserId, DELETE_STALE_CHECKOUT_CLAIM_SQL, RELEASE_CHECKOUT_CLAIM_SQL, shouldReplaceAddonClaim, STORE_CHECKOUT_RESPONSE_SQL, TAKE_OVER_STALE_CHECKOUT_CLAIM_SQL } from './route';
+import { checkoutRequestKey, checkoutStripeOperationKey, checkoutUserId, DELETE_STALE_CHECKOUT_CLAIM_SQL, RELEASE_CHECKOUT_CLAIM_SQL, shouldReplaceAddonClaim, STORE_CHECKOUT_RESPONSE_SQL, TAKE_OVER_STALE_CHECKOUT_CLAIM_SQL } from './checkout-claims';
 
 describe('add-on checkout idempotency', () => {
   it('requires a signed-in Google account before any checkout can be created', () => {

@@ -1,17 +1,11 @@
-@font-face {
-  font-family: ResultsDM;
-  src: url(/home/dm.woff2);
-  font-weight: 100 1000;
-  font-display: swap;
-}
 .free-results {
-  --ink: #092f26;
-  --green: #006548;
-  --line: #dce3d9;
-  --text: #39564d;
-  --paper: #fbf8f1;
-  --soft: #eaf3e7;
-  --orange: #f47a31;
+  --ink: var(--career-ink);
+  --green: var(--career-action);
+  --line: var(--career-line);
+  --text: var(--career-text);
+  --paper: var(--career-paper);
+  --soft: var(--career-mint);
+  --orange: var(--career-accent);
   --gold: #ffdd8b;
 }
 .free-results * {
@@ -25,7 +19,7 @@
 .free-results button,
 .free-results select {
   font:
-    16px/1.5 ResultsDM,
+    16px/1.5 SiteDM,
     Arial,
     sans-serif;
   color: var(--ink);

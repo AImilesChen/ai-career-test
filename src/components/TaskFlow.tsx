@@ -33,10 +33,10 @@ export function ResultList({items, plan}: {items: HistoryItem[]; plan?: PaidOpti
   })}</div>;
 }
 
-export function StartFromPlan({option}: {option: string}) {
+export function StartFromPlan({option, fresh=false}: {option: string; fresh?:boolean}) {
   const plan = paidOption(option);
-  const history = useResultHistory(Boolean(plan));
-  const [newTest, setNewTest] = useState(false);
+  const history = useResultHistory(Boolean(plan) && !fresh);
+  const [newTest, setNewTest] = useState(fresh);
   if (!plan || newTest || history?.results.length === 0) return <TestFlow plan={plan} offerSignIn={!history?.signedIn && !newTest}/>;
   return <main id="main" className="section"><div className="shell prose">
     <p className="eyebrow">{plan === 'resume' ? 'Resume Direction Pack' : 'Full Career Report'}</p>

@@ -12,7 +12,7 @@ vi.mock('./session', async () => {
 });
 
 import { env } from './env';
-import { claimAnonymousResumeResources, consumeResumeScanAllowance, createExport, createScan, getExportStatus, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
+import { claimAnonymousResumeResources, consumeResumeScanAllowance, createExport, createScan, getScan, getExportStatus, releaseResumeScanAllowance, rescanVersion, withResumeScanAllowance } from './resume';
 
 type Ledger = {
   subject_key: string;
@@ -505,6 +505,88 @@ describe('resume scan allowance rollback', () => {
     await expect(withResumeScanAllowance(session, async () => 'unreachable'))
       .rejects.toThrow('usage read unavailable');
     expect(DB.row.anonymous_scans_used).toBe(0);
+  });
+
+  it('checks source ownership, expiry and holds separately from reading a historical scan', async () => {
+    const { DB, cleanup } = claimDb(`
+      ALTER TABLE resume_documents ADD COLUMN delete_at TEXT;
+      UPDATE resume_usage_ledger SET entitlement_status='active', ats_scans_used=2;
+      INSERT INTO resume_documents VALUES ('doc','session-1',NULL,'parsed','Built dashboards.','hash','2026-01-01','2099-01-01');
+      INSERT INTO analyses VALUES ('scan','doc','session-1',NULL,'jd_mapped_result','{"score":60}','v2.2-deterministic','hash',1,'2099-01-01','2026-01-01','2026-01-01');
+      INSERT INTO job_descriptions VALUES ('job','scan','SQL required','hash','[]','2099-01-01','2026-01-01');
+    `);
+    const read = (part:string) => getScan(new Request('https://example.com/v1/resume/scans/scan?source='+part),'scan');
+    try {
+      vi.mocked(env).mockReturnValue({ DB } as never);
+      vi.mocked(getSession).mockResolvedValue(session);
+      const initial = DB.query('SELECT * FROM resume_usage_ledger');
+      expect(await read('resume')).toEqual({id:'scan',text:'Built dashboards.'});
+      expect(await read('job')).toEqual({id:'scan',text:'SQL required'});
+      await expect(read('unknown')).rejects.toMatchObject({code:'source_unavailable'});
+      vi.mocked(getSession).mockResolvedValue({...session,id:'another'});
+      await expect(read('job')).rejects.toMatchObject({code:'forbidden'});
+      vi.mocked(getSession).mockResolvedValue(session);
+      DB.query("UPDATE resume_documents SET owner_session_id='another'");
+      await expect(read('resume')).rejects.toMatchObject({code:'source_unavailable'});
+      DB.query("UPDATE resume_documents SET owner_session_id='session-1',delete_at='2000-01-01'");
+      await expect(read('resume')).rejects.toMatchObject({code:'source_unavailable'});
+      expect(DB.query('SELECT * FROM resume_usage_ledger')).toEqual(initial);
+      DB.query("UPDATE resume_usage_ledger SET access_hold=1");
+      await expect(read('job')).rejects.toMatchObject({code:'entitlement_revoked'});
+      DB.query("UPDATE resume_usage_ledger SET access_hold=0");
+      DB.query("UPDATE analyses SET delete_at='2000-01-01'");
+      await expect(read('job')).rejects.toMatchObject({code:'source_unavailable'});
+      DB.query("UPDATE analyses SET status='deleted'");
+      await expect(read('job')).rejects.toMatchObject({code:'deleted'});
+    } finally {cleanup()}
+  });
+
+  it('keeps an existing paid analysis, historical limits and saved evidence unchanged across a new v3 scan and replay',async()=>{
+    const {DB,cleanup}=claimDb(`
+
+
+      ALTER TABLE resume_usage_ledger ADD COLUMN tailor_cap INTEGER DEFAULT 4;
+      ALTER TABLE resume_usage_ledger ADD COLUMN export_cap INTEGER DEFAULT 9;
+      UPDATE sessions SET user_id='member';
+      UPDATE resume_usage_ledger SET subject_key='user:member',entitlement_status='active',ats_scans_used=2,tailoring_used=1,exports_used=2;
+      INSERT INTO resume_documents VALUES ('doc','session-1','member','parsed','Work Experience'||char(10)||'Built dashboards using Power BI.','checksum','2026-07-01');
+      INSERT INTO analyses VALUES ('prior','doc','session-1','member','jd_mapped_result','{"score":61,"requirements":[{"id":"req-1","term":"power"}]}','v2.2-deterministic','checksum',1,'2099-01-01','2026-07-01','2026-07-01');
+      INSERT INTO evidence_mappings VALUES ('ev1','prior','req-1','["span-2"]','supported','historical','2026-07-01');
+      INSERT INTO orders VALUES ('original','resume','session-1','member','active','2026-07-01');
+    `);
+    const req=()=>new Request('https://example.com/api/resume/scans',{method:'POST',headers:{origin:'https://example.com','sec-fetch-site':'same-origin','content-type':'application/json','idempotency-key':'upgrade-ats-123'},body:JSON.stringify({documentId:'doc',jobDescription:'Required: Power BI. Preferred: SQL.'})});
+    const snapshot=()=>[DB.query("SELECT * FROM analyses WHERE id='prior'"),DB.query("SELECT * FROM evidence_mappings WHERE analysis_id='prior'"),DB.query('SELECT * FROM orders')];
+    try{
+      vi.mocked(env).mockReturnValue({DB,BASE_URL:'https://example.com'} as never);
+      vi.mocked(getSession).mockResolvedValue({...session,userId:'member'});
+      DB.query("UPDATE resume_usage_ledger SET scan_cap=7");
+      const before=snapshot();
+      const old=await getScan(req(),'prior');
+      expect(old.diagnostic).toEqual({score:61,requirements:[{id:'req-1',term:'power'}]});
+      expect(old.evidence).toMatchObject([{resumeSpanIds:['span-2'],rationale:'historical'}]);
+      expect(old.usage).toMatchObject({atsScans:{used:2,limit:7},tailoring:{used:1,limit:4},exports:{used:2,limit:9}});
+      const first=await createScan(req());
+      expect(await createScan(req())).toEqual(first);
+      expect(first.diagnostic).toMatchObject({rulesVersion:'ats-d-v3.0',requirements:[{term:'power bi'},{term:'sql'}]});
+      expect((await getScan(req(),'prior')).usage).toMatchObject({atsScans:{used:3,limit:7},tailoring:{used:1,limit:4},exports:{used:2,limit:9}});
+      expect(snapshot()).toEqual(before);
+      vi.mocked(getSession).mockResolvedValue({...session,userId:'other'});
+      await expect(getScan(req(),'prior')).rejects.toMatchObject({code:'forbidden'});
+    } finally {cleanup()}
+  });
+  it.each(["entitlement_status='revoked'","access_hold=1"])('never reopens an inactive or held paid scan (%s)',async(change)=>{
+    const {DB,cleanup}=claimDb(`
+
+    UPDATE resume_usage_ledger SET entitlement_status='active',ats_scans_used=2;
+
+    INSERT INTO analyses VALUES ('prior','doc','session-1',NULL,'no_jd_result','{"score":51}','v2.2-deterministic','checksum',1,'2099-01-01','2026-07-01','2026-07-01');`);
+    try{
+     vi.mocked(env).mockReturnValue({DB} as never);vi.mocked(getSession).mockResolvedValue(session);
+     DB.query(`UPDATE resume_usage_ledger SET ${change}`);
+     const before=DB.query('SELECT * FROM resume_usage_ledger');
+     await expect(getScan(new Request('https://example.com/'),'prior')).rejects.toMatchObject({code:'entitlement_revoked'});
+     expect(DB.query('SELECT * FROM resume_usage_ledger')).toEqual(before);
+    }finally{cleanup()}
   });
 
   it('atomically finalizes scan persistence so the exact key replays one analysis and one debit', async () => {

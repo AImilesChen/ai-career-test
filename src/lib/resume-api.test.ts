@@ -5,6 +5,10 @@ import { createResumeApiClient, validateResumeFile } from './resume-api';
 const pdf = (size = 32) => new File([new Uint8Array(size)], 'resume.pdf', { type: 'application/pdf' });
 
 describe('resume API contract', () => {
+  it('does not reopen a result queued for deletion', async () => {
+    const api = createResumeApiClient('https://app.example', async () => Response.json({ id:'scan', status:'delete_queued' }));
+    await expect(api.getScan('scan')).rejects.toMatchObject({ status:410, code:'delete_queued' });
+  });
   it('accepts only PDF/DOCX files up to 10 MB', () => {
     expect(validateResumeFile(pdf())).toBeNull();
     expect(validateResumeFile(new File(['x'], 'resume.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }))).toBeNull();

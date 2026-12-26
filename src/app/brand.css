@@ -1,0 +1,147 @@
+/* Shared design values for public pages, private results and the task navigation. */
+@font-face {
+  font-family: SiteDM;
+  src: url('/home/dm.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --career-ink: #0b342a;
+  --career-action: #006848;
+  --career-paper: #fcf8f1;
+  --career-accent: #f47b2c;
+  --career-width: min(91%, 1280px);
+  --career-text: #39554b;
+  --career-surface: #fffefa;
+  --career-line: #d7e0d6;
+  --career-mint: #edf4e9;
+  --career-radius: 22px;
+  --career-pill: 999px;
+}
+body:has(.site-nav5, .flow-header) {
+  --canvas: var(--career-paper);
+  --surface: var(--career-surface);
+  --surface2: var(--career-mint);
+  --line: var(--career-line);
+  --text: var(--career-ink);
+  --muted: var(--career-text);
+  --teal: var(--career-action);
+  --teal2: var(--career-action);
+  font-family: SiteDM, Arial, sans-serif;
+}
+body:has(.workspace-page, .test-main, .public-v5-pricing-page) {
+  background: var(--career-paper);
+}
+#route-content :is(.workspace-page, .test-main, .public-v5-pricing-page) {
+  font-family: SiteDM, Arial, sans-serif;
+  background-color: var(--career-paper);
+  color: var(--career-ink);
+}
+#route-content :is(.workspace-page, .test-main, .public-v5-pricing-page) :is(h1, h2, h3) {
+  font-family: SiteDM, Arial, sans-serif;
+  color: var(--career-ink);
+  letter-spacing: -0.04em;
+}
+#route-content :is(.workspace-page, .test-main, .public-v5-pricing-page) .btn {
+  font-family: inherit;
+  border-radius: var(--career-pill);
+}
+#route-content :is(.workspace-page, .test-main, .public-v5-pricing-page) .btn-primary {
+  background: var(--career-action);
+  color: white;
+  border-color: var(--career-action);
+}
+#route-content :is(.workspace-page, .test-main, .public-v5-pricing-page) .btn-primary:not(:disabled):hover {
+  background: #004f37;
+}
+.workspace-page .workspace-sidebar a[aria-current],
+.workspace-page .workspace-sidebar [aria-selected='true'] {
+  background: var(--career-mint);
+  color: var(--career-ink);
+  border-color: var(--career-line);
+}
+.workspace-page :is(.workspace-status-card, .workspace-empty, .panel),
+.test-main .test-shell {
+  border-radius: var(--career-radius);
+  border-color: var(--career-line);
+}
+body .site-footer {
+  background: #092f26;
+  color: #fffaf0;
+  border-top: 0;
+  padding-block: 52px 30px;
+}
+body .site-footer :is(a, button, p, span, h2) {
+  color: #d7eadf;
+}
+body .site-footer :is(h2, .brand) {
+  color: white;
+}
+body .site-footer .footer-bottom {
+  border-color: #336052;
+}
+body .site-footer .footer-grid {
+  align-items: start;
+}
+body .site-footer .shell {
+  width: min(89%, 1250px);
+}
+body:has(.site-nav5) .feedback-trigger {
+  background: #fffefa;
+  color: #155642;
+  border: 1px solid #b5cdbc;
+  box-shadow: 0 4px 15px #0525141c;
+  font-family: SiteDM, Arial, sans-serif;
+}
+
+#route-content .test-main .question-panel,
+#route-content .public-v5-price-card {
+  border-radius: var(--career-radius);
+}
+#route-content .test-main .question-panel h1 {
+  font-weight: 760;
+  line-height: 1.15;
+  font-size: clamp(26px, 3vw, 42px);
+  text-wrap: balance;
+}
+#route-content .test-main .choice {
+  border-radius: 13px;
+}
+#route-content .test-main :is(.choice.selected, .assessment-rail li.current) {
+  background: var(--career-mint);
+  color: var(--career-ink);
+  border-color: var(--career-action);
+}
+#route-content .public-v5-pricing-hero h1 {
+  font-size: clamp(38px, 5.1vw, 72px);
+  line-height: 1.05;
+  font-weight: 800;
+  text-wrap: balance;
+  letter-spacing: -0.055em;
+}
+#route-content .public-v5-pricing-page h2,
+#route-content .test-main h2 {
+  font-weight: 740;
+}
+body:has(.flow-header, .public-v5-price-card, .workspace-page) .feedback-trigger {
+  position: static;
+  display: flex;
+  margin: 16px auto 24px;
+  box-shadow: none;
+  font:
+    650 14px SiteDM,
+    Arial,
+    sans-serif;
+  background: var(--career-surface);
+  color: var(--career-action);
+  border: 1px solid var(--career-line);
+  width: auto;
+  min-height: 42px;
+  padding: 8px 16px;
+}
+@media (max-width: 850px) {
+  body:has(.workspace-page) .feedback-trigger {
+    margin-bottom: calc(90px + env(safe-area-inset-bottom));
+  }
+}

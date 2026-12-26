@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import Image from 'next/image';
+import { ScanGuide } from './ScanGuide';
 import { FAQSchema } from '@/components/FAQ';
 import { ResumeUpload } from '@/components/resume/ResumeUpload';
 import { ScanIcon as Icon } from '@/components/resume/ScanIcon';
@@ -109,7 +109,7 @@ export default async function AtsResumeCheckerPage({
         <div className="entry-shell">
           <div className="entry-intro">
             <h1 id="entry-heading">
-              Free ATS <br /> Resume{' '}
+              Free ATS Resume{' '}
               <span>
                 Checker
                 <svg aria-hidden="true" viewBox="0 0 200 15" preserveAspectRatio="none">
@@ -117,57 +117,15 @@ export default async function AtsResumeCheckerPage({
                 </svg>
               </span>
             </h1>
-            <p>Check your resume’s structure and see which job requirements need stronger examples.</p>
+            <p>Check your resume’s structure and compare your skills with a job posting.</p>
           </div>
           <div className="entry-frame">
             <ResumeUpload targetId={targetId} key={targetId} />
           </div>
-          <a className="entry-example-link" href="#example">
-            See a sample scan <Icon name="ArrowDown" />
-          </a>
         </div>
       </section>
       <div className="entry-body">
-        <section id="example" className="entry-demo">
-          <div>
-            <h2>What this resume review checks</h2>
-            <p>
-              The structure score looks for familiar sections, an email address, bullet points and measurable
-              results. A well-organized resume can still leave out important job requirements.
-            </p>
-            <p>
-              In this example, Python appears in a skills list. The resume gives no example of using it. If you
-              used Python to clean a sales file, explain what you cleaned and how the team used the result.
-            </p>
-          </div>
-          <article>
-            <div className="entry-row">
-              <div>
-                <h3>Illustrative scan result</h3>
-                <small>De-identified example · no employer score</small>
-              </div>
-              <Image src="/home/finder.webp" width={1729} height={910} unoptimized alt="" />
-            </div>
-            <div className="entry-row">
-              <strong>Resume structure</strong>
-              <b>
-                87<small>/100</small>
-              </b>
-            </div>
-            <div className="entry-meter" aria-hidden="true" />
-            <p>3 of 4 required skills supported</p>
-            <div className="entry-row">
-              <strong>Python</strong>
-              <span>Needs detail</span>
-            </div>
-            <p>
-              <strong>On the resume</strong> · SQL, Excel, Power BI, Python
-            </p>
-            <p>
-              <strong>Next step</strong> · Add one project where you used Python, if you have one.
-            </p>
-          </article>
-        </section>
+        <ScanGuide />
         <section aria-label="Compare review modes">
           <h2>Should you add a job description?</h2>
           <div className="entry-columns">
@@ -212,8 +170,9 @@ export default async function AtsResumeCheckerPage({
           <div>
             <h2>Your files stay private</h2>
             <p>
-              Upload only a resume you have permission to use. You choose whether to start a separate AI
-              rewrite. Read our <Link href="/privacy">privacy policy</Link> and{' '}
+              Your file uploads only when you start a scan. If you choose a separate AI rewrite, only selected
+              resume passages and extracted requirement terms are sent to the official DeepSeek API. Raw files
+              and contact-like lines are excluded. Read our <Link href="/privacy">privacy policy</Link> and{' '}
               <Link href="/ai-policy">AI policy</Link> for details about storage and processing.
             </p>
           </div>

@@ -92,13 +92,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
       className="entry-form"
       onSubmit={submit}
       data-clarity-mask="true"
-      aria-labelledby="upload-title"
+      aria-label="ATS resume checker"
       aria-busy={busy}
     >
-      <div className="entry-row">
-        <h2 id="upload-title">Upload your resume</h2>
-        <Icon name="LockClosed" />
-      </div>
       {blocked ? (
         <div className="entry-access" data-loading={access === undefined} role="status">
           <strong>
@@ -124,119 +120,174 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
         </div>
       ) : (
         <>
-          <input
-            className="sr-only"
-            type="file"
-            aria-label="Choose a PDF or DOCX"
-            id="resume-file"
-            ref={input}
-            disabled={busy}
-            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            onChange={(e) => choose(e.target.files)}
-          />
-          <div
-            className={'entry-drop' + (drag ? ' dragging' : '') + (file ? ' chosen' : '')}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDrag(true);
-            }}
-            onDragLeave={(e) => {
-              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
-                setDrag(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDrag(false);
-              choose(e.dataTransfer.files);
-            }}
-          >
-            {file ? (
-              <>
-                <Icon name="DocumentText" />
-                <div>
-                  <strong>{file.name}</strong>
-                  <small>
-                    {Math.max(1, Math.ceil(file.size / 1024)).toLocaleString('en-US')} KB ·{' '}
-                    <label htmlFor="resume-file">Change file</label>
-                  </small>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label="Remove file"
-                  onClick={() => {
-                    setFile(null);
-                    setError('');
-                    attempt.current = '';
-                    input.current?.focus();
-                  }}
-                >
-                  <Icon name="XMark" />
+          <div className="entry-inputs">
+            <div className="entry-file">
+              <h2>Upload your resume</h2>
+              <input
+                className="sr-only"
+                type="file"
+                aria-label="Choose a PDF or DOCX"
+                id="resume-file"
+                ref={input}
+                disabled={busy}
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(e) => choose(e.target.files)}
+              />
+              <div
+                className={'entry-drop' + (drag ? ' dragging' : '') + (file ? ' chosen' : '')}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDrag(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+                    setDrag(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDrag(false);
+                  choose(e.dataTransfer.files);
+                }}
+              >
+                {file ? (
+                  <>
+                    <Icon name="DocumentText" />
+                    <div>
+                      <strong>{file.name}</strong>
+                      <small>
+                        {Math.max(1, Math.ceil(file.size / 1024)).toLocaleString('en-US')} KB ·{' '}
+                        <label htmlFor="resume-file">Change file</label>
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label="Remove file"
+                      onClick={() => {
+                        setFile(null);
+                        setError('');
+                        attempt.current = '';
+                        input.current?.focus();
+                      }}
+                    >
+                      <Icon name="XMark" />
+                    </button>
+                  </>
+                ) : (
+                  <label htmlFor="resume-file">
+                    <svg className="entry-file-art" aria-hidden="true" viewBox="0 0 102 68" fill="none">
+                      <ellipse cx="50" cy="61" rx="35" ry="4" fill="#c1d6bf" />
+                      <g transform="rotate(-12 48 35)">
+                        <rect
+                          x="20"
+                          y="10"
+                          width="42"
+                          height="50"
+                          rx="5"
+                          fill="#b0d5bd"
+                          stroke="#417e65"
+                          strokeWidth="1.7"
+                        />
+                      </g>
+                      <g transform="rotate(7 53 35)">
+                        <rect
+                          x="33"
+                          y="5"
+                          width="43"
+                          height="55"
+                          rx="5"
+                          fill="#fffefa"
+                          stroke="#165c43"
+                          strokeWidth="2"
+                        />
+                        <circle cx="44" cy="18" r="5" fill="#ef985d" />
+                        <path
+                          d="M54 16h14M54 21h9M41 31h27M41 38h27M41 45h18"
+                          stroke="#458367"
+                          strokeWidth="2.7"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                      <circle cx="73" cy="49" r="11" fill="#006848" stroke="#f2f8ee" strokeWidth="2" />
+                      <path
+                        d="m68 49 3.5 3.5 6-7"
+                        stroke="white"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M84 16l6-5m-3 11 7-1M18 7l3 5"
+                        stroke="#f47b2c"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="entry-cta">
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+                      </svg>
+                      Choose resume
+                    </span>
+                    <small>
+                      <span>or drop a file here · </span>PDF or DOCX, up to 10 MB
+                    </small>
+                  </label>
+                )}
+              </div>
+              {file && (
+                <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
+                  {busy ? 'Starting private scan…' : 'Start private scan'}
+                  <Icon name="ArrowRight" />
                 </button>
-              </>
-            ) : (
-              <label htmlFor="resume-file">
-                <span className="entry-cta">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
-                  </svg>
-                  Choose resume
-                </span>
-                <small>
-                  <span>or drop a file here · </span>PDF or DOCX, up to 10 MB
-                </small>
+              )}
+              {error && (
+                <p className="entry-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="entry-target">
+              <label className="entry-job" htmlFor="job-description">
+                Target job description <span>Optional</span>
               </label>
-            )}
+              <textarea
+                id="job-description"
+                disabled={busy}
+                maxLength={50000}
+                rows={6}
+                value={jobDescription}
+                placeholder="Paste the responsibilities and qualifications from a job posting to see how your experience compares."
+                onChange={(e) => {
+                  edited.current = true;
+                  setTarget('');
+                  attempt.current = '';
+                  setJobDescription(e.target.value);
+                }}
+              />
+              {targetState && (
+                <small role="status">
+                  {targetState === 'loading'
+                    ? 'Loading saved job…'
+                    : targetState === 'ready'
+                      ? 'Added from your saved job.'
+                      : 'Job unavailable. Paste the description or continue without one.'}
+                </small>
+              )}
+            </div>
           </div>
-          {error && (
-            <p className="entry-error" role="alert">
-              {error}
-            </p>
-          )}
-          <label className="entry-job" htmlFor="job-description">
-            Target job description <span>Optional</span>
-          </label>
-          <textarea
-            id="job-description"
-            disabled={busy}
-            maxLength={50000}
-            rows={3}
-            value={jobDescription}
-            placeholder="Paste a job posting to compare your skills with the role."
-            onChange={(e) => {
-              edited.current = true;
-              setTarget('');
-              attempt.current = '';
-              setJobDescription(e.target.value);
-            }}
-          />
-          {targetState && (
-            <small role="status">
-              {targetState === 'loading'
-                ? 'Loading saved job…'
-                : targetState === 'ready'
-                  ? 'Added from your saved job.'
-                  : 'Job unavailable. Paste the description or continue without one.'}
-            </small>
-          )}
           <p role="status" className="entry-cost">
             <Icon name="Check" />
             {access && scanCost(access)}
           </p>
-          {file && (
-            <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
-              {busy ? 'Starting private scan…' : 'Start private scan'}
-              <Icon name="ArrowRight" />
-            </button>
-          )}
         </>
       )}
       {latest && (
@@ -244,17 +295,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
           View my latest scan <Icon name="ArrowUpRight" />
         </Link>
       )}
-      <details className="entry-privacy">
-        <summary>
-          How we handle your data <Icon name="ChevronDown" />
-        </summary>
-        <p>
-          Your file is uploaded only when you start the scan. Files are private and scheduled for deletion
-          within 30 days. If you start AI tailoring, only selected resume passages and extracted requirement
-          terms are sent to the official DeepSeek API. Raw files and contact-like lines are excluded.{' '}
-          <Link href="/privacy">Privacy policy</Link>
-        </p>
-      </details>
+      <a className="entry-example-link" href="#example">
+        See a sample scan <Icon name="ArrowDown" />
+      </a>
     </form>
   );
 }

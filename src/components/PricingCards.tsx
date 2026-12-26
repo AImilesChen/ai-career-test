@@ -1,3 +1,4 @@
+import { PlanOptions } from './PlanOptions';
 import Link from 'next/link';
 import { TrackedLink } from '@/components/TrackedLink';
 
@@ -22,7 +23,8 @@ const plans = [
   },
 ] as const;
 
-export function PricingCards({ assessmentId }: { assessmentId?: string }) {
+export function PricingCards({ assessmentId,pro=false }: { pro?:boolean; assessmentId?: string }) {
+  if(pro)return <PlanOptions assessmentId={assessmentId}/>;
   const destination = (id: (typeof plans)[number]['id']) => {
     if (id === 'free') return '/test';
     return assessmentId
@@ -43,14 +45,14 @@ export function PricingCards({ assessmentId }: { assessmentId?: string }) {
           </article>
         ))}
       </section>
-      <div className="public-v5-addon-note">
+      <><div className="public-v5-addon-note">
         <div>
           <strong>Already bought the $9.99 Full Career Report?</strong>
           <span>Upgrade within 30 days for $10. Your total stays $19.99 and your existing report, Coach usage, and plan progress carry forward. The 90-day plan replaces the 30-day plan; benefits and quotas are not duplicated.</span>
         </div>
         <TrackedLink analyticsEvent="pricing_cta_click" analyticsProperties={{ plan: 'report_to_resume_addon', destination: '/workspace?tab=reports', placement: 'pricing_upgrade_note' }} className="btn btn-secondary" href="/workspace?tab=reports">Check upgrade eligibility</TrackedLink>
       </div>
-      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Once your report is generated and made available online, the digital service is considered delivered; not downloading the PDF does not by itself make the purchase undelivered. Final report-generation failures are refunded automatically, while other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>. Growth-plan timing begins on activation. Report PDF links expire after 7 days and can be regenerated while report access remains active. Template comparison is free; private builders and exports require Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day plan.</p>
+      <p className="public-v5-purchase-note">One-time digital purchases. No subscription or automatic renewal. Displayed paid prices include applicable tax. Once your report is generated and made available online, the digital service is considered delivered; not downloading the PDF does not by itself make the purchase undelivered. Final report-generation failures are refunded automatically, while other requests are reviewed under the <Link href="/refund-policy">Refund Policy</Link>. Growth-plan timing begins on activation. Report PDF links expire after 7 days and can be regenerated while report access remains active. Template comparison is free; private builders and exports require Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day plan.</p></>
     </div>
   );
 }

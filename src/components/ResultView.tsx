@@ -294,7 +294,7 @@ function Tools() {
       </div>
       <div className="extra">
         <Link prefetch={false} href="/workspace/resumes/new">
-          Build a resume <span>Sign in · Resume Direction Pack</span>
+          Build a resume <span>{process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'?'Career Pro or existing pack':'Sign in · Resume Direction Pack'}</span>
           <Icon name="ArrowUpRight" />
         </Link>
         <Link prefetch={false} href="/growth">
@@ -310,6 +310,18 @@ function Tools() {
 }
 function Result({ data, plan }: { data: AssessmentResult; plan?: PaidOption }) {
   const model = resultsModel(data);
+  const [included, setIncluded] = useState(false);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_PRO_PREVIEW !== '1' || data.reportAccess?.access !== 'free' || data.reportAccess.processing) return;
+    const controller = new AbortController();
+    void fetch('/v1/membership', {cache: 'no-store', signal:controller.signal})
+      .then(response => response.ok ? response.json() : null)
+      .then(value => {
+        if (!controller.signal.aborted && value?.active && !value.assessment &&
+            value.choices?.some((item:{id:string}) => item.id === data.id)) setIncluded(true);
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [data.id, data.reportAccess]);
   const paid = data.reportAccess && data.reportAccess.access !== 'free';
   useEffect(() => {
     if (location.hash === '#full-report') document.getElementById('full-report')?.scrollIntoView?.();
@@ -318,7 +330,7 @@ function Result({ data, plan }: { data: AssessmentResult; plan?: PaidOption }) {
     <div className="free-results">
       <Header paid={!!paid} />
       <main id="main">
-        {plan && <Selected data={data} plan={plan} />}
+        {plan && !included && <Selected data={data} plan={plan} />}
         {paid && (
           <div className="wrap purchased">
             <a className="plain" href="#full-report">
@@ -329,7 +341,13 @@ function Result({ data, plan }: { data: AssessmentResult; plan?: PaidOption }) {
         )}
         <Matches model={model} completed={data.dataVersion === 'question-bank-v3.0.0'} />
         <Profile model={model} data={data} />
-        <Report data={data} model={model} plan={plan} />
+        {included ? <section className="wrap" id="full-report">
+          <div className="accessBox">
+            <h2>Your membership includes one full report</h2>
+            <p>Choose a completed test in Membership. The selection is permanent.</p>
+            <Link className="resultCta" href="/workspace?tab=membership">Choose my test <Icon name="ArrowRight"/></Link>
+          </div>
+        </section> : <Report data={data} model={model} plan={plan} />}
         <Tools />
       </main>
       <footer>

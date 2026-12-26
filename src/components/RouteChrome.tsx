@@ -102,10 +102,11 @@ function WorkspaceMobileNavWithTab({ pathname }: { pathname: string }) {
 export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const mode = routeMode(pathname);
+  const content = <div id="route-content">{children}</div>;
   if (pathname.startsWith('/results/') || /^\/ats-resume-checker\/scan\/[^/]+\/?$/.test(pathname)) {
     return (
       <SessionProvider>
-        <div id="route-content">{children}</div>
+        {content}
         <ConsentBanner inline />
       </SessionProvider>
     );
@@ -114,7 +115,7 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
   if (pathname === '/report/sample') {
     return (
       <>
-        <div id="route-content">{children}</div>
+        {content}
         <ConsentBanner inline />
       </>
     );
@@ -122,18 +123,18 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider>
       {mode === 'assessment' ? <AssessmentBar /> : <Header />}
-      <div id="route-content">{children}</div>
+      {content}
       {mode === 'public' && (
         <div id="route-footer">
           <Footer />
         </div>
       )}
-      {mode === 'workspace' && (
+      {mode === 'workspace' && !(process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'&&pathname==='/workspace') && (
         <Suspense fallback={<WorkspaceMobileNav pathname={pathname} workspaceTab={null} />}>
           <WorkspaceMobileNavWithTab pathname={pathname} />
         </Suspense>
       )}
-      <ConsentBanner inline={pathname === '/' || pathname === '/ats-resume-checker'} />
+      <ConsentBanner inline={pathname === '/' || pathname === '/ats-resume-checker' || (process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && (pathname==='/pricing'||pathname==='/workspace'))} />
     </SessionProvider>
   );
 }

@@ -1,0 +1,67 @@
+.member-desk.workspace-page{padding:0;min-height:calc(100svh - 80px);background-image:url(/home/bridge.webp);background-position:center bottom -7vw;background-size:100% auto;background-repeat:no-repeat;overflow-wrap:anywhere}
+.member-desk .workspace-composition{width:min(91%,1152px);grid-template-columns:246px minmax(0,1fr);gap:clamp(26px,4.5vw,68px);padding-top:40px;padding-bottom:clamp(130px,16vw,330px)}
+.member-desk .workspace-sidebar{border:1px solid var(--career-line);border-radius:22px;background:var(--career-surface);padding:18px 13px;box-shadow:0 6px 24px #0e402408;top:22px}
+.member-desk .workspace-sidebar h2{font-size:25px;margin:6px 12px 0}
+.desk-user{margin:4px 12px 20px;color:var(--career-text);font-size:15px}
+.member-desk .workspace-sidebar [role=tablist]{gap:3px}
+.member-desk .workspace-sidebar button{font:650 16px/1.3 SiteDM,Arial,sans-serif;gap:12px;justify-content:flex-start;border-radius:14px;color:var(--career-text);min-height:48px}
+.member-desk .workspace-sidebar button:hover{background:#f1f5ed}
+.member-desk .workspace-sidebar button[aria-selected=true]{background:var(--career-mint);color:var(--career-action);border-color:transparent}
+.member-desk .workspace-sidebar svg{width:22px;height:22px;flex:none}
+.member-desk .workspace-sidebar-links{margin:16px 12px 0;padding-top:10px}
+.member-desk .workspace-sidebar-links a{font-weight:600;font-size:14px;min-height:36px}
+.member-desk .workspace-page-heading{margin:0 0 24px}
+.member-desk .workspace-page-heading h1{font-size:clamp(37px,4vw,52px);margin:2px 0 18px;line-height:1.1;width:fit-content;position:relative}
+.member-desk .workspace-page-heading h1:after{content:"";position:absolute;width:51%;height:7px;bottom:-12px;right:0;border-top:4px solid var(--career-accent);border-radius:50%}
+.member-desk .workspace-page-heading p{font-size:17px;margin:0;color:var(--career-text)}
+.member-desk .workspace-content{max-width:none}
+.member-desk :is(.workspace-tool-card,.workspace-status-card,.task-list,.journey-card,.task-panel,.task-credits,.desk-balance){border:1px solid var(--career-line);background:var(--career-surface);border-radius:21px;margin:16px 0;padding:clamp(18px,2.2vw,30px);box-shadow:none;min-width:0}
+.member-desk .workspace-tool-card>div{min-width:0}
+.member-desk .workspace-status-card>svg{color:var(--career-action);width:44px;height:44px}
+.member-desk .workspace-status-card p{max-width:33em;margin:10px auto}
+.member-desk .workspace-status-card h2,.member-desk .desk-balance h2{font-size:25px}
+.member-desk .task-row{flex-wrap:wrap;gap:14px}
+.member-desk .desk-balance p{margin:10px 0}
+.member-desk .desk-balance a{font-weight:700;color:var(--career-action)}
+.member-desk .journey-card-grid{gap:15px}
+.member-desk .journey-card{margin:0}
+.member-desk .btn{white-space:normal;text-align:center;min-height:46px}
+@media(max-width:900px){
+ .member-desk .workspace-composition{grid-template-columns:minmax(0,1fr);padding-top:14px;gap:24px}
+ .member-desk .workspace-sidebar{padding:5px;top:auto;position:static;box-shadow:none;border-radius:18px}
+ .member-desk .workspace-sidebar [role=tablist]{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:0}
+ .member-desk .workspace-sidebar button{font-size:13px;padding:7px 3px;min-height:62px;text-align:center;gap:5px;justify-content:center;flex-direction:column}
+ .member-desk .desk-user{display:none}
+}
+@media(max-width:680px){
+ .member-desk .workspace-sidebar [role=tablist]{grid-template-columns:repeat(12,minmax(0,1fr));gap:4px 0}
+ .member-desk .workspace-sidebar button{grid-column:span 3;min-height:45px;font-size:13px;line-height:1.2}
+ .member-desk .workspace-sidebar button:nth-child(-n+3){grid-column:span 4}
+ .member-desk .workspace-sidebar button:nth-child(n+4) svg{display:none}
+ .member-desk .workspace-sidebar button:nth-child(n+4){padding:3px 6px}
+ .member-desk .workspace-sidebar button:focus-visible{outline-offset:-3px}
+ .member-desk .workspace-page-heading p{font-size:16px}
+ .member-desk .workspace-page-heading{margin-bottom:18px}
+ .member-desk .task-credits,.member-desk .journey-card-grid{display:grid;grid-template-columns:minmax(0,1fr)}
+ .member-desk .task-row,.member-desk .task-row>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+ .member-desk .task-row .btn{width:100%}
+ .member-desk.workspace-page{background-size:auto 170px;background-position:center bottom -25px}
+}
+
+#route-content .member-desk .workspace-sidebar button{border:0}
+.member-desk .workspace-sidebar h2{font-weight:750}
+.member-desk .workspace-content .journey-card h3{font-weight:750;font-size:21px}
+.member-desk .workspace-content .journey-card :is(.btn,p){margin-top:12px}
+.member-desk .workspace-content .journey-card .status-chip{margin:0 0 10px}
+.member-desk .workspace-content .pro-small{margin-top:20px}
+.member-desk .workspace-page-heading+.pro-small{margin-top:0}
+.member-desk .task-row small{font-size:14px}
+@media(max-width:680px){
+ .member-desk .workspace-sidebar button:nth-child(n+4){font-size:13px;padding:2px;min-height:44px}
+ .member-desk .workspace-sidebar [role=tablist]{gap:0}
+ .member-desk .workspace-composition{gap:19px}
+ .member-desk .workspace-page-heading h1{font-size:34px}
+ .member-desk .pro-small{padding:16px 18px}
+ .member-desk #workspace-membership .pro-small .btn{padding:0;min-height:36px;border:none;justify-content:flex-start;text-decoration:underline;color:var(--career-action);background:none}
+ .member-desk .pro-account .plan-list{margin:14px 0;gap:8px;font-size:15px}
+}

@@ -1,3 +1,4 @@
+import { membership,phaseThree } from './career-access';
 import { env } from './env';
 import { generateId } from './crypto';
 import { resolveReportProviderConfig, type ReportProviderEnvironment } from './report-provider';
@@ -193,6 +194,21 @@ async function hashActionPayload(value: unknown) {
 // Cloudflare D1 shape is inferred from the configured binding. Tests provide a semantically equivalent SQLite adapter.
 type Db = ReturnType<typeof env>['DB'];
 type Provider = (payload: CoachProviderPayload) => Promise<string>;
+async function prepareCoach(user:string, assessment:string, db:Db){
+  const current=await membership(user);
+  if (!current) {
+    if (phaseThree()) await db.prepare(`DELETE FROM career_coach_saved WHERE user_id=? AND assessment=?
+      AND NOT EXISTS (SELECT 1 FROM career_active WHERE user_id=?)
+      AND NOT EXISTS (SELECT 1 FROM coach_ledgers WHERE user_id=? AND assessment_id=? AND reserved_count>0)`)
+      .bind(user,assessment,user,user,assessment).run();
+    return;
+  }
+  await db.prepare(`INSERT OR IGNORE INTO career_coach_cycles(user_id,invoice,previous_used,opened)
+    SELECT b.user_id,?,COALESCE(l.used_count,0),unixepoch() FROM career_benefits b LEFT JOIN coach_ledgers l
+    ON l.user_id=b.user_id AND l.assessment_id=b.assessment WHERE b.user_id=? AND b.assessment=? AND COALESCE(l.reserved_count,0)=0`)
+    .bind(current.invoice,user,assessment).run();
+}
+
 const activeOrderSql = `SELECT id FROM orders WHERE user_id = ? AND assessment_id = ? AND plan IN ('report','resume') AND status = 'fulfilled' AND entitlement = 'active' ORDER BY CASE plan WHEN 'resume' THEN 0 ELSE 1 END, fulfilled_at DESC, created_at DESC, id DESC LIMIT 1`;
 
 export async function getCoachState(userId: string, assessmentId: string, db: Db = env().DB) {
@@ -201,8 +217,9 @@ export async function getCoachState(userId: string, assessmentId: string, db: Db
   await db.prepare(`UPDATE coach_questions SET status='failed',session_state='failed',updated_at=? WHERE assessment_id=? AND user_id=? AND status='processing' AND session_state='generating' AND updated_at<?`).bind(now, assessmentId, userId, staleBefore).run();
   await db.prepare(`UPDATE coach_questions SET session_state='follow_up_available',follow_up_used=0,updated_at=? WHERE assessment_id=? AND user_id=? AND status='answered' AND session_state='generating' AND follow_up_used=1 AND updated_at<?`).bind(now, assessmentId, userId, staleBefore).run();
   const access = await db.prepare(activeOrderSql).bind(userId, assessmentId).first();
+  await prepareCoach(userId,assessmentId,db);
   const emptyContext = { topCareer: null, otherMatches: [], strongestSignal: null };
-  if (!access) return { access: 'locked' as const, quota: { used: 0, reserved: 0, limit: 5 }, context: emptyContext, sessions: [], questions: [] };
+  if (!access || (String(access.id).startsWith('included_') && !(await membership(userId)))) return { access: 'locked' as const, quota: { used: 0, reserved: 0, limit: 5 }, context: emptyContext, sessions: [], questions: [] };
   const assessment = await db.prepare('SELECT result_json FROM assessments WHERE id = ? AND user_id = ? LIMIT 1').bind(assessmentId, userId).first();
   const ledger = await db.prepare('SELECT used_count, reserved_count, status FROM coach_ledgers WHERE assessment_id = ? AND user_id = ?').bind(assessmentId, userId).first();
   const result = await db.prepare(`SELECT id,intent_code,status,answer,created_at,answered_at,session_state,clarification_prompt,clarification_used,follow_up_used,follow_up_answer,consumed_at FROM coach_questions WHERE assessment_id = ? AND user_id = ? AND expires_at > ? ORDER BY created_at DESC`).bind(assessmentId, userId, now).all();
@@ -373,6 +390,8 @@ export async function submitCoachSession(
   } else {
     actionOrder = await db.prepare(activeOrderSql).bind(input.userId, input.assessmentId).first();
   }
+  if(String(actionOrder?.id).startsWith('included_') && !(await membership(input.userId)))return {ok:false as const,code:'ENTITLEMENT_REQUIRED' as const};
+  await prepareCoach(input.userId,input.assessmentId,db);
   if (!actionOrder?.id) return { ok: false as const, code: 'ENTITLEMENT_REQUIRED' as const };
   await db.prepare(`DELETE FROM coach_session_actions WHERE user_id=? AND assessment_id=? AND expires_at<=?`).bind(input.userId, input.assessmentId, now).run();
   let replayRecovery = false;

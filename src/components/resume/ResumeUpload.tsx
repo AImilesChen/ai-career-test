@@ -30,6 +30,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const exhausted = !!access && (access.paid ? (access.remaining ?? 0) <= 0 : !access.free);
   const blocked = !access || access.review || exhausted || unknown;
   const latest = access?.scans[0];
+  const returnVisit = !!(access?.v3 && exhausted && latest && !unknown && !access.review);
   useEffect(() => {
     if (!targetId) return;
     let active = true;
@@ -108,6 +109,12 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
                     ? scanCost(access)
                     : ''}
           </strong>
+          {returnVisit && latest && <>
+            <Link className="entry-latest recent-result" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
+              View my latest scan <Icon name="ArrowUpRight" />
+            </Link>
+            {latest.expires && <small>Available until {new Date(latest.expires).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</small>}
+          </>}
           {unknown ? (
             <button type="button" onClick={() => window.location.reload()}>
               Try again
@@ -115,7 +122,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
           ) : access?.review ? (
             <Link href="/support">Contact support</Link>
           ) : exhausted ? (
-            <Link href="/workspace?tab=resume">View my scans and access</Link>
+            access?.v3 && !access.signedIn ?
+            <Link prefetch={false} href="/v1/auth/google/start?return_to=%2Fats-resume-checker">{returnVisit ? 'Sign in to see your monthly free scans' : 'Sign in for up to 5 free scans a month'}</Link> :
+            <Link href={access?.v3&&!access.paid?'/pricing':access?.member?'/workspace?tab=membership':'/workspace?tab=resume'}>{access?.v3&&!access.paid?'Compare options':access?.member?'Manage membership':'View my scans and access'}</Link>
           ) : null}
         </div>
       ) : (
@@ -290,9 +299,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
           </p>
         </>
       )}
-      {latest && (
+      {latest && !returnVisit && (
         <Link className="entry-latest" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
-          View my latest scan <Icon name="ArrowUpRight" />
+          View my latest scan {access?.v3 && latest.expires && '· Available until '+new Date(latest.expires).toLocaleDateString('en-US',{month:'short',day:'numeric'})} <Icon name="ArrowUpRight" />
         </Link>
       )}
       <a className="entry-example-link" href="#example">

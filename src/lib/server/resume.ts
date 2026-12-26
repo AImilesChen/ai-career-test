@@ -1,3 +1,4 @@
+import { phaseThree, scanSession, recheckInfo, type ScanSession } from './career-access';
 import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
 import { generateId } from './crypto';
 import { env } from './env';
@@ -41,10 +42,10 @@ function assertMutableRequest(request: Request): void {
     throw safeError('Cross-site mutable resume requests are forbidden.', 403, 'csrf_rejected');
   }
 }
-export async function resumeSession(request: Request): Promise<Session> {
+export async function resumeSession(request: Request): Promise<ScanSession> {
   const value = await getSession(request);
   if (!value) throw safeError('Session expired.', 401, 'session_expired');
-  return value;
+  return scanSession(value);
 }
 async function ownerRow(table: string, id: string, session: Session): Promise<Row> {
   const [where, bind] = ownerWhere(session);
@@ -103,12 +104,17 @@ async function withIdempotency<T extends Row>(scope: string, key: string | null,
     throw error;
   }
 }
-async function usage(session: Session): Promise<void> {
+const bucketKey = (s:ScanSession) => s.allowance || subject(s);
+async function usage(session: ScanSession): Promise<void> {
+  if(session.allowance){
+    if(!session.period) await db().prepare('INSERT OR IGNORE INTO career_free_month VALUES(?,?)').bind(session.allowance,session.userId).run();
+    return;
+  }
   await db().prepare("INSERT INTO resume_usage_ledger (subject_key, updated_at) VALUES (?, ?) ON CONFLICT(subject_key) DO NOTHING").bind(subject(session), nowIso()).run();
 }
 async function usageRow(session: Session): Promise<Row> {
   await usage(session);
-  return (await db().prepare('SELECT * FROM resume_usage_ledger WHERE subject_key = ?').bind(subject(session)).first<Row>()) || {};
+  return (await db().prepare('SELECT * FROM resume_usage_ledger WHERE subject_key = ?').bind(bucketKey(session)).first<Row>()) || {};
 }
 function quotaDto(row: Row): Row {
   const atsScansUsed = Number(row.ats_scans_used || 0);
@@ -123,8 +129,9 @@ function quotaDto(row: Row): Row {
     entitlementStatus: Number(row.access_hold || 0) ? 'revoked' : String(row.entitlement_status || 'none'),
   };
 }
-async function requireActivePack(session: Session): Promise<void> {
-  const ledger = await db().prepare('SELECT entitlement_status,access_hold FROM resume_usage_ledger WHERE subject_key = ?').bind(subject(session)).first<Row>();
+async function requireActivePack(session: ScanSession): Promise<void> {
+  if(session.allowance && !session.period) throw safeError('Career Pro is required.',403,'entitlement_revoked');
+  const ledger = await db().prepare('SELECT entitlement_status,access_hold FROM resume_usage_ledger WHERE subject_key = ?').bind(bucketKey(session)).first<Row>();
   if (ledger?.entitlement_status !== 'active' || Number(ledger.access_hold || 0) !== 0) throw safeError('Your Resume Pack is not active.', 403, 'entitlement_revoked');
 }
 
@@ -133,11 +140,12 @@ type ResumeScanAllocation = { paid: boolean; usage: Row; subjectKey: string; lea
 export async function consumeResumeScanAllowance(session: Session, lease?: IdempotencyLease): Promise<ResumeScanAllocation> {
   await usage(session);
   const now = nowIso();
-  const key = subject(session);
+  const key = bucketKey(session);
   const existingReservation = lease
     ? await db().prepare('SELECT status FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND response_json IS NULL').bind(lease.scope, lease.key, lease.requestHash, lease.leaseToken).first<Row>()
     : null;
   const ledger = await db().prepare('SELECT entitlement_status,scan_cap,access_hold FROM resume_usage_ledger WHERE subject_key = ?').bind(key).first<Row>();
+  if (phaseThree() && Number(ledger?.access_hold)) throw safeError('Credits need review.',403,'entitlement_revoked');
   const paid = existingReservation?.status === 103 || (existingReservation?.status !== 102 && ledger?.entitlement_status === 'active' && !Number(ledger.access_hold || 0));
   const field = paid ? 'ats_scans_used' : 'anonymous_scans_used';
   const allocation: ResumeScanAllocation = { paid, usage: {}, subjectKey: key, lease };
@@ -346,43 +354,62 @@ function explicitJobTitle(jd: string) {
 export async function createScan(request: Request): Promise<Row> {
   assertMutableRequest(request);
   const session = await resumeSession(request);
-  const body = await request.json().catch(() => ({})) as { documentId?: string; jobDescription?: string };
+  const body = await request.json().catch(() => ({})) as { documentId?: string; recheckOf?: string; jobDescription?: string };
   if (!body.documentId) throw safeError('documentId is required; upload and complete first.', 400, 'document_id_required');
   if ((body.jobDescription?.length || 0) > 50_000) throw safeError('Job description is too large.', 413, 'job_description_too_large');
   const doc = await ownerRow('resume_documents', body.documentId, session);
   if (doc.status === 'deleted') throw safeError('This document was deleted.', 410, 'deleted');
   if (doc.status !== 'parsed' || !doc.parsed_text) throw safeError('Document parsing did not complete safely.', 409, 'parse_not_ready');
+  const original = phaseThree() && body.recheckOf ? await ownerRow('analyses',body.recheckOf,session) : null;
+  if(original){
+    if(!['no_jd_result','jd_mapped_result','scan_ready'].includes(String(original.status)) || !(Date.parse(String(original.delete_at))>Date.now())) throw safeError('Original scan unavailable.',410,'deleted');
+    if(Number(original.requires_pack)) await requireActivePack(session);
+    if(body.jobDescription) throw safeError('Use a new scan to change jobs.',409,'target_locked');
+  }
   return withIdempotency(`${subject(session)}:scan`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner, lease) => {
     await assertLeaseOwner();
-    return withResumeScanAllowance(session, async (allocation) => {
+    const run = async (allocation: ResumeScanAllocation) => {
+      const prior = original && await db().prepare('SELECT encrypted_text FROM job_descriptions WHERE scan_id=?').bind(original.id).first<Row>();
+      if(original && original.status==='jd_mapped_result' && !prior?.encrypted_text) throw safeError('This job is no longer available.',410,'target_missing');
+      const retainUntil = original ? String(original.delete_at) : futureIso(RETENTION_DAYS);
       const id = generateId('scan');
       const now = nowIso();
-      const jd = body.jobDescription?.trim() || '';
+      const jd = original ? String(prior?.encrypted_text || '') : body.jobDescription?.trim() || '';
       const mapped = jd ? mapEvidence(String(doc.parsed_text), jd) : { requirements: [], evidence: [] };
       const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), jobTitle: explicitJobTitle(jd), requirements: mapped.requirements };
       const response = { id, status: jd ? 'jd_mapped_result' : 'no_jd_result', diagnostic, evidence: mapped.evidence.map((item) => ({ requirementId: item.requirementId, resumeSpanIds: item.spanIds, state: item.state, rationale: item.rationale })), usage: allocation.usage, lineage: { scanId: id, documentId: body.documentId } };
-      const reservationStatus = allocation.paid ? 103 : 102;
-      const leaseGuard = 'EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)';
+      const reservationStatus = original ? null : allocation.paid ? 103 : 102;
+      const legacyOnly = !session.allowance && allocation.paid;
+      const leaseGuard = 'EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS ? AND response_json IS NULL)';
+      const guard = original ? ` AND EXISTS (SELECT 1 FROM analyses a WHERE a.id=? AND a.status=? AND a.delete_at>? AND a.${ownerWhere(session)[0]})
+         AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE result_id=?)
+         AND (SELECT count(*) FROM career_rechecks WHERE original=?) < ?` : '';
+      const params = original ? [original.id,original.status,now,ownerWhere(session)[1],original.id,original.id,session.period?2:1] : [];
       const analysisInsert = session.userId
-        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard}`)
-          .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, allocation.paid ? 1 : 0, futureIso(RETENTION_DAYS), now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus)
-        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)`)
-          .bind(id, body.documentId, session.id, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, allocation.paid ? 1 : 0, futureIso(RETENTION_DAYS), now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, session.id, Math.floor(Date.now() / 1000));
+        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard}${guard}`)
+          .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus,...params)
+        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)${guard}`)
+          .bind(id, body.documentId, session.id, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, session.id, Math.floor(Date.now() / 1000),...params);
       // D1 batch is one transaction: the analysis graph and exact-key replay response
       // commit together, closing the crash window between persistence and finalization.
       const persisted = await db().batch([
         analysisInsert,
+        ...(original ? [env().DB.prepare(`INSERT INTO career_rechecks(result_id,original,created,previous_score)
+        SELECT ?,id,unixepoch(),CASE WHEN json_valid(diagnostic_json) THEN json_extract(diagnostic_json,'$.score') END FROM analyses WHERE id=? AND EXISTS(SELECT 1 FROM analyses WHERE id=?)`).bind(id,original.id,id)] : []),
         ...(jd ? [env().DB.prepare('INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
-          .bind(generateId('jd'), id, jd, await sha256(new TextEncoder().encode(jd)), JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now, id)] : []),
+          .bind(generateId('jd'), id, jd, await sha256(new TextEncoder().encode(jd)), JSON.stringify(mapped.requirements), retainUntil, now, id)] : []),
         ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
           .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, id)),
-        env().DB.prepare('UPDATE resume_idempotency_keys SET status = 200, response_json = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL AND EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
+        env().DB.prepare('UPDATE resume_idempotency_keys SET status = 200, response_json = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS ? AND response_json IS NULL AND EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
           .bind(JSON.stringify(response), now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, id),
       ]);
+      if(original && !persisted[0]?.meta?.changes) throw safeError('Recheck unavailable. Reopen your original scan.',409,'recheck_unavailable');
       if (!persisted[0]?.meta?.changes) throw safeError('The session or idempotency lease changed while this scan was processing. Retry the exact request.', 409, 'session_claimed');
       if (!persisted.at(-1)?.meta?.changes) throw safeError('The scan result could not be finalized atomically.', 500, 'scan_finalization_failed');
       return response;
-    }, lease);
+    };
+    if(original) return run({paid:!!Number(original.requires_pack),subjectKey:subject(session),usage:quotaDto(await usageRow(session))});
+    return withResumeScanAllowance(session,run,lease);
   });
 }
 
@@ -390,6 +417,7 @@ export async function getScan(request: Request, id: string): Promise<Row> {
   const session = await resumeSession(request); const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   if (Number(scan.requires_pack) === 1) await requireActivePack(session);
+  if (phaseThree() && scan.delete_at && Date.parse(String(scan.delete_at))<=Date.now()) throw safeError('Scan expired.',410,'deleted');
   // Read the requested source only on explicit user action. Older scans may
   // outlive their source. A missing original must not hide the saved diagnosis.
   const part = new URL(request.url).searchParams.get('source');
@@ -410,7 +438,7 @@ export async function getScan(request: Request, id: string): Promise<Row> {
     return {id, text:source.text};
   }
   const evidence = await db().prepare('SELECT id, jd_requirement_id, resume_span_ids, state, rationale FROM evidence_mappings WHERE analysis_id = ?').bind(id).all<Row>();
-  return { id, status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
+  return { id, ...(phaseThree()?{recheck: await recheckInfo(id,!!session.period)}:{}), status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
 }
 
 export async function addJobDescription(request: Request, id: string): Promise<Row> {
@@ -422,10 +450,14 @@ export async function addJobDescription(request: Request, id: string): Promise<R
   if (jobDescription.length > 50_000) throw safeError('Job description is too large.', 413, 'job_description_too_large');
   const scan = await ownerRow('analyses', id, session);
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
-  await requireActivePack(session);
+  const canAttach = phaseThree() && !Number(scan.requires_pack) && scan.status==='no_jd_result' && Date.parse(String(scan.delete_at))>Date.now();
+  if (phaseThree() && !(Date.parse(String(scan.delete_at))>Date.now())) throw safeError('Scan expired.',410,'deleted');
+  if (phaseThree() && (await recheckInfo(id,!!session.period)).child) throw safeError('Add a job to the original scan.',409,'target_locked');
   return withIdempotency(`${subject(session)}:scan:${id}:job-description`, request.headers.get('Idempotency-Key'), JSON.stringify({ jobDescription }), async (assertLeaseOwner) => {
     await assertLeaseOwner();
+    if (!canAttach) await requireActivePack(session);
     const existing = await db().prepare('SELECT id, normalized_hash FROM job_descriptions WHERE scan_id = ? LIMIT 1').bind(id).first<Row>();
+    if (existing && (canAttach || session.period)) throw safeError('Start a new scan for a different job.',409,'target_locked');
     if (existing) {
       const generated = await db().prepare('SELECT id FROM suggestions WHERE analysis_id = ? LIMIT 1').bind(id).first<Row>();
       if (generated) throw safeError('The target cannot be replaced after suggestions have been generated.', 409, 'tailoring_already_generated');
@@ -457,8 +489,8 @@ export async function addJobDescription(request: Request, id: string): Promise<R
       return { ...(await getTailoring(request, id)), targetChanged: true };
     }
     const persisted = await db().batch([
-      env().DB.prepare(`INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ? AND status <> 'deleted' AND ${ownerSql}) AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND entitlement_status = 'active' AND access_hold=0) AND NOT EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ?)`)
-        .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), futureIso(RETENTION_DAYS), now, id, ownerId, subject(session), id),
+      env().DB.prepare(`INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ? AND status <> 'deleted' AND ${ownerSql}) AND (${canAttach ? "EXISTS(SELECT 1 FROM analyses WHERE id=? AND requires_pack=0 AND status='no_jd_result')" : "EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND entitlement_status = 'active' AND access_hold=0)"}) AND NOT EXISTS (SELECT 1 FROM job_descriptions WHERE scan_id = ?)`)
+        .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), canAttach ? scan.delete_at : futureIso(RETENTION_DAYS), now, id, ownerId, canAttach ? id : bucketKey(session), id),
       ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)')
         .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, jdId)),
       env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', rules_version = 'ats-d-v3.0', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
@@ -469,6 +501,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
       if (winner?.normalized_hash !== normalizedHash) throw safeError('This scan changed before the job description could be saved. Reload and review the current target.', 409, 'scan_state_changed');
     }
     await assertLeaseOwner();
+    if(canAttach) return {id,scanId:id,status:'not_started',suggestions:[],targetChanged:true};
     return { ...(await getTailoring(request, id)), targetChanged: true };
   });
 }
@@ -644,9 +677,9 @@ export async function tailor(request: Request, id: string): Promise<Row> {
     const reservationStatus = 105;
     const persisted = await db().batch([
       env().DB.prepare("UPDATE resume_idempotency_keys SET status = ?, updated_at = ? WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS NULL AND response_json IS NULL AND EXISTS (SELECT 1 FROM resume_usage_ledger WHERE subject_key = ? AND tailoring_used < tailor_cap AND entitlement_status = 'active' AND access_hold=0) AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?)")
-        .bind(reservationStatus, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, subject(session), jd.id, id, jd.normalized_hash),
+        .bind(reservationStatus, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, bucketKey(session), jd.id, id, jd.normalized_hash),
       env().DB.prepare("UPDATE resume_usage_ledger SET tailoring_used = tailoring_used + 1, updated_at = ? WHERE subject_key = ? AND tailoring_used < tailor_cap AND entitlement_status = 'active' AND access_hold=0 AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
-        .bind(now, subject(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
+        .bind(now, bucketKey(session), lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus),
       env().DB.prepare("UPDATE analyses SET diagnostic_json = json_set(CASE WHEN json_valid(diagnostic_json) THEN diagnostic_json ELSE '{}' END, '$.tailoringGeneration', json(?)), updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
         .bind(JSON.stringify({ ...generation.diagnostics, recordedAt: now }), now, id, jd.id, id, jd.normalized_hash, id),
       ...rows.map((proposal) => env().DB.prepare("INSERT INTO suggestions (id, analysis_id, source_span_ids, jd_requirement_ids, source_text, proposed_text, rationale, decision, policy_version, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND scan_id = ? AND normalized_hash = ?) AND EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status = ? AND response_json IS NULL)")
@@ -712,6 +745,18 @@ export async function rescanVersion(request: Request, id: string): Promise<Row> 
   if (!row) throw safeError('Version not found.', 404, 'not_found');
   if (row.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
+  if(session.period){
+    return withIdempotency(`${subject(session)}:pro-rescan:${id}`,request.headers.get('Idempotency-Key'),String(row.content_hash), async (owner) => {
+      await owner();
+      const result = await db().prepare(`INSERT OR IGNORE INTO career_rechecks(result_id,original,created,version_id,content_hash)
+        SELECT ?,?,unixepoch(),?,? WHERE (SELECT count(*) FROM career_rechecks WHERE original=?)<2
+        AND EXISTS(SELECT 1 FROM career_active WHERE ledger=?)
+        AND NOT EXISTS(SELECT 1 FROM career_rechecks WHERE result_id=?)`)
+        .bind(generateId('recheck'),row.analysis_id,id,row.content_hash,row.analysis_id,session.period!.ledger,row.analysis_id).run();
+      if(!result.meta?.changes && !await db().prepare('SELECT 1 FROM career_rechecks WHERE version_id=? AND content_hash=?').bind(id,row.content_hash).first()) throw safeError('No rechecks remaining.',403,'quota_exhausted');
+      return {id,scanId:row.analysis_id,status:'rescanned',diagnostic:buildDiagnostic(String(row.content_text)),usage:quotaDto(await usageRow(session)),lineage:{scanId:row.analysis_id,versionId:id}};
+    });
+  }
   return withIdempotency(`${subject(session)}:rescan:${id}`, request.headers.get('Idempotency-Key'), '{}', async (assertLeaseOwner, lease) => {
     await assertLeaseOwner();
     const reservationStatus = 104;
@@ -910,7 +955,7 @@ export async function createExport(request: Request, id: string): Promise<Row> {
 
     const now = nowIso();
     const expiresAt = new Date(Date.now() + EXPORT_TTL_MINUTES * 60_000).toISOString();
-    const subjectKey = subject(session);
+    const subjectKey = bucketKey(session);
     const response = {
       id: exportId,
       versionId: id,
@@ -1001,6 +1046,7 @@ export async function createExport(request: Request, id: string): Promise<Row> {
 export async function downloadExport(request: Request, id: string): Promise<Response> {
   const session = await resumeSession(request); const row = await db().prepare(`SELECT e.*, a.owner_session_id, a.owner_user_id, a.status AS scan_status FROM exports e JOIN analyses a ON a.id = e.analysis_id WHERE e.id = ? AND ${ownerWhere(session)[0]}`).bind(id, ownerWhere(session)[1]).first<Row>();
   if (!row) throw safeError('Export not found.', 404, 'not_found'); if (row.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted'); if (row.status !== 'ready' || row.revoked_at || Date.parse(String(row.expires_at)) <= Date.now()) throw safeError('Export is expired or revoked.', 403, 'export_unavailable');
-  const ledger = await db().prepare("SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?").bind(subject(session)).first<Row>(); if (ledger?.entitlement_status !== 'active') throw safeError('Pack entitlement is revoked.', 403, 'entitlement_revoked');
+  if(phaseThree()) await requireActivePack(session);
+  const ledger = await db().prepare("SELECT entitlement_status FROM resume_usage_ledger WHERE subject_key = ?").bind(bucketKey(session)).first<Row>(); if (ledger?.entitlement_status !== 'active') throw safeError('Pack entitlement is revoked.', 403, 'entitlement_revoked');
   const object = await bucket().get(String(row.r2_key)); if (!object) throw safeError('Export is unavailable.', 404, 'not_found'); return new Response(object.body, { headers: { 'Content-Type': row.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="resume.${row.format}"`, 'Cache-Control': 'no-store' } });
 }

@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:stripe-sandbox": "vitest run --config scripts/stripe-sandbox.config.mts",
     "preflight": "node scripts/preflight.mjs",
     "verify:routes": "node scripts/verify-route-manifest.mjs",
     "generate:sample-pdf": "vite-node scripts/generate-sample-report-pdf.ts",

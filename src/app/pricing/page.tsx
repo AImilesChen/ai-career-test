@@ -1,30 +1,45 @@
+import './plans.css';
+import './final.css';
+import {PricingExperience} from './PricingExperience';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AnalyticsEvent } from '@/components/AnalyticsEvent';
+import { phaseThree } from '@/lib/server/career-access';
 import { PricingCards } from '@/components/PricingCards';
 import { publicPageMetadata } from '@/lib/seo-metadata';
 import { pageSchema, serializeStructuredData } from '@/lib/structured-data';
 
-export const metadata: Metadata = publicPageMetadata({
+const proDescription = 'Compare the free career test and ATS resume checker, a $9.99 one-time career report and Career Pro at $19.99 per month. See scan limits and cancellation details.';
+export function generateMetadata(): Metadata {
+  return publicPageMetadata({
+  ...(phaseThree() ? {title:'Career Test Pricing & ATS Resume Tools',description:proDescription} : {
   title: 'Career Toolkit Pricing — Reports and Resume Tools',
   description: 'Compare the free Career Toolkit, the $9.99 Full Career Report, and the $19.99 Resume Direction Pack. One-time prices include tax.',
+  }),
   path: '/pricing',
   image: 'brand',
   withBrand: true,
 });
+}
 
 export default async function Pricing({
   searchParams,
 }: {
-  searchParams: Promise<{ assessment_id?: string }>;
+  searchParams: Promise<{ assessment_id?: string; from?: string }>;
 }) {
+  const pro = phaseThree();
   const query = await searchParams;
   const schema = pageSchema({
     type: 'WebPage',
     name: 'Career Toolkit Pricing',
-    description: 'Compare the free Career Toolkit and optional one-time paid reports and resume tools.',
+    description: pro ? proDescription : 'Compare the free Career Toolkit and optional one-time paid reports and resume tools.',
     path: '/pricing',
   });
+  if(pro) return <main id="main" className="pricing-route">
+    <script type="application/ld+json">{serializeStructuredData(schema)}</script>
+    <AnalyticsEvent name="pricing_view" />
+    <PricingExperience assessmentId={query.assessment_id} fromResume={query.from==="resume"}/>
+  </main>;
   return (
     <main id="main" className="public-v5-pricing-page">
       <script type="application/ld+json">{serializeStructuredData(schema)}</script>
@@ -33,7 +48,7 @@ export default async function Pricing({
         <div className="shell">
           <h1>Clear options. Start with the free test.</h1>
           <p>Take the 40-question assessment before deciding whether you need more detail.</p>
-          <PricingCards assessmentId={query.assessment_id} />
+          <PricingCards pro={pro} assessmentId={query.assessment_id} />
         </div>
       </section>
       <section className="section public-v5-sample-report">

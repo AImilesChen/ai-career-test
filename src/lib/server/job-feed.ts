@@ -1,3 +1,4 @@
+import { membership } from './career-access';
 import { env } from './env';
 
 const attribution = { label: 'Powered by Adzuna', url: 'https://www.adzuna.com/' };
@@ -272,8 +273,8 @@ export function buildJobFeedRecommendation(resultJson: unknown, legacyMatches: u
 }
 
 export async function loadJobFeed(userId: string, assessmentId: string, page = 1, db: Db = env().DB) {
-  const access = await db.prepare(`SELECT 1 ok FROM orders WHERE user_id = ? AND assessment_id = ? AND status = 'fulfilled' AND entitlement = 'active' AND plan IN ('report','resume') AND EXISTS (SELECT 1 FROM assessments a WHERE a.id=orders.assessment_id AND a.user_id=orders.user_id) LIMIT 1`).bind(userId, assessmentId).first();
-  if (!access) return { access: 'locked' as const, status: 'unavailable' as const, reason: 'configuration_missing' as const, jobs: [], attribution };
+  const access = await db.prepare(`SELECT 1 ok,id FROM orders WHERE user_id = ? AND assessment_id = ? AND status = 'fulfilled' AND entitlement = 'active' AND plan IN ('report','resume') AND EXISTS (SELECT 1 FROM assessments a WHERE a.id=orders.assessment_id AND a.user_id=orders.user_id) ORDER BY (substr(id,1,9)='included_') LIMIT 1`).bind(userId, assessmentId).first();
+  if (!access || (String(access.id).startsWith('included_') && !(await membership(userId)))) return { access: 'locked' as const, status: 'unavailable' as const, reason: 'configuration_missing' as const, jobs: [], attribution };
   const assessment = await db.prepare('SELECT matches, result_json FROM assessments WHERE id = ? AND user_id = ?').bind(assessmentId, userId).first();
   const careers = parseCareers(assessment?.matches);
   const recommendation = buildJobFeedRecommendation(assessment?.result_json, assessment?.matches);

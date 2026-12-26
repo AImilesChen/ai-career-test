@@ -44,6 +44,7 @@ export function validateReportProviderConfig(environment: ReportProviderEnvironm
 }
 
 export function resolveReportProviderConfig(environment: ReportProviderEnvironment): ReportProviderConfig {
+  if ('CAREER_PRO_SANDBOX' in environment && environment.CAREER_PRO_SANDBOX==='1') throw Error('sandbox_model_disabled');
   const validation = validateReportProviderConfig(environment);
   if (!validation.ok) throw new Error(validation.error);
   return validation.config;

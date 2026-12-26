@@ -325,8 +325,13 @@ describe('paid lifecycle on migrated SQLite with foreign keys', () => {
     fixture();
     order('o', 'report');
     order('up', 'report_to_resume_addon', true);
-    await recordIneligibleAddonPayment('up', 'outside_window');
-    await recordIneligibleAddonPayment('up', 'replay');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await recordIneligibleAddonPayment('up', 'outside_window');
+      await recordIneligibleAddonPayment('up', 'replay');
+    } finally {
+      vi.useRealTimers();
+    }
     expect(one("SELECT COUNT(*) AS n FROM refund_outbox WHERE order_id='up'")?.n).toBe(1);
     expect(one('SELECT COUNT(*) AS n FROM resume_credit_lots')?.n).toBe(0);
   });

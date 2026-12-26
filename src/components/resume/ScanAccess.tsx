@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 export type ScanAccess = {
+  v3?:boolean;member?:boolean;signedIn?:boolean;resets?:string;
   paid: boolean; free: boolean; review?: boolean; remaining?: number; edits?: number;
   scans: Array<{id: string; created: string; expires: string; version?: string}>;
 };
@@ -42,6 +43,12 @@ export function ScanHistory({access}: {access: ScanAccess | null | undefined}) {
 }
 
 export function scanCost(access: ScanAccess) {
+  if(access.v3){
+    const reset=access.resets?new Date(access.resets).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'';
+    if(access.member)return `Career Pro · ${access.remaining} scans and ${access.edits} edits remaining · Period ends ${reset} UTC`;
+    if(!access.paid && access.signedIn)return `${access.remaining} of 5 free scans left · Resets ${reset} UTC`;
+    if(!access.signedIn&&!access.free)return access.scans.length ? 'Your free resume review is ready.' : 'You’ve used your guest scan.';
+  }
   if (access.paid) return access.remaining ? 'This scan uses 1 credit · ' + access.remaining + ' remaining.' : 'No complete scan credits remaining.';
   return access.free ? 'Your first basic scan is free. No career test required.' : 'Your free basic scan has been used.';
 }

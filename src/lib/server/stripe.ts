@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { proEvent } from './career-billing';
 import { env } from './env';
 import {
   auditOrderUpdate,
@@ -42,11 +43,15 @@ export async function handleStripeWebhook(payload: string, signature: string): P
   const stripe = getStripeClient();
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(payload, signature, config.webhookSecret);
+    event = await stripe.webhooks.constructEventAsync(payload, signature, config.webhookSecret, undefined, Stripe.createSubtleCryptoProvider());
   } catch (error) {
     throw new Error(`Webhook signature verification failed: ${(error as Error).message}`);
   }
 
+  if (e.CAREER_PRO_SANDBOX === '1' && config.mode === 'test' && event.livemode !== false) {
+    throw new Error('sandbox_event_required');
+  }
+  if (config.mode === 'live' && event.livemode !== true) throw Error('live_event_required');
   const claimed = await beginWebhookEvent(e.DB, event.id, event.type);
   if (!claimed) return { status: 'duplicate', orderId: null };
   try {
@@ -61,6 +66,7 @@ export async function handleStripeWebhook(payload: string, signature: string): P
 }
 
 async function processStripeEvent(stripe: Stripe, event: Stripe.Event): Promise<{ status: string; orderId: string | null }> {
+  if(await proEvent(stripe,event))return {status:'subscription',orderId:null};
   const safeAudit = { eventId: event.id, eventType: event.type };
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object as Stripe.Checkout.Session;

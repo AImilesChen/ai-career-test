@@ -835,3 +835,21 @@ body:has(.ats-entry) .feedback-trigger {
     gap: 4px;
   }
 }
+
+.entry-form .entry-access .recent-result {
+  grid-area: auto;
+  justify-self: center;
+  justify-content: center;
+  background: #006747;
+  color: white;
+  font-size: 16px;
+  white-space: nowrap;
+  border-radius: 32px;
+  min-height: 52px;
+  padding: 12px clamp(12px, 4vw, 26px);
+  text-decoration: none;
+}
+.entry-form .entry-access .recent-result:hover { background: #004f35; }
+.entry-access:has(.recent-result) { padding-inline: 0; }
+.entry-access .recent-result + small { font-size: 14px; color: #465f54; }
+.entry-access .recent-result ~ a { margin-top: 10px; font-size: 15px; text-wrap: balance; }

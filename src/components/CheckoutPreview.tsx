@@ -309,7 +309,8 @@ export function CheckoutPreview({
           <PaidReportPanel assessmentId={order.assessmentId} autoStart />
         </div>
 
-        {!directPack && addonEligible && (
+        {!directPack && process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && <Link className="btn btn-secondary" href="/workspace?tab=membership">Check Career Pro pricing</Link>}
+        {!directPack && process.env.NEXT_PUBLIC_PRO_PREVIEW!=='1' && addonEligible && (
           <section className="checkout-delivery-next">
             <div>
               <p className="eyebrow">Optional next step</p>
@@ -340,7 +341,7 @@ export function CheckoutPreview({
         {order?.assessmentId && order.status === 'fulfilled' && resumeOrder && (
           <p><Link className="btn btn-primary" href="/growth">Activate your 90-day plan</Link></p>
         )}
-        {addonEligible && (
+        {process.env.NEXT_PUBLIC_PRO_PREVIEW!=='1' && addonEligible && (
           <div className="notice">
             <strong>Upgrade to Resume Direction Pack — $10</strong>
             <p>Add 4 complete ATS scans, 3 tailoring uses, and 5 ATS exports to this assessment within 30 days. Each scan can use a different resume and an optional job description. Your total across both purchases stays $19.99. Activate the included 90-day Career Growth plan to use the private builders, interview tools, and Negotiation Planner. This does not add another report or another Career Coach quota.</p>

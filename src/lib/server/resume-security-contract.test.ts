@@ -71,7 +71,8 @@ describe('resume backend safety contract', () => {
     for (const marker of ['owner_user_id', 'owner_session_id', 'checksum_mismatch', 'idempotency_mismatch', 'legal_hold', 'export_in_progress', "entitlement_status = 'active'", 'consumeResumeScanAllowance', 'releaseResumeScanAllowance', 'withResumeScanAllowance', "status = 'deleted'"]) {
       expect(service).toContain(marker);
     }
-    expect(service).toContain('return withResumeScanAllowance(session, async (allocation) => {');
+    expect(service).toContain('const run = async (allocation: ResumeScanAllocation) => {');
+    expect(service).toMatch(/return withResumeScanAllowance\(session,\s*run,\s*lease\);/);
   });
   it('keeps canonical nested names and rejects historical hyphenated routes', () => {
     expect(read('docs/stage07-prd-v2.2-final-v4-coverage-matrix.md')).toContain('POST /v1/resume/scans');

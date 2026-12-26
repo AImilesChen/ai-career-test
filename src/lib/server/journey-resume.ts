@@ -5,6 +5,7 @@ import { constantTimeEqual } from './crypto';
 import { env } from './env';
 import { journeyJson, publicJourneyEnabled, requireJourneyAccess, type JourneyDb } from './journey';
 import { getCsrfTokenFromHeader } from './session';
+import { membership } from './career-access';
 import { generateResumePolish } from './resume-polish';
 
 type Row = Record<string, unknown>;
@@ -20,7 +21,7 @@ const db = () => env().DB as JourneyDb;
 const now = () => new Date().toISOString();
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`;
 const RESUME_ID = /^[A-Za-z][A-Za-z0-9_-]{7,179}$/;
-function fail(code: 'RESOURCE_NOT_FOUND' | 'VERSION_CONFLICT' | 'INVALID_STATE_TRANSITION' | 'IDEMPOTENCY_KEY_REQUIRED' | 'JSON_REQUIRED', status: number): never {
+function fail(code: 'QUOTA_EXHAUSTED' | 'RESOURCE_NOT_FOUND' | 'VERSION_CONFLICT' | 'INVALID_STATE_TRANSITION' | 'IDEMPOTENCY_KEY_REQUIRED' | 'JSON_REQUIRED', status: number): never {
   throw new JourneyError(code, status);
 }
 
@@ -647,6 +648,8 @@ export async function polishResumeDraft(request: Request, projectId: string): Pr
     const expanded = expandResumePolishEvidence(evidence.results);
     if (!expanded.source.length) fail('INVALID_STATE_TRANSITION', 422);
     if (expanded.source.length > 100) fail('INVALID_STATE_TRANSITION', 422);
+    const pro=await membership(session.userId);
+    if(pro && !(await db().prepare('SELECT 1 FROM resume_usage_ledger WHERE subject_key=? AND tailoring_used<tailor_cap').bind(pro.ledger).first())) fail('QUOTA_EXHAUSTED',403);
     const generated = await generateResumePolish(expanded.source, env());
     const at = now();
     const writeToken = id('resume_polish');
@@ -663,6 +666,9 @@ export async function polishResumeDraft(request: Request, projectId: string): Pr
       db().prepare(`DELETE FROM resume_suggestions_v2 WHERE project_id=? AND user_id=? AND EXISTS
         (SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND version=? AND draft_write_token=?)`).bind(projectId, session.userId, projectId, session.userId, nextVersion, writeToken),
     ];
+    if(pro && suggestions.length) statements.push(db().prepare(`UPDATE resume_usage_ledger SET tailoring_used=tailoring_used+1, updated_at=?
+      WHERE subject_key=? AND EXISTS(SELECT 1 FROM resume_projects_v2 WHERE id=? AND user_id=? AND draft_write_token=?)`)
+      .bind(at,pro.ledger,projectId,session.userId,writeToken));
     for (const item of suggestions) {
       statements.push(db().prepare(`INSERT INTO resume_suggestions_v2
         (id,project_id,user_id,suggestion_text,evidence_ids_json,decision,version,created_at,updated_at)

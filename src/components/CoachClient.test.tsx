@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoachClient } from './CoachClient';
 
@@ -211,7 +211,8 @@ describe('CoachClient guided start', () => {
     expect(input).toHaveValue('Can you give me an example?');
     fireEvent.click(screen.getByRole('button', { name: 'Try follow-up again' }));
 
-    expect(await screen.findByRole('heading', { name: 'Your follow-up guidance' })).toHaveFocus();
+    const heading = await screen.findByRole('heading', { name: 'Your follow-up guidance' });
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText('Follow-up used')).toBeInTheDocument();
     const firstHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
     const retryHeaders = fetchMock.mock.calls[2][1]?.headers as Record<string, string>;

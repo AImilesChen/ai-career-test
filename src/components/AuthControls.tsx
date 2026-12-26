@@ -96,6 +96,7 @@ export function AuthControls({ compact = false }: { compact?: boolean }) {
               <span>Signed in as {displayName}</span>
               <small>{user.email}</small>
               {compact && <Link href="/workspace">My reports</Link>}
+              {process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'&&<Link href="/workspace?tab=membership" onClick={()=>setAccountOpen(false)}>Membership &amp; billing</Link>}
               {capabilities?.fullSiteAdmin && <Link href="/admin">Admin Console</Link>}
               {capabilities?.blog.canView && <Link href="/admin/blog">Blog CMS</Link>}
               {(capabilities?.blog.roles.includes('editor') || capabilities?.blog.roles.includes('admin')) && <Link href="/admin/blog/posts/new">New article</Link>}

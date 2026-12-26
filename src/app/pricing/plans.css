@@ -1,0 +1,83 @@
+.plan-page{font:17px/1.5 SiteDM,Arial,sans-serif;color:var(--career-ink);background:var(--career-surface)}
+.plan-hero{background:var(--career-paper);isolation:isolate;position:relative;padding:clamp(26px,3.3vw,58px) 0 clamp(105px,11vw,210px)}
+.plan-hero:before{content:'';position:absolute;inset:0;background:url(/home/bridge.webp) center bottom -6vw/100% auto no-repeat;z-index:-1;pointer-events:none}
+.plan-wrap,.plan-info{width:min(91%,1152px);margin:auto}
+.plan-hero h1,.plan-info h2,.plan-card h2{font:800 clamp(44px,4.6vw,68px)/1.1 SiteDM,Arial,sans-serif;letter-spacing:-.05em;color:inherit;text-align:center;margin:0}
+.plan-hero h1 span{position:relative;display:inline-block}
+.plan-hero h1 svg{position:absolute;width:102%;height:.18em;top:98%;left:-1%}
+.plan-lead{font-size:clamp(17px,1.45vw,21px);margin:20px auto 38px;color:var(--career-text);text-align:center;text-wrap:balance}
+.plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,1.6vw,24px)}
+.plan-switch{display:none}
+.plan-card{background:var(--career-surface);border-radius:24px;border:1px solid #cddfce;padding:clamp(20px,2vw,32px);display:flex;flex-direction:column;align-items:stretch;position:relative;box-shadow:0 8px 25px #123a2410;min-width:0}
+.plan-card h2{font-size:clamp(23px,2vw,29px);text-align:left;margin-top:14px}
+.plan-art{width:86px;height:62px;align-self:flex-start;margin-left:-6px}
+.plan-card .plan-intro{font-size:16px;margin:7px 0 21px;color:var(--career-text)}
+.plan-grid .plan-pro{background:#eff6e9;border:2px solid var(--career-action);padding:calc(clamp(20px,2vw,32px) - 1px);box-shadow:0 10px 32px #153e2817}
+.plan-pro:before{content:"";position:absolute;right:-28px;top:-26px;width:48px;height:50px;background:linear-gradient(#f77a2c 0 0) 4px 5px/3px 17px,linear-gradient(30deg,transparent 41%,#f77a2c 42% 54%,transparent 55%) 23px 30px/18px 10px,linear-gradient(112deg,transparent 44%,#f77a2c 45% 56%,transparent 57%) 15px 9px/20px 20px;background-repeat:no-repeat;transform:rotate(21deg)}
+.plan-card .plan-cost{padding-bottom:20px;border-bottom:1px solid #cfdecf}
+.plan-card .plan-list{flex:1}
+.plan-card .plan-action{width:100%;margin-top:0}
+.plan-trust{font-size:14px;text-align:center;color:#21493b;display:flex;align-items:center;justify-content:center;gap:6px;margin:23px auto 0;background:var(--career-paper);border-radius:24px;padding:6px 13px;width:fit-content}
+.plan-trust svg,.plan-info svg{width:20px;height:20px;flex:none}
+.plan-info{display:grid;grid-template-columns:2fr 3fr;gap:10%;padding:80px 0 96px}
+.plan-info h2{font-size:clamp(32px,3.1vw,45px);text-align:left}
+.plan-info p{margin:14px 0 20px;color:var(--career-text);line-height:1.65}
+.plan-info a{color:var(--career-action);font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.plan-info>div:first-child a{display:flex;align-items:center;gap:7px;min-height:44px}
+.plan-info details{border-top:1px solid var(--career-line)}
+.plan-info details:last-child{border-bottom:1px solid var(--career-line)}
+.plan-info summary{display:flex;align-items:center;justify-content:space-between;font-size:19px;gap:20px;font-weight:700;cursor:pointer;padding:20px 0;list-style:none}
+.plan-info summary::-webkit-details-marker{display:none}
+.plan-info summary:after{content:'+';font-size:25px;line-height:1;font-weight:500;color:var(--career-action)}
+.plan-info details[open] summary:after{content:'−'}
+.plan-info details p{margin-top:0}
+@media(min-width:901px) and (max-width:1170px){.plan-intro{min-height:48px}}
+@media(max-width:900px){
+ .plan-wrap,.plan-info{width:min(91%,540px)}
+ .plan-grid,.plan-info{grid-template-columns:minmax(0,1fr);gap:28px}
+ .plan-hero{padding:24px 0 max(82px,14vw)}
+ .plan-hero:before{background-size:auto max(145px,30vw);background-position:center bottom -18px}
+ .plan-hero h1{font-size:clamp(32px,9vw,48px)}
+ .plan-lead{margin:15px auto 20px;font-size:16px}
+ .plan-switch{display:grid;grid-template-columns:.87fr 1fr 1.27fr;background:#e8efe3;padding:4px;border-radius:17px;gap:2px;margin-bottom:16px}
+ .plan-switch button{font:600 14px/1.3 SiteDM,Arial,sans-serif;color:#36564b;cursor:pointer;border-radius:13px;padding:9px 0;background:transparent;border:none}
+ .plan-switch button[aria-pressed=true]{background:var(--career-surface);color:var(--career-action);box-shadow:0 2px 7px #09362520;outline:1px solid #92bea3}
+ .plan-switch strong{display:block;font-size:15px}
+ .plan-grid[data-selected=free] :is(.plan-report,.plan-pro),.plan-grid[data-selected=report] :is(.plan-free,.plan-pro),.plan-grid[data-selected=pro] :is(.plan-free,.plan-report),.plan-pro:before{display:none}
+ .plan-card h2{margin-top:0;font-size:26px}
+ .plan-card .plan-intro{margin:7px 0 14px;max-width:76%;font-size:15px}
+ .plan-art{position:absolute;right:16px;top:15px;width:20%}
+ .plan-grid .plan-card .plan-list{margin:16px 0;gap:9px}
+ .plan-card .plan-cost{padding-bottom:14px}
+ .plan-info{padding:42px 0 54px}
+ .plan-info summary{font-size:17px}
+ .plan-trust{font-size:13px;margin-top:12px}
+}
+@media(max-width:375px){.plan-card h2{font-size:22px}.plan-art{width:16%;top:5px;right:12px}.plan-trust{font-size:12px;padding:5px}.plan-switch button,.plan-switch strong{font-size:13px}}
+
+body:has(.plan-page) .feedback-trigger{position:static;margin:18px auto;display:flex}
+@media(min-width:901px){
+ .plan-hero{padding-top:clamp(20px,2vw,34px)}
+ .plan-hero h1{font-size:clamp(44px,4.3vw,60px)}
+ .plan-lead{margin:16px auto 30px}
+ .plan-card{padding:24px}
+ .plan-grid .plan-pro{padding:23px}
+ .plan-card .plan-art{position:absolute;right:18px;top:14px;width:67px;height:58px}
+ .plan-card h2{margin:4px 0 0;font-size:clamp(22px,1.87vw,27px)}
+ .plan-card .plan-intro{min-height:0;margin:6px 0 19px;font-size:15px}
+ .plan-grid .plan-card .plan-list{gap:10px;margin:18px 0 17px}
+ .plan-card .plan-cost{padding-bottom:17px}
+ .plan-trust{margin-top:15px}
+}
+@media(min-width:901px) and (max-width:1150px){
+ .plan-card{padding:18px}
+ .plan-grid .plan-pro{padding:17px}
+ .plan-card .plan-art{width:50px;top:6px;right:10px}
+ .plan-card h2{font-size:21px}
+ .plan-grid .plan-card .plan-list{font-size:15px;gap:8px}
+ .plan-page .plan-grid .plan-action{padding:10px;font-size:15px}
+}
+@media(max-width:900px){
+ .plan-grid .plan-card .plan-list{font-size:15px}
+ .plan-grid .plan-card .plan-terms{margin-top:0}
+}

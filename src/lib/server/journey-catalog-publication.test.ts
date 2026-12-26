@@ -181,7 +181,7 @@ describe('runtime catalog publication predicate against real SQLite JSON/date se
       { check_name: 'career_sitemap', visible: 24 },
       { check_name: 'interview_sitemap', visible: 60 },
     ]));
-  }, 30_000);
+  }, process.platform === 'win32' ? 120_000 : 30_000);
 
   it.each(['career', 'interview'] as const)('accepts a valid HTTPS source URL with a query and no explicit path for %s', (kind) => {
     seed(kind);

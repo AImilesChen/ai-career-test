@@ -1,5 +1,10 @@
 import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_PRO_PREVIEW: ((process.env.CAREER_PRO_SANDBOX === '1' && process.env.STRIPE_MODE === 'test') ||
+      (process.env.CAREER_PRO_LIVE === '1' && process.env.STRIPE_MODE === 'live')) ? '1' : '0',
+    NEXT_PUBLIC_PRO_TEST: process.env.CAREER_PRO_SANDBOX === '1' && process.env.STRIPE_MODE === 'test' ? '1' : '0',
+  },
   async headers() {
     const contentSecurityPolicy = [
       "default-src 'self'",
@@ -56,6 +61,7 @@ const nextConfig: NextConfig = {
       { source: '/v1/auth/google/callback', destination: '/api/v1/auth/google/callback' },
       { source: '/v1/auth/google/start', destination: '/api/v1/auth/google/start' },
       { source: '/v1/auth/session', destination: '/api/v1/auth/session' },
+      { source: '/v1/membership', destination: '/api/v1/membership' },
       { source: '/v1/workspace', destination: '/api/v1/workspace' },
       { source: '/v1/workspace/resume', destination: '/api/v1/workspace/resume' },
       { source: '/v1/workspace/access', destination: '/api/v1/workspace/access' },

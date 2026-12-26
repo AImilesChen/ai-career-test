@@ -59,8 +59,10 @@ export function Footer() {
           <Link href="/support" prefetch={false}>Support center</Link>
           <a href="mailto:support@aicareertest.work">support@aicareertest.work</a>
           <button className="footer-link-button" type="button" onClick={openCookieChoices}>Cookie choices</button>
-          <span>One-time purchases only</span>
-          <span>No automatic renewal</span>
+          {process.env.NEXT_PUBLIC_PRO_PREVIEW === '1' ? <>
+            <span>Single reports are one-time purchases</span>
+            <span>Career Pro renews monthly until canceled</span>
+          </> : <><span>One-time purchases only</span><span>No automatic renewal</span></>}
         </section>
       </div>
       <div className="shell footer-bottom">

@@ -1,3 +1,4 @@
+import { membership } from './career-access';
 import { env } from '@/lib/server/env';
 import { requireSession } from '@/lib/server/session';
 import {
@@ -177,7 +178,7 @@ async function eligibleOrders(userId: string): Promise<EligibleOrder[]> {
   return result.results;
 }
 
-function orderDays(order: EligibleOrder): 30 | 90 { return order.plan === 'report' ? 30 : 90; }
+function orderDays(order: EligibleOrder): 30 | 90 { return order.plan === 'report' && !order.id.startsWith('included_') ? 30 : 90; }
 
 export function growthPlanSourceOrder(order: Pick<EligibleOrder, 'id' | 'plan' | 'original_order_id'>): string {
   if (order.plan !== 'report_to_resume_addon') return order.id;
@@ -228,13 +229,15 @@ async function pickGrowthContext(userId: string, timezone?: string, activate = f
     JOIN orders o ON o.id=ga.source_order_id AND o.user_id=ga.user_id
     WHERE ga.user_id=? AND ga.expiry_at>? AND o.status='fulfilled' AND o.entitlement='active'
     ORDER BY ga.duration_days DESC,ga.activated_at DESC LIMIT 1`).bind(userId, now).first<Activation>();
-  if (active) {
+  if (active && (!active.source_order_id.startsWith('included_') || await membership(userId))) {
     if (assessmentId && String(active.source_assessment_id) !== assessmentId) error('GROWTH_ASSESSMENT_MISMATCH', 409);
     const order = orderFromActivation(active);
     return { order, activation: active, careers: careerChoices(order.matches), allowance: active.duration_days as 30 | 90, newActivation: false };
   }
 
-  const orders = await eligibleOrders(userId);
+  const eligible = await eligibleOrders(userId);
+  const orders = eligible.some(o => o.id.startsWith('included_')) && !await membership(userId)
+    ? eligible.filter(o => !o.id.startsWith('included_')) : eligible;
   if (!orders.length) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
   const firstUnactivated = assessmentId ? orders.find((order) => String(order.assessment_id) === assessmentId) : orders[0];
   if (!firstUnactivated) error('GROWTH_ASSESSMENT_MISMATCH', 409);
@@ -406,7 +409,7 @@ function assertPlanWritable(row: Row): void {
 }
 
 async function ensureOrderStillActive(userId: string, orderId: string): Promise<void> {
-  if (!orderId) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
+  if (!orderId || (orderId.startsWith('included_') && !(await membership(userId)))) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
   const row = await database().prepare(`SELECT 1 ok FROM orders WHERE user_id=? AND id=? AND status='fulfilled' AND entitlement='active' AND plan IN ('report','resume','report_to_resume_addon') LIMIT 1`).bind(userId, orderId).first<Row>();
   if (!row) error('GROWTH_ENTITLEMENT_INACTIVE', 403);
 }
@@ -434,6 +437,9 @@ export async function listGrowthPlans(request: Request) {
   await rateLimit(session.userId, 'plans_read', 120, 60);
   const rows = await database().prepare(`SELECT p.* FROM growth_action_plans p JOIN orders o ON o.id=p.source_order_id AND o.user_id=p.user_id
     WHERE p.user_id=? AND o.status='fulfilled' AND o.entitlement='active' AND p.status NOT IN ('deleted','deletion_requested') ORDER BY p.created_at DESC`).bind(session.userId).all<Row>();
+  if (rows.results.some(r => String(r.source_order_id).startsWith('included_')) && !await membership(session.userId)) {
+    rows.results = rows.results.filter(r => !String(r.source_order_id).startsWith('included_'));
+  }
   let context: Awaited<ReturnType<typeof pickGrowthContext>> | null = null;
   try { context = await pickGrowthContext(session.userId); } catch (caught) {
     if (!(caught instanceof GrowthError) || caught.code !== 'GROWTH_ENTITLEMENT_INACTIVE' || !rows.results.length) throw caught;

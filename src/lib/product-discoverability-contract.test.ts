@@ -32,10 +32,13 @@ describe('product discoverability and offer contract', () => {
     const home = source('src/components/HomepageSections.tsx');
     const footer = source('src/components/Footer.tsx');
     const result = source('src/components/ResultView.tsx');
-    expect(header).toContain('/resume-templates');
+    expect(header).toContain("from './navigation'");
+    expect(header).toContain('resourceGroups.map');
+    const links = source('src/components/navigation.ts');
+    expect(links).toContain("href: '/resume-templates'");
     expect(home).toContain('/resume-templates');
     for (const route of ['/careers', '/interview-prep']) {
-      expect(header).toContain(route);
+      expect(links).toContain(`href: '${route}'`);
       expect(home).toContain(route);
       expect(footer).toContain(route);
       expect(result).toContain(route);
@@ -47,12 +50,13 @@ describe('product discoverability and offer contract', () => {
 
   it('keeps the desktop and mobile navigation breakpoint aligned to prevent header overflow', () => {
     const header = source('src/components/Header.tsx');
-    const css = source('src/app/globals.css');
-    expect(header).toContain("matchMedia('(min-width: 1280px)')");
-    expect(css).toContain('@media(max-width:1279px)');
-    expect(css).toContain('.career-resources-popover');
-    expect(css).toContain('width:min(1040px,calc(100vw - 32px))');
-    expect(css).toContain('grid-template-columns:.85fr 1.25fr .9fr');
+    const css = source('src/components/site-navigation.css');
+    expect(header).toContain("import './site-navigation.css'");
+    expect(header).toContain("matchMedia('(min-width: 1060px)')");
+    expect(css).toMatch(/@media \(max-width: 1059px\)\s*\{\s*\.site-links\s*\{\s*display: none/);
+    expect(css).toContain('width: min(100%, 840px)');
+    expect(css).toContain('grid-template-columns: repeat(3, 1fr)');
+    expect(css).toContain('width: min(92vw, 390px)');
   });
 
   it('uses workspace chrome for every nested private tool route', () => {

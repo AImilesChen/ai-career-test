@@ -1,3 +1,4 @@
+import { membership } from './career-access';
 import { env } from './env';
 import { requireSession, type Session } from './session';
 import { getResumePackWorkspaceAccess, type WorkspaceAccessDb } from './workspace-access';
@@ -65,6 +66,7 @@ export async function getResumeDirectionPackAccess(
   userId: string,
   at = new Date().toISOString(),
 ): Promise<{ state: ResumeDirectionPackAccess; direct: boolean; planDays: 0 | 30 | 90 }> {
+  if(await membership(userId)) return { state:'active',direct:true,planDays:90 };
   const access = await getResumePackWorkspaceAccess(db as unknown as WorkspaceAccessDb, userId, new Date(at));
   const state: ResumeDirectionPackAccess = access.access === 'active' ? 'active' : access.access === 'activation_required' ? 'activation_required' : 'required';
   return { state, direct: state !== 'required', planDays: state === 'active' ? 90 : 0 };

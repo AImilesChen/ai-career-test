@@ -1,3 +1,4 @@
+import { phaseThree } from './career-access';
 import { env } from './env';
 import { generateId } from './crypto';
 import { revokeCoachForOrder } from './coach-revocation';
@@ -26,6 +27,8 @@ export function reportFailureTransition(attempt: number, refundExists: boolean, 
 
 type Db = ReturnType<typeof env>['DB'];
 export async function getAddonEligibility(userId: string, assessmentId: string, originalOrderId: string, now = Date.now(), db: Db = env().DB) {
+  if(originalOrderId.startsWith('included_'))return {eligible:false as const,code:'ALREADY_OWNED' as const};
+  if(phaseThree() && await db.prepare("SELECT 1 FROM career_checkout WHERE upgrade_order=? AND state<>'expired'").bind(originalOrderId).first()) return {eligible:false as const,code:'ALREADY_OWNED' as const};
   const row = await db.prepare(`SELECT id, user_id, assessment_id, status, entitlement, fulfilled_at FROM orders WHERE id = ? AND plan = 'report'`).bind(originalOrderId).first();
   const result = addonEligibility(row ? { ownerId: row.user_id, assessmentId: row.assessment_id, status: row.status, entitlement: row.entitlement, fulfilledAt: row.fulfilled_at } : null, userId, assessmentId, now);
   if (!result.eligible) return result;
@@ -36,8 +39,8 @@ export async function recordIneligibleAddonPayment(orderId: string, reason: stri
   const now = new Date().toISOString();
   await db.batch([
     db.prepare("UPDATE orders SET status='paid', entitlement='revoked', refund_status='pending', updated_at=? WHERE id=? AND plan='report_to_resume_addon' AND status IN ('checkout_pending','processing','failed') AND entitlement<>'active'").bind(now, orderId),
-    db.prepare("INSERT OR IGNORE INTO refund_outbox (id,order_id,reason,status,attempts,created_at,updated_at) SELECT ?,?,?,'pending',0,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE id=? AND status='paid' AND entitlement='revoked' AND refund_status='pending' AND updated_at=?)")
-      .bind(generateId('rfnd'), orderId, reason.slice(0, 100), now, now, orderId, now),
+    db.prepare("INSERT OR IGNORE INTO refund_outbox (id,order_id,reason,status,attempts,created_at,updated_at) SELECT ?,?,?,'pending',0,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE id=? AND status='paid' AND entitlement='revoked' AND refund_status='pending' AND updated_at=?) AND NOT EXISTS (SELECT 1 FROM refund_outbox WHERE order_id=?)")
+      .bind(generateId('rfnd'), orderId, reason.slice(0, 100), now, now, orderId, now, orderId),
   ]);
 }
 

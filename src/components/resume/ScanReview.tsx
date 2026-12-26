@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { resumeApi, type EvidenceItem, type ResumeScan } from '@/lib/resume-api';
 import { useSessionState } from '../SessionProvider';
 import { ScanIcon as Icon } from './ScanIcon';
+import { FreeReview } from './FreeReview';
 import { ScanPurchase } from './ScanPurchase';
 import type { ScanAccess } from './ScanAccess';
 import './scan-review.css';
@@ -109,6 +110,7 @@ export function ScanReview({
   const [excerpt, setExcerpt] = useState<EvidenceItem>();
   const dialog = useRef<HTMLDialogElement>(null);
   const modern = scan.scoreKind === 'structure';
+  const enhanced=!!access?.v3 && modern && !!scan.recheck;
   const job = scan.jobDescriptionStatus === 'AVAILABLE';
   const rows = scan.evidence || [];
   const required = rows.filter((r) => r.importance === 'required' && r.kind === 'skill');
@@ -132,7 +134,7 @@ export function ScanReview({
   const description = !modern ? (
     'Your saved scan and its original findings.'
   ) : !job ? (
-    'A structure review without a target job.'
+    enhanced && scan.structure ? `We found ${scan.structure.sections.length} sections and ${scan.structure.bullets} bullet points. Your score measures resume structure only.` : 'A structure review without a target job.'
   ) : required.length ? (
     <>
       Your resume shows experience with{' '}
@@ -166,11 +168,11 @@ export function ScanReview({
         {job ? 'Job requirements' : 'Diagnostics'}
       </a>
       <a href="#sample" onClick={close}>
-        Sample edit
+        {enhanced?'Score details':'Sample edit'}
       </a>
     </>
   );
-  const purchase = (
+  const purchase = access?.v3 ? <Link className="cta" href="/pricing">Compare plans <Icon name="ArrowRight"/></Link> : (
     <button className="cta" onClick={() => setView('pack')}>
       Tailor my resume{session && !session.user ? ' · $19.99' : ''}
       <Icon name="ArrowRight" />
@@ -178,7 +180,7 @@ export function ScanReview({
   );
   const version = access?.scans.find((r) => r.id === scan.id)?.version;
   return (
-    <main id="main" className="atsReview" data-clarity-mask="true">
+    <main id="main" className={enhanced?'atsReview compactReview':'atsReview'} data-clarity-mask="true">
       <div className="hero" id="overview">
         <header className="wrap">
           <Link className="logo" href="/">
@@ -260,7 +262,9 @@ export function ScanReview({
             </div>
           </section>
           <div className="actions">
-            {free ? (
+            {enhanced && free ? <>
+              <a className="cta" href={!job && !scan.recheck?.child?'#compare-job':'#resume-evidence-map'}>{!job && !scan.recheck?.child?'Compare with a job':'Review findings'} <Icon name="ArrowDown"/></a>
+              <a href="#sample">See score details</a></> : free ? (
               purchase
             ) : access?.review ? (
               <p>
@@ -275,7 +279,7 @@ export function ScanReview({
             ) : (
               <p>Checking access…</p>
             )}
-            {free && (
+            {free && !enhanced && (
               <a href="#sample">
                 See a sample edit <Icon name="ArrowDown" />
               </a>
@@ -348,11 +352,12 @@ export function ScanReview({
                 </details>
               ))
             : legacy}
-          {modern && !rows.length && !scan.issues?.length && (
+          {enhanced && !job && !scan.issues?.length && <p>No missing-section or contact warnings. See the breakdown for ways to improve clarity.</p>}
+          {modern && (!enhanced||job) && !rows.length && !scan.issues?.length && (
             <p>{job ? 'No job requirements to display.' : 'No structural issues flagged.'}</p>
           )}
         </section>
-        <section id="sample">
+        {enhanced ? <FreeReview scan={scan} paid={!!paid}/> : <section id="sample">
           <h2>Sample edit</h2>
           <p>Example only. Keep your own facts and figures.</p>
           <div className="edits">
@@ -370,7 +375,7 @@ export function ScanReview({
               Back to my review
             </a>
           ) : null}
-        </section>
+        </section>}
         {management}
       </div>
       <footer className="wrap">

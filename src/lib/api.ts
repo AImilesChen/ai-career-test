@@ -43,6 +43,7 @@ export type ReportJob = {
 export type ReportDownload = { url: string; expiresAt: string };
 export type WorkspaceCapabilityState = 'available' | 'empty' | 'needs_prerequisite' | 'in_progress' | 'quota_exhausted' | 'temporarily_unavailable' | 'expired' | 'refunded' | 'locked';
 export type WorkspaceAccess = {
+  careerPro?: boolean;
   atsReviewRequired?: boolean;
   atsRemaining?: { scans: number; tailoring: number; exports: number };
   access: 'active' | 'activation_required' | 'locked';

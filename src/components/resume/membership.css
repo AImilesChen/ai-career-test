@@ -1,0 +1,60 @@
+.plan-grid .plan-card,.proPanel{font-family:SiteDM,Arial,sans-serif;overflow-wrap:anywhere;text-align:left;color:var(--career-ink);line-height:1.45}
+:is(.plan-card,.proPanel) .plan-cost{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;color:var(--career-text);font-size:16px;margin:0}
+:is(.plan-card,.proPanel) .plan-cost strong{font-size:clamp(37px,3.4vw,49px);letter-spacing:-.055em;line-height:1.05;color:var(--career-ink);font-weight:800}
+:is(.plan-card,.proPanel) .plan-list{display:flex;flex-direction:column;gap:13px;list-style:none;margin:22px 0 26px;padding:0;font-size:16px}
+:is(.plan-card,.proPanel) .plan-list li{display:flex;align-items:flex-start;gap:9px;padding:0;margin:0}
+.plan-list svg,.plan-action svg{width:20px;height:20px;flex:none}
+.plan-list svg{color:var(--career-action);margin-top:2px}
+:is(.plan-card,.proPanel) .plan-terms,.atsReview .scanNext .plan-terms{font-size:14px;color:#325647;margin:8px 0 12px}
+:is(.plan-page,.atsReview,.workspace-page) :is(.plan-card,.proPanel) .plan-action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;text-align:center;padding:12px 17px;border-radius:999px;background:var(--career-action);border:1.5px solid var(--career-action);color:#fff;font:700 16px/1.35 SiteDM,Arial,sans-serif;text-decoration:none;cursor:pointer}
+:is(.plan-page,.atsReview,.workspace-page) :is(.plan-card,.proPanel) .plan-action.secondary{color:var(--career-action);background:var(--career-surface);border-color:#81aa94}
+:is(.plan-page,.atsReview,.workspace-page) :is(.plan-card,.proPanel) .plan-action:hover{color:white;background:#004e36}
+.proPanel button:disabled{opacity:.65;cursor:wait}
+.proPanel :is(.pro-text,.plan-error button),.atsReview .proPanel .pro-text,.pro-claim a{background:none;padding:0;cursor:pointer;font:700 15px/1.4 SiteDM,Arial,sans-serif;text-decoration:underline;text-underline-offset:4px;border:none;color:var(--career-action);min-height:44px}
+.proPanel .plan-error{font-size:15px;color:#99351a;margin:12px 0}
+.pro-account,.pro-small{background:var(--career-surface);border:1px solid #bdd5c0;border-radius:22px;padding:clamp(20px,3vw,32px);box-shadow:0 8px 30px #14382009}
+.pro-small,.pro-top,.pro-buttons{display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap}
+.pro-small,.pro-top{justify-content:space-between}
+.pro-small{background:var(--career-mint);margin:0 0 22px;padding:20px 24px}
+.pro-small strong{font-size:20px;letter-spacing:-.03em}
+.pro-small p,.pro-account p{color:var(--career-text);font-size:16px;margin:5px 0}
+.pro-small>div{flex:1 1 250px}
+.pro-account .pro-top h2{font-size:30px;letter-spacing:-.04em;margin:0}
+.pro-top span{font-size:14px;font-weight:700;color:#0b563e;background:#e4f2e2;padding:6px 13px;border-radius:99px}
+.pro-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0}
+.pro-meters>div{display:grid;gap:4px;color:var(--career-text);background:#eff5ea;border-radius:17px;padding:20px;font-size:15px}
+.pro-meters strong{font-size:34px;letter-spacing:-.04em;line-height:1.1;color:var(--career-ink)}
+.pro-meters small{font-size:18px;font-weight:500;color:var(--career-text)}
+.pro-meters progress{width:100%;appearance:none;display:block;min-width:0;height:8px;color:var(--career-action);accent-color:var(--career-action);border:0;background:#cddfce;border-radius:12px;margin-top:12px;overflow:hidden}
+.pro-meters progress::-webkit-progress-bar{background:#cddfce}
+.pro-meters progress::-webkit-progress-value{background:var(--career-action);border-radius:12px}
+.pro-claim{padding:0 0 20px;margin:0 0 20px;border-bottom:1px solid var(--career-line)}
+.pro-claim select{display:block;width:100%;max-width:480px;padding:12px;border:1px solid #81aa94;border-radius:12px;background:white;margin:12px 0;font:inherit}
+.pro-account .plan-cost,.atsReview .pro-account .plan-cost{margin:16px 0 8px;display:flex}
+.pro-confirm{padding:15px;margin-top:12px;background:var(--career-paper);border-radius:14px}
+.pro-confirm p{margin-bottom:14px}
+.pro-note{font-size:13px;display:block;margin-top:17px;color:var(--career-text)}
+.atsReview .pro-account{background:var(--career-mint)}
+@media(max-width:600px){
+ .pro-meters{gap:8px;margin:18px 0}
+ .pro-meters>div{padding:14px 10px;font-size:14px}
+ .pro-meters strong{font-size:29px}
+ .pro-account .pro-top h2{font-size:25px}
+ .pro-buttons,.pro-small{align-items:stretch;flex-direction:column;gap:6px}
+ .pro-small>div{flex:auto;margin-bottom:9px}
+ .pro-buttons a{text-align:center;display:flex;align-items:center;justify-content:center}
+}
+.atsReview .scanNext>section{margin-top:32px}.atsReview .auditGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+.atsReview .auditGrid article{padding:18px 20px;background:var(--paper);border-radius:16px;min-width:0}
+.atsReview .auditGrid strong{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin-bottom:6px}
+.atsReview .auditGrid strong span{color:var(--pine);font-variant-numeric:tabular-nums}
+.atsReview .auditGrid article b{color:var(--pine);text-transform:capitalize;font-size:15px}
+.atsReview .auditGrid article p,.atsReview .scanNext p{font-size:16px;line-height:1.55;margin:8px 0}
+.atsReview .compare{background:var(--mint);padding:clamp(16px,3vw,28px);border-radius:20px;scroll-margin-top:28px}
+.atsReview .compare textarea{font:inherit;display:block;background:white;padding:14px;width:100%;resize:vertical;border:1px solid #92b8a1;border-radius:14px;margin:16px 0}
+.atsReview .filePick{display:inline-block;padding:15px;border:1px dashed #669780;border-radius:12px;cursor:pointer;font-weight:700;color:var(--pine);overflow-wrap:anywhere;max-width:100%;margin:10px 12px 10px 0}
+.atsReview .filePick:focus-within{outline:3px solid var(--pine)}.atsReview .scanNext button:disabled{opacity:.55}
+.atsReview .actions a.cta{color:white;text-decoration:none}.atsReview.compactReview .heroGrid{min-height:0;padding-top:38px;padding-bottom:100px}
+.atsReview.compactReview .hero:before{max-height:150px;opacity:.66}.atsReview.compactReview .reading{margin-top:38px}
+.atsReview.compactReview .intro h1{font-size:clamp(38px,4vw,58px)}
+@media(max-width:660px){.atsReview .auditGrid{grid-template-columns:1fr}.atsReview.compactReview .heroGrid{padding-top:18px;padding-bottom:54px}.atsReview.compactReview .hero:before{max-height:80px}.atsReview .scanNext .cta,.atsReview .filePick{width:100%;text-align:center}.atsReview.compactReview .reading{margin-top:22px}}

@@ -9,7 +9,10 @@ export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence'
 export type EvidenceItem = { kind?: string; importance?: string; id: string; label: string; state: EvidenceState; rationale: string; resumeSpanIds?: string[]; jdRequirementId?: string };
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: number; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: number };
-export type ResumeScan = { id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
+export type ResumeScan = {
+  recheck?:{child:boolean;previous?:number;left:number};
+  structure?:{sections:string[];email:boolean;bullets:number;numbers:number;words:number};
+  id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
 export type TailoringEvidenceGap = { id: string; label: string; state: 'missing_evidence' | 'ambiguous'; rationale: string };
@@ -118,7 +121,14 @@ function mapScan(value: unknown): ResumeScan {
     return [{ id: optionalString(row.id) || `${value.id}:${requirementId}:${index}`, ...(requirements.get(requirementId) || { label: requirementId }), state: state as EvidenceState, rationale: row.rationale, resumeSpanIds: strings(row.resumeSpanIds), jdRequirementId: requirementId }];
   }) : undefined;
   const status = value.status as ResumeScanStatus;
-  return { id: value.id, status, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
+  const info = diagnostic?.metrics as JsonRecord|undefined;
+  const checks = value.recheck as JsonRecord|undefined;
+  const structure=diagnostic?.rulesVersion==='ats-d-v3.0' && info && Array.isArray(diagnostic.sections) &&
+    [info.bullets,info.quantifiedStatements,info.words].every(n=>Number.isSafeInteger(n)&&Number(n)>=0) ?
+    {sections:diagnostic.sections.filter((s):s is string=>typeof s==='string'),email:(diagnostic.contactDetected as JsonRecord)?.email===true,
+    bullets:Number(info.bullets),numbers:Number(info.quantifiedStatements),words:Number(info.words)}:undefined;
+  const recheck=checks&&typeof checks.left==='number'?{left:checks.left,child:!!checks.child,previous:typeof checks.previous==='number'?checks.previous:undefined}:undefined;
+  return { id: value.id, status,structure,recheck, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
 }
 function mapTailoring(value: unknown): TailoringSet {
   assertId(value);
@@ -180,14 +190,14 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
     } finally { clearTimeout(timeout); }
   }
   return {
-    async createScan(file: File, jobDescription: string, idempotencyKey: string): Promise<ResumeScan> {
+    async createScan(file: File, jobDescription: string, idempotencyKey: string, recheckOf?:string): Promise<ResumeScan> {
       const validation = validateResumeFile(file); if (validation) throw new ApiError(validation, 400, 'invalid_file');
       const upload = new FormData(); upload.append('resume', file);
       const uploadValue = await request('/v1/resume/uploads', { method: 'POST', body: upload, headers: idempotencyHeaders(`${idempotencyKey}:upload`) });
       assertId(uploadValue); if (typeof uploadValue.checksum !== 'string') throw new ApiError('The service response is missing an upload checksum.', 502, 'invalid_response');
       const completeValue = await request(`/v1/resume/uploads/${encodeURIComponent(uploadValue.id)}/complete`, { method: 'POST', body: JSON.stringify({ checksum: uploadValue.checksum }), headers: idempotencyHeaders(`${idempotencyKey}:complete`) });
       assertId(completeValue); if (completeValue.status !== 'ready') throw new ApiError('The private document parser is unavailable; no scan was created.', 503, String(completeValue.code || 'parse_failed'));
-      return mapScan(await request('/v1/resume/scans', { method: 'POST', body: JSON.stringify({ documentId: uploadValue.id, ...(jobDescription.trim() ? { jobDescription: jobDescription.trim() } : {}) }), headers: idempotencyHeaders(idempotencyKey) }));
+      return mapScan(await request('/v1/resume/scans', { method: 'POST', body: JSON.stringify({ documentId: uploadValue.id,...(recheckOf?{recheckOf}:{}), ...(jobDescription.trim() ? { jobDescription: jobDescription.trim() } : {}) }), headers: idempotencyHeaders(idempotencyKey) }));
     },
     async getScan(id: string): Promise<ResumeScan> {
       return mapScan(await request("/v1/resume/scans/" + encodeURIComponent(id), {cache:'no-store'}));

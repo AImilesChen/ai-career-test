@@ -22,6 +22,14 @@ export interface CloudflareEnv {
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_REDIRECT_URI?: string;
   SESSION_SECRET: string;
+  CAREER_PRO_SANDBOX?: string;
+  CAREER_PRO_LIVE?: string;
+  STRIPE_LIVE_PRICE_PRO?: string;
+  STRIPE_LIVE_PORTAL_CONFIG?: string;
+  STRIPE_LIVE_UPGRADE_COUPON?: string;
+  STRIPE_TEST_PRICE_PRO?: string;
+  STRIPE_TEST_PORTAL_CONFIG?: string;
+  STRIPE_TEST_UPGRADE_COUPON?: string;
   STRIPE_MODE?: 'test' | 'live';
   STRIPE_TEST_SECRET_KEY?: string;
   STRIPE_TEST_WEBHOOK_SECRET?: string;
@@ -64,6 +72,14 @@ export interface CloudflareEnv {
 }
 
 export function env(): CloudflareEnv {
+  const bindings = runtimeBindings();
+  if (bindings.CAREER_PRO_SANDBOX === '1') {
+    return { ...bindings, DEEPSEEK_API_KEY: undefined };
+  }
+  return bindings;
+}
+
+function runtimeBindings(): CloudflareEnv {
   try {
     return getCloudflareContext().env as unknown as CloudflareEnv;
   } catch {

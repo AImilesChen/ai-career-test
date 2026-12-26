@@ -174,7 +174,9 @@ export function PaidReportPanel({ assessmentId, autoStart = false, saved = false
           </div>
           {reportUrl ? <iframe title="Complete AI Career Test report" src={reportUrl} referrerPolicy="no-referrer" /> : <p role="status">Loading your complete report…</p>}
         </section>}
-        {showUpgrade && state === 'ready' && <aside className="paid-report-upgrade" aria-label="Resume Direction Pack upgrade">
+        {showUpgrade && state==='ready' && process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' &&
+          <Link href="/workspace?tab=membership" className="btn btn-secondary">Check my Career Pro offer</Link>}
+        {showUpgrade && state === 'ready' && process.env.NEXT_PUBLIC_PRO_PREVIEW!=='1' && <aside className="paid-report-upgrade" aria-label="Resume Direction Pack upgrade">
           <div><strong>Want to turn this report into application materials?</strong><p>Eligible $9.99 report owners can pay $10 more within 30 days. Your account will verify the same user and assessment before checkout.</p></div>
           <Link className="btn btn-secondary" href="/workspace?tab=reports">Check $10 upgrade eligibility</Link>
         </aside>}

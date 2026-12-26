@@ -74,6 +74,9 @@ function WorkspaceMobileNavWithTab({ pathname }: { pathname: string }) {
 export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const mode = routeMode(pathname);
+  if (pathname.startsWith('/results/')) {
+    return <SessionProvider><div id="route-content">{children}</div><ConsentBanner inline /></SessionProvider>;
+  }
   // The public sample needs no assessment, entitlement lookup or guest session.
   if (pathname === '/report/sample') {
     return <><div id="route-content">{children}</div><ConsentBanner inline /></>;

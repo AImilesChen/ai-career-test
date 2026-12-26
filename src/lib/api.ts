@@ -17,6 +17,12 @@ export type Session = {
   };
 };
 export type AssessmentResult = {
+  reportAccess?: {
+    access: 'free' | 'report' | 'resume';
+    processing: boolean;
+    upgradeUntil?: string;
+    ready?: boolean;
+  } | null;
   id: string;
   totals: Record<Dimension, number>;
   strongest: Dimension;

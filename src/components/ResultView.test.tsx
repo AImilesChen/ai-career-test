@@ -1,109 +1,183 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { api } from '@/lib/api';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import { api, ApiError, type AssessmentResult } from '@/lib/api';
+import { score } from '@/lib/questions';
+import { score as legacyScore } from '@/lib/legacy-questions';
 import { ResultView } from './ResultView';
-import { SessionProvider } from './SessionProvider';
-
-const anonymous = { user: null, access: { resumeDirectionPack: 'required' as const } };
-const renderAnonymous = (view: React.ReactNode) => render(<SessionProvider initialSession={anonymous}>{view}</SessionProvider>);
-
+import { resultsModel } from './results/model';
+import { createSummary } from './results/summary';
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
-  return { ...actual, api: { ...actual.api, getAssessment: vi.fn() } };
+  return {
+    ...actual,
+    api: {
+      getAssessment: vi.fn(),
+      getReportDownload: vi.fn(),
+      createReportJob: vi.fn(),
+      getReportJob: vi.fn(),
+    },
+  };
 });
-vi.mock('@/components/PaidReportPanel', () => ({
-  PaidReportPanel: ({ autoStart }: { autoStart?: boolean }) => (
-    <div>Paid report options {autoStart ? 'starts automatically' : 'waits for manual start'}</div>
-  ),
-}));
-
-const mockedApi = vi.mocked(api);
-
-describe('ResultView Career Growth discovery', () => {
-  it('displays five unranked examples without a match percentage when interests are unclear', async () => {
-    const {score}=await import('@/lib/questions');
-    const scoring=score(Object.fromEntries(Array.from({length:40},(_,i)=>[i+1,3])));
-    mockedApi.getAssessment.mockResolvedValue({
-      id:'limited',status:'complete',createdAt:'2026-07-27T00:00:00Z',
-      totals:scoring.totals,strongest:scoring.strongest,matches:scoring.matches,
-      dataVersion:scoring.dataVersion,algorithmVersion:scoring.algorithmVersion,scoring,
-    });
-    renderAnonymous(<ResultView id="limited" />);
-    expect(await screen.findByText(/five examples below are unranked/i)).toBeInTheDocument();
-    for (const title of scoring.matches) expect(screen.getByRole('heading',{name:title})).toBeInTheDocument();
-    expect(screen.getByTestId('free-career-matches')).not.toHaveTextContent(/% fit|\/100 fit|undefined/);
-    expect(screen.queryByText(/your strongest career signal/i)).not.toBeInTheDocument();
-  });
-
-  it('shows a Career Growth next-step card for a completed free assessment', async () => {
-    mockedApi.getAssessment.mockResolvedValue({
-      id: 'assessment-1',
-      totals: { interests: 80, personality: 70, values: 60, skills: 50 },
-      strongest: 'interests',
-      matches: ['Data Analyst'],
-      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
-      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
-    } as never);
-    renderAnonymous(<ResultView id="assessment-1" />);
-    expect(await screen.findByRole('heading', { name: 'Turn this direction into a practical plan' })).toBeInTheDocument();
-    expect(screen.getByText(/30-day or 90-day action plan/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
-    expect(screen.getAllByRole('link', { name: 'View report options' })[0]).toHaveAttribute('href', '/pricing?assessment_id=assessment-1');
-  });
-
-  it('shows the complete report-to-interview path with clear access states', async () => {
-    mockedApi.getAssessment.mockResolvedValue({
-      id: 'assessment-2',
-      totals: { interests: 80, personality: 70, values: 60, skills: 50 },
-      strongest: 'interests',
-      matches: ['Data Analyst'],
-      scoring: { careerMatches: [{ title: 'Data Analyst', matchScore: 88 }] },
-      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
-    } as never);
-    renderAnonymous(<ResultView id="assessment-2" />);
-
-    const path = await screen.findByTestId('career-path');
-    for (const step of ['Report', 'Plan', 'Resume', 'Interview']) {
-      expect(within(path).getByRole('heading', { name: step })).toBeInTheDocument();
-    }
-    expect(within(path).getAllByText('Free').length).toBeGreaterThanOrEqual(2);
-    expect(within(path).getAllByText('Sign in · Resume Direction Pack').length).toBeGreaterThanOrEqual(2);
-    expect(within(path).queryByText('Sign in required')).not.toBeInTheDocument();
-    expect(within(path).getByRole('link', { name: 'View report options' })).toHaveAttribute('href', '/pricing?assessment_id=assessment-2');
-    expect(within(path).getByRole('link', { name: 'Open Career Growth' })).toHaveAttribute('href', '/growth');
-    expect(within(path).getByRole('link', { name: 'Build my resume' })).toHaveAttribute('href', '/workspace/resumes/new');
-    expect(within(path).getByRole('link', { name: 'Prepare for interviews' })).toHaveAttribute('href', '/interview-prep');
-  });
-
-  it('delivers the free result and career matches before the optional paid report', async () => {
-    mockedApi.getAssessment.mockResolvedValue({
-      id: 'assessment-3',
-      totals: { interests: 80, personality: 70, values: 60, skills: 50 },
-      strongest: 'interests',
-      matches: ['Data Analyst'],
-      scoring: {
-        careerMatches: [{
-          title: 'Data Analyst', matchScore: 88, interestFit: 91, personalityFit: 73,
-          valuesFit: 76, skillsFit: 82, aiLeverageScore: 80, skillGaps: ['SQL'], aiLeverage: ['Research'],
-        }],
-      },
-      algorithmVersion: 'test', dataVersion: 'test', createdAt: '2026-07-27T00:00:00Z', status: 'complete',
-    } as never);
-    const { container } = renderAnonymous(<ResultView id="assessment-3" />);
-
-    expect(await screen.findByRole('heading', { name: 'Your free career results are ready' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Your strongest career signal: Interests' })).toBeInTheDocument();
-    expect(screen.getByText('Your clearest signal')).toBeInTheDocument();
-    expect(screen.getByText(/Strong alignment with the interests behind this match/i)).toBeInTheDocument();
-    expect(screen.getByText(/This is your free career snapshot/i)).toBeInTheDocument();
-
+const mock = vi.mocked(api);
+const input = Object.fromEntries(
+  [
+    2, 4, 1, 2, 2, 4, 2, 3, 4, 4, 4, 4, 5, 4, 4, 2, 5, 5, 5, 4, 4, 2, 2, 2, 4, 2, 3, 5, 2, 2, 1, 4, 5, 3, 4,
+    5, 4, 5, 3, 4,
+  ].map((v, i) => [i + 1, v]),
+);
+function record(
+  scoring = score(input),
+  reportAccess: AssessmentResult['reportAccess'] = { access: 'free', processing: false },
+): AssessmentResult {
+  return {
+    id: 'saved-1',
+    createdAt: '2026-08-01',
+    status: 'complete',
+    scoring,
+    reportAccess,
+    matches: scoring.matches,
+    strongest: scoring.strongest,
+    totals: scoring.totals,
+    algorithmVersion: scoring.algorithmVersion,
+    dataVersion: scoring.dataVersion,
+  };
+}
+async function show(data = record(), plan?: 'report' | 'resume') {
+  mock.getAssessment.mockResolvedValue(data);
+  const dom = render(<ResultView id={data.id} plan={plan} />);
+  const section = await screen.findByTestId('free-career-matches');
+  return { section, dom };
+}
+beforeEach(() => vi.resetAllMocks());
+describe('personal results', () => {
+  it('renders all saved roles before the optional offer without creating any report job', async () => {
+    const data = record(),
+      { section } = await show(data);
     const delivery = screen.getByTestId('full-report');
-    expect(delivery).toHaveTextContent('Paid report options');
-    expect(delivery).toHaveTextContent('starts automatically');
-    const freeMatches = screen.getByTestId('free-career-matches');
-    expect(freeMatches.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const freeBoundary = container.querySelector('.free-result-boundary');
-    expect(freeBoundary).toBeInTheDocument();
-    expect(freeBoundary!.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('The Pattern Finder')).toBeVisible();
+    for (const role of data.scoring.careerMatches) {
+      fireEvent.click(within(section).getByText(role.title, { selector: 'button.matchRole strong' }));
+      expect(within(section).getByRole('heading', { name: role.title })).toBeVisible();
+      expect(section.querySelector('.fitScore')).toHaveTextContent(role.matchScore + '/100');
+      fireEvent.click(screen.getByRole('tab', { name: 'Daily work' }));
+      expect(screen.getByRole('tabpanel').textContent!.length).toBeGreaterThan(80);
+    }
+    expect(within(delivery).getByRole('link', { name: /Get my full report/ })).toHaveAttribute(
+      'href',
+      '/checkout?plan=report&assessment_id=saved-1',
+    );
+    expect(screen.getByText('View sample report')).toHaveAttribute('href', '/report/sample');
+    expect(mock.createReportJob).not.toHaveBeenCalled();
+  });
+  it('keeps the public tools, protected features and report options discoverable', async () => {
+    await show();
+    const path = screen.getByTestId('career-path');
+    for (const href of [
+      '/careers',
+      '/ats-resume-checker',
+      '/workspace/resumes/new',
+      '/growth',
+      '/resume-templates',
+      '/interview-prep',
+      '/workspace?tab=tools#career-toolkit',
+    ])
+      expect(path.querySelector('a[href="' + href + '"]')).toBeTruthy();
+    expect(within(path).getByText(/Sign in · Resume Direction Pack/)).toBeInTheDocument();
+    expect(screen.getByText('View report options')).toHaveAttribute('href', '/pricing?assessment_id=saved-1');
+  });
+  it('never ranks, prints match scores or presents favorites for flat responses', async () => {
+    const s = score(Object.fromEntries(Object.keys(input).map((k) => [k, 3])));
+    const data = record(s),
+      { section } = await show(data);
+    expect(section).toHaveTextContent('unranked');
+    expect(section.querySelectorAll('.matchRole')).toHaveLength(5);
+    expect(section.querySelector('.fitScore')).toBeNull();
+    expect(resultsModel(data).roles.every((r) => r.score === null && !r.metrics.length)).toBe(true);
+    expect(section.textContent).not.toMatch(/strongest|closest|% fit|\/100|undefined/i);
+    expect(screen.getByTestId('full-report')).not.toHaveTextContent('apart');
+  });
+  it('preserves legacy score units and ordering and includes the original dimensions', async () => {
+    const data = record(legacyScore(input)),
+      { section } = await show(data);
+    const first = data.scoring.careerMatches[0];
+    expect(section.querySelector('.fitScore')).toHaveTextContent(first.matchScore + '%');
+    expect(section).toHaveTextContent('Values');
+    expect(section).toHaveTextContent('AI leverage');
+    expect(resultsModel(data).roles.map((m) => m.title)).toEqual(data.matches);
+    expect(screen.getByText('Original assessment scores')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent('878');
+  });
+  it('supports titles-only results without synthesizing fit or missing dimensions', async () => {
+    const data = {
+      ...record(),
+      matches: ['Data Analyst'],
+      dataVersion: 'legacy-v0',
+      scoring: {} as AssessmentResult['scoring'],
+    };
+    const { section } = await show(data);
+    expect(section).toHaveTextContent('Data Analyst');
+    expect(section.querySelector('.fitScore')).toBeNull();
+    expect(screen.queryByText('Compare careers')).toBeNull();
+    expect(screen.getByText('Your saved profile')).toBeVisible();
+    expect(section).not.toHaveTextContent(/undefined|NaN|878|40 questions/);
+  });
+  it('uses local PDF bytes without a report job', async () => {
+    const doc = await PDFDocument.load(await createSummary(resultsModel(record())));
+    expect(doc.getPageCount()).toBe(1);
+    expect(mock.createReportJob).not.toHaveBeenCalled();
+  });
+  it('preserves the selected pack and the option to stay free', async () => {
+    await show(record(), 'resume');
+    expect(screen.getByText('Review order')).toHaveAttribute(
+      'href',
+      '/checkout?plan=resume&assessment_id=saved-1',
+    );
+    expect(screen.getByText('Stay with free results')).toHaveAttribute('href', '/results/saved-1');
+    expect(screen.queryByText(/Get my full report/)).toBeNull();
+  });
+  it.each(['report', 'resume'] as const)(
+    'opens the saved PDF for %s without starting another job',
+    async (access) => {
+      mock.getReportDownload.mockResolvedValue({ url: 'https://example.invalid/secure', expiresAt: '2099' });
+      await show(record(undefined, { access, processing: false, ready: true }), 'report');
+      expect(await screen.findByTitle('Complete AI Career Test report')).toHaveAttribute(
+        'src',
+        'https://example.invalid/secure?view=inline',
+      );
+      expect(mock.getReportDownload).toHaveBeenCalledWith('saved-1', 'viewer');
+      expect(mock.createReportJob).not.toHaveBeenCalled();
+      expect(document.querySelector('[href^="/checkout"]')).toBeNull();
+      expect(screen.queryByText(/upgrade eligibility/i)).toBeNull();
+    },
+  );
+  it('continues verified delivery for a pending report only once', async () => {
+    mock.createReportJob.mockResolvedValue({ id: 'j', status: 'generating', assessmentId: 'saved-1' });
+    await show(record(undefined, { access: 'report', processing: false }));
+    await waitFor(() => expect(mock.createReportJob).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/Get my full report/)).toBeNull();
+  });
+  it.each([null, { access: 'free' as const, processing: true }])(
+    'does not offer another checkout during uncertain access',
+    async (access) => {
+      await show(record(undefined, access), 'resume');
+      expect(document.querySelector('[href^="/checkout"]')).toBeNull();
+      expect(mock.createReportJob).not.toHaveBeenCalled();
+      expect(screen.getByText('My Reports')).toBeInTheDocument();
+    },
+  );
+  it('keeps retention expiry separate from new checkout', async () => {
+    mock.createReportJob.mockRejectedValue(new ApiError('Expired', 410, 'report_retention_expired'));
+    await show(record(undefined, { access: 'resume', processing: false }));
+    expect(await screen.findByText(/retention period ended/i)).toBeVisible();
+    expect(document.querySelector('[href^="/checkout"]')).toBeNull();
+  });
+  it('does not show stale results if the result ID changes', async () => {
+    const { dom } = await show();
+    mock.getAssessment.mockRejectedValue(new Error('Forbidden'));
+    dom.rerender(<ResultView id="other" />);
+    expect(screen.queryByText('The Pattern Finder')).toBeNull();
+    expect(await screen.findByText('Your result is unavailable')).toBeInTheDocument();
   });
 });

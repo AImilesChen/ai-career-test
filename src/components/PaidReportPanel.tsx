@@ -11,7 +11,7 @@ function stateFromJob(job: ReportJob): ViewState {
   return job.status === 'queued' || job.status === 'generating' || job.status === 'ready' ? job.status : 'failed';
 }
 
-export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmentId: string; autoStart?: boolean }) {
+export function PaidReportPanel({ assessmentId, autoStart = false, saved = false, showUpgrade = true }: { assessmentId: string; autoStart?: boolean; saved?: boolean; showUpgrade?: boolean }) {
   const [state, setState] = useState<ViewState>('idle');
   const [jobId, setJobId] = useState('');
   const [message, setMessage] = useState('');
@@ -24,7 +24,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
     currentAssessment.current = assessmentId;
     if (polling.current) clearTimeout(polling.current);
     polling.current = null;
-    setState('idle');
+    setState(saved ? 'ready' : 'idle');
     setJobId('');
     setMessage('');
     setReportUrl('');
@@ -33,7 +33,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
       if (polling.current) clearTimeout(polling.current);
       polling.current = null;
     };
-  }, [assessmentId]);
+  }, [assessmentId, saved]);
 
   function handleFailure(error: unknown) {
     const apiError = error instanceof ApiError
@@ -92,12 +92,12 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
   }
 
   useEffect(() => {
-    if (!autoStart || autoStartedFor.current === assessmentId) return;
+    if (saved || !autoStart || autoStartedFor.current === assessmentId) return;
     autoStartedFor.current = assessmentId;
     void generate();
     // This one-shot delivery action is keyed by the verified assessment only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assessmentId, autoStart]);
+  }, [assessmentId, autoStart, saved]);
 
   useEffect(() => {
     if (state !== 'ready' || reportUrl) return;
@@ -174,7 +174,7 @@ export function PaidReportPanel({ assessmentId, autoStart = false }: { assessmen
           </div>
           {reportUrl ? <iframe title="Complete AI Career Test report" src={reportUrl} referrerPolicy="no-referrer" /> : <p role="status">Loading your complete report…</p>}
         </section>}
-        {state === 'ready' && <aside className="paid-report-upgrade" aria-label="Resume Direction Pack upgrade">
+        {showUpgrade && state === 'ready' && <aside className="paid-report-upgrade" aria-label="Resume Direction Pack upgrade">
           <div><strong>Want to turn this report into application materials?</strong><p>Eligible $9.99 report owners can pay $10 more within 30 days. Your account will verify the same user and assessment before checkout.</p></div>
           <Link className="btn btn-secondary" href="/workspace?tab=reports">Check $10 upgrade eligibility</Link>
         </aside>}

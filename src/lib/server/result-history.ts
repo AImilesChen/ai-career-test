@@ -2,7 +2,7 @@ import type { HistoryItem } from '@/lib/continuation';
 import { ADDON_WINDOW_MS } from './commerce-remediation';
 import { env } from './env';
 
-export const resultHistorySql = (signedIn: boolean) => `
+export const resultHistorySql = (signedIn: boolean, single = false) => `
   SELECT a.id, a.created_at,
     CASE WHEN json_extract(CASE WHEN json_valid(a.result_json) THEN a.result_json END, '$.responseQuality')='limited' THEN 'Career exploration'
          WHEN json_valid(a.matches) THEN json_extract(a.matches, '$[0]') END AS title,
@@ -13,17 +13,19 @@ export const resultHistorySql = (signedIn: boolean) => `
     CASE WHEN c.status='active' THEN 5-c.used_count-c.reserved_count
          WHEN c.status IS NULL THEN 5 END AS remaining
   FROM assessments a
-  LEFT JOIN orders o ON o.assessment_id=a.id AND o.user_id=a.user_id
+  LEFT JOIN orders o ON o.assessment_id=a.id AND ${single && !signedIn ? 'o.session_id=a.session_id AND o.user_id IS NULL' : 'o.user_id=a.user_id'}
     AND (o.plan IN ('report','resume') OR (o.plan='report_to_resume_addon' AND EXISTS (
       SELECT 1 FROM orders b WHERE b.id=o.original_order_id AND b.assessment_id=a.id AND b.user_id=a.user_id
       AND b.plan='report' AND b.status='fulfilled' AND b.entitlement='active')))
   LEFT JOIN coach_ledgers c ON c.assessment_id=a.id AND c.user_id=a.user_id
   WHERE ${signedIn ? 'a.user_id=?' : 'a.session_id=? AND a.user_id IS NULL'}
-    AND a.strongest<>'' AND a.matches<>'[]'
+    ${single ? 'AND a.id=?' : "AND a.strongest<>'' AND a.matches<>'[]'"}
   GROUP BY a.id ORDER BY a.created_at DESC,a.id DESC`;
 
-export async function resultHistory(session: { userId?: string | null; id: string }): Promise<HistoryItem[]> {
-  const rows = await env().DB.prepare(resultHistorySql(Boolean(session.userId))).bind(session.userId || session.id).all();
+export async function resultHistory(session: { userId?: string | null; id: string }, assessmentId?: string): Promise<HistoryItem[]> {
+  const single = assessmentId !== undefined;
+  const query = env().DB.prepare(resultHistorySql(Boolean(session.userId), single));
+  const rows = await query.bind(session.userId || session.id, ...(single ? [assessmentId] : [])).all();
   return (rows.results || []).map((row: Record<string, unknown>) => {
     const end = Date.parse(String(row.report_date)) + ADDON_WINDOW_MS;
     return {

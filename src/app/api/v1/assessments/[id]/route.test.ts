@@ -21,8 +21,12 @@ vi.mock('@/lib/server/assessments', () => ({
   assessmentBelongsToUser,
   getAssessment,
   getAssessmentForUser,
+  ownedReportOrder:access.order,
 }));
 
+const access = vi.hoisted(()=>({list:vi.fn(),order:vi.fn(),job:vi.fn()}));
+vi.mock('@/lib/server/result-history',()=>({resultHistory:access.list}));
+vi.mock('@/lib/server/env',()=>({env:()=>({DB:{prepare:()=>({bind:()=>({first:access.job})})}})}));
 import { GET } from './route';
 
 const assessment = {
@@ -42,10 +46,29 @@ const assessment = {
 describe('GET assessment result', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    access.list.mockResolvedValue([{id:assessment.id,access:'free',processing:false}]);
     assessmentBelongsToSession.mockResolvedValue(false);
     assessmentBelongsToUser.mockResolvedValue(false);
   });
 
+  it('returns only the scoped delivery state, never private answers or storage keys', async()=>{
+    getSession.mockResolvedValue({id:'new-session',userId:'user-1'});
+    assessmentBelongsToUser.mockResolvedValue(true);
+    getAssessmentForUser.mockResolvedValue(assessment);
+    access.list.mockResolvedValue([{id:assessment.id,access:'resume',processing:false}]);
+    access.order.mockResolvedValue('paid');access.job.mockResolvedValue({status:'ready',r2Key:'sensitive'});
+    const request=()=>GET(new NextRequest('https://aicareertest.work/v1/assessments/assessment-1'),{params:Promise.resolve({id:assessment.id})});
+    const response=await request();const body=await response.json();
+    expect(body.reportAccess).toEqual({access:'resume',processing:false,ready:true});
+    expect(access.order).toHaveBeenCalledWith(assessment.id,{id:'new-session',userId:'user-1'});
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    for(const key of ['answers','userId','sessionId'])expect(body).not.toHaveProperty(key);
+    expect(JSON.stringify(body)).not.toContain('sensitive');
+    access.order.mockResolvedValue(null);
+    expect((await (await request()).json()).reportAccess).toBeNull();
+    access.list.mockRejectedValue(new Error('outage'));
+    expect((await (await request()).json()).reportAccess).toBeNull();
+  });
   it('restores an account-owned assessment from a different signed-in session', async () => {
     getSession.mockResolvedValue({ id: 'new-session', userId: 'user-1' });
     assessmentBelongsToUser.mockResolvedValue(true);

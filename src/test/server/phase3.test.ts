@@ -57,6 +57,18 @@ describe('private history on a shared device', () => {
   });
   afterEach(() => db.close());
 
+  it('checks only the current result, matching anonymous orders by both session and assessment', async () => {
+    db.exec("ALTER TABLE orders ADD COLUMN session_id; INSERT INTO orders (id,user_id,session_id,assessment_id,plan,status,entitlement) VALUES ('guest',null,'other','d','report','fulfilled','active')");
+    expect(await resultHistory({id:'elsewhere'},'d')).toEqual([]);
+    expect((await resultHistory({id:'s'},'d'))[0].access).toBe('free');
+    db.exec("UPDATE orders SET session_id='s' WHERE id='guest'");
+    expect((await resultHistory({id:'s'},'d'))[0].access).toBe('report');
+    db.exec("UPDATE orders SET entitlement='revoked' WHERE id='guest'");
+    expect((await resultHistory({id:'s'},'d'))[0].access).toBe('free');
+    expect((await resultHistory({id:'s',userId:'u'},'b'))[0].access).toBe('free');
+    expect((await resultHistory({id:'s',userId:'u'},'a'))[0].access).toBe('resume');
+    expect(await resultHistory({id:'s',userId:'other'},'a')).toEqual([]);
+  });
   it('includes free results and deduplicates upgrade orders without disclosing answers', async () => {
     const rows = await resultHistory({id:'s',userId:'u'});
     expect(rows.map(r=>r.id)).toEqual(['a','b']);

@@ -13,7 +13,7 @@ const plausibleSrc = process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL || 'https://pl
 export function ConsentAnalytics() {
   const [enabled, setEnabled] = useState(false);
   const pathname = usePathname();
-  const isBearerShareRoute = pathname.startsWith('/growth/share/');
+  const isBearerShareRoute = pathname.startsWith('/growth/share/') || pathname.startsWith('/results/');
 
   useEffect(() => {
     const apply = (analytics: boolean) => {

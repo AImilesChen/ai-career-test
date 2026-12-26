@@ -1,0 +1,52 @@
+{
+  "19-3022.00": {
+    "day": "Write questions, test them with a small group, then review patterns in the replies. If two groups answer differently, check who responded and how the question was phrased before reporting a difference.",
+    "try": "Rewrite “How easy and helpful was the service?” as two separate questions. Picture someone who found it easy but unhelpful. Would the original question have captured their experience?",
+    "check": "Would you enjoy revising a question several times before analyzing replies?",
+    "choose": "You want to understand how people’s answers change with the questions they are asked.",
+    "task": "Design questions and interpret responses.",
+    "test": "Rewrite one ambiguous survey question.",
+    "line": "How reliable are the answers?",
+    "fit": "In survey research, you might spot how changing one word in a question changes the answers people give."
+  },
+  "15-2031.00": {
+    "day": "Compare possible schedules, estimate waiting times and explain what happens when the available budget or staffing changes. A useful model shows which trade-offs matter most.",
+    "try": "Imagine a shop with three people and two busy hours. Sketch two staffing schedules. Which would shorten the queue if one person also had to handle deliveries?",
+    "check": "Do you enjoy building mathematical models as much as finding the answer?",
+    "choose": "You want to weigh competing goals and decide how to use limited resources.",
+    "task": "Model decisions and compare possible outcomes.",
+    "test": "Compare two schedules with the same staff.",
+    "line": "Which option works best within our limits?",
+    "fit": "You could compare delivery routes and work out which saves the most time without adding another driver."
+  },
+  "15-2051.01": {
+    "day": "Check that different data sources count orders the same way, update a dashboard and explain a change in a metric. You may spend more time checking definitions than building charts.",
+    "try": "A shop had 10 orders from 5 people on Monday and 12 orders from 4 people on Tuesday. Write one sentence about orders and another about customers. How do the stories differ?",
+    "check": "Would you like maintaining recurring reports alongside investigating new questions?",
+    "choose": "You want to turn business data into clear explanations for a team.",
+    "task": "Build reports and investigate changes in metrics.",
+    "test": "Explain how orders can rise while buyers fall.",
+    "line": "What changed in the business, and why?",
+    "fit": "You might trace a drop in sales back to one product and show the team where to investigate first."
+  },
+  "19-3011.00": {
+    "day": "Review data on prices, employment or spending. Compare trends, test explanations and write a short brief separating what the evidence supports from what remains uncertain.",
+    "try": "A café raised prices and sold fewer coffees. Write down two other reasons sales could have fallen and one piece of information that would help distinguish them.",
+    "check": "Would you enjoy studying economic theory and statistics to test a claim?",
+    "choose": "You want to investigate how incentives or policies affect people and markets.",
+    "task": "Study economic changes and test explanations.",
+    "test": "Find competing explanations for a price trend.",
+    "line": "How do prices or policies shape decisions?",
+    "fit": "You might compare rents and wages across cities to see where housing has become harder to afford."
+  },
+  "33-3021.06": {
+    "day": "Organize reports from different sources, build timelines and check whether several accounts actually rely on a single source. Explain how much confidence to place in each finding.",
+    "try": "Take three fictional accounts of a missing delivery. Draw a timeline and mark which details come from independent sources. What fact would you want to verify first?",
+    "check": "Would you be comfortable reporting an uncertain conclusion under time pressure?",
+    "choose": "You want to connect sources and judge how much confidence a conclusion deserves.",
+    "task": "Compare sources and assess potential risks.",
+    "test": "Check a timeline for conflicting accounts.",
+    "line": "Which clues can we trust?",
+    "fit": "You might notice that three seemingly independent accounts rely on the same source and revise your assessment of a risk."
+  }
+}

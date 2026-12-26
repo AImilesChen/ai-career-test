@@ -51,6 +51,7 @@ export function CheckoutPreview({
   const [authRequired, setAuthRequired] = useState(false);
   const [message, setMessage] = useState(returnStatus === 'cancel' ? 'Checkout was cancelled. No entitlement was created by this page.' : '');
   const requestGeneration = useRef(0);
+  const requestedReport = useRef<string | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   async function refreshOrder(targetSession = checkoutSessionId, generation = requestGeneration.current, missingOrderRetries = 0) {
@@ -63,6 +64,12 @@ export function CheckoutPreview({
       const verified = await api.getOrderByCheckoutSession(targetSession);
       if (requestGeneration.current !== generation) return;
       setOrder(verified);
+      if (verified.status === 'paid' && verified.entitlement === 'active' && verified.assessmentId &&
+          (verified.plan === 'report' || verified.plan === 'resume') && requestedReport.current !== verified.id) {
+        requestedReport.current = verified.id;
+        // Keep polling the server for fulfillment. The scheduled worker handles closed tabs.
+        void api.startPaidReport(targetSession).catch(() => undefined);
+      }
       trackCareerEvent('checkout_return', { plan: verified.plan, state: verified.status });
       if ((verified.plan === 'report' || verified.plan === 'resume') && verified.status === 'fulfilled' && verified.assessmentId) {
         const [eligibility, preview] = await Promise.all([

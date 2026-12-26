@@ -1,3 +1,5 @@
+import { runWithCloudflareRequestContext } from './.open-next/cloudflare/init.js';
+import { drainPaidReports } from './src/lib/server/report-dispatch.ts';
 import { cleanupAssessmentData } from './src/lib/server/assessment-retention.ts';
 // Thin entrypoint around the generated OpenNext worker. Run `npm run cf:build`
 // before Wrangler so `.open-next/worker.js` exists.
@@ -53,6 +55,10 @@ const worker = {
     // Blog's five-minute branch is isolated from the frozen 03:17 maintenance branch.
     if (controller.cron === '*/5 * * * *') {
       ctx.waitUntil(processBlogSchedules(env));
+      // No HTTP round trip or public scheduler endpoint. Use the same bindings as the report API.
+      ctx.waitUntil(runWithCloudflareRequestContext(
+        new Request(env.BASE_URL || 'https://aicareertest.work'), env, ctx, drainPaidReports,
+      ));
       return;
     }
     if (controller.cron !== '17 3 * * *') return;

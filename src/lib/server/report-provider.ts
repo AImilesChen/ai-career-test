@@ -61,3 +61,18 @@ export function buildDeepSeekChatRequest(model: string, prompt: string) {
     thinking: { type: 'disabled' as const },
   };
 }
+
+// Report-only contract. Resume tailoring keeps its existing request shape and budget.
+export function buildCareerReportRequest(model: string, prompt: string) {
+  return {
+    model,
+    messages: [
+      { role: 'system', content: 'Write a complete English career guide in JSON. Follow the evidence boundaries and required fields precisely.' },
+      { role: 'user', content: prompt },
+    ],
+    max_tokens: 6800,
+    temperature: 0.3,
+    thinking: { type: 'disabled' as const },
+    response_format: { type: 'json_object' as const },
+  };
+}

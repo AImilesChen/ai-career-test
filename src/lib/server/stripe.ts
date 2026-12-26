@@ -12,8 +12,6 @@ import {
 import {
   createReportJob,
   getReportJobByOrderId,
-  processReportJob,
-  retryReportJob,
   revokeReportAccess,
 } from './reports';
 import { beginWebhookEvent, finishWebhookEvent } from './webhook-events';
@@ -163,23 +161,17 @@ export async function triggerFulfillment(orderId: string, checkoutSessionId: str
   }
   if (!order.assessmentId) throw new Error('paid_order_assessment_missing');
 
-  let job = await getReportJobByOrderId(order.id);
-  if (!job) job = await createReportJob(order.assessmentId, order.id);
-  if (!job) return;
-  for (let attempt = job.attemptCount; attempt < 3; attempt += 1) {
+  // Acknowledge the signed payment once the durable work item exists.
+  // The return page or scheduled worker can claim it, even if the buyer closes the tab.
+  const existing = await getReportJobByOrderId(order.id);
+  if (existing?.assessmentId === order.assessmentId && existing.status === 'ready' && existing.r2Key) {
+    await fulfillOrder(order.id);
+  } else if (!existing && order.entitlement === 'active') {
     try {
-      const completed = await processReportJob(job);
-      if (completed.status === 'ready') await fulfillOrder(order.id);
-      return;
-    } catch {
-      const latest = await getReportJobByOrderId(order.id);
-      if (!latest || latest.status === 'failed_final') {
-        await processRefundOutbox(order.id);
-        return;
-      }
-      const queued = await retryReportJob(latest.id);
-      if (!queued) return;
-      job = queued;
+      await createReportJob(order.assessmentId, order.id, true);
+    } catch (error) {
+      // Two distinct Stripe delivery IDs can race on the same unique order.
+      if ((await getReportJobByOrderId(order.id))?.assessmentId !== order.assessmentId) throw error;
     }
   }
 }

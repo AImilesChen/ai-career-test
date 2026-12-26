@@ -1,7 +1,8 @@
 import { env } from './env';
 import { constantTimeEqual, generateId } from './crypto';
-import { buildDeepSeekChatRequest, resolveReportProviderConfig } from './report-provider';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { buildCareerReportRequest, resolveReportProviderConfig } from './report-provider';
+import { buildReportPrompt, parseReport, reportContext } from './career-report';
+import { createReportPdf } from './career-report-pdf';
 import { recordTerminalReportFailure } from './commerce-remediation';
 import { canonicalCareerId } from './provider-safety';
 import { sendResendEmail } from './resend-email';
@@ -23,8 +24,8 @@ export interface ReportJob {
   attemptCount: number;
 }
 
-export async function createReportJob(assessmentId: string, orderId?: string): Promise<ReportJob> {
-  const id = generateId('job');
+export async function createReportJob(assessmentId: string, orderId?: string, fromCheckout = false): Promise<ReportJob> {
+  const id = generateId(fromCheckout ? 'job_r5' : 'job');
   const now = new Date().toISOString();
   await env().DB.prepare(
     "INSERT INTO report_jobs (id, assessment_id, order_id, status, message, r2_key, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)",
@@ -127,10 +128,15 @@ export async function revokeReportAccess(
 }
 
 export async function processReportJob(job: ReportJob): Promise<ReportJob> {
+  const claimedAt = new Date().toISOString();
   const claim = await env().DB.prepare(
     `UPDATE report_jobs SET status = 'generating', message = ?, updated_at = ?
-     WHERE id = ? AND status IN ('queued', 'failed')`,
-  ).bind('Generating report', new Date().toISOString(), job.id).run();
+     WHERE id = ? AND assessment_id = ? AND status IN ('queued', 'failed') AND r2_key IS NULL
+       AND COALESCE(message,'') NOT IN ('Access revoked','report_retention_expired')
+       AND EXISTS (
+         SELECT 1 FROM orders o WHERE o.id = report_jobs.order_id AND o.assessment_id = report_jobs.assessment_id
+           AND o.plan IN ('report','resume') AND o.status IN ('paid','fulfilled') AND o.entitlement = 'active')`,
+  ).bind('Generating report', claimedAt, job.id, job.assessmentId).run();
   if (Number(claim.meta?.changes || 0) === 0) {
     return (await getReportJob(job.id)) || job;
   }
@@ -140,7 +146,18 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
     ).bind(job.assessmentId).first();
     if (!assessmentRow) throw new Error('assessment_not_found');
     const { r2Key } = await generateReportContent(job.assessmentId, anonymousAssessmentData(assessmentRow));
-    await updateReportJobStatus(job.id, 'ready', 'Report ready', r2Key);
+    // The order may have been refunded or the report retired while the model was running.
+    const saved = await env().DB.prepare(
+      `UPDATE report_jobs SET status = 'ready', message = 'Report ready', r2_key = ?, updated_at = ?
+       WHERE id = ? AND assessment_id = ? AND status = 'generating' AND updated_at = ?
+       AND EXISTS (
+         SELECT 1 FROM orders o WHERE o.id = report_jobs.order_id AND o.assessment_id = report_jobs.assessment_id
+           AND o.plan IN ('report','resume') AND o.status IN ('paid','fulfilled') AND o.entitlement = 'active')`,
+    ).bind(r2Key, new Date().toISOString(), job.id, job.assessmentId, claimedAt).run();
+    if (!Number(saved.meta?.changes)) {
+      await env().REPORTS_BUCKET.delete(r2Key);
+      return (await getReportJob(job.id)) || job;
+    }
 
     const environment = env();
     if (emailDeliveryConfigured(environment)) {
@@ -177,113 +194,44 @@ export async function processReportJob(job: ReportJob): Promise<ReportJob> {
 export async function retryReportJob(id: string): Promise<ReportJob | null> {
   const job = await getReportJob(id);
   if (!job) return null;
-  if (!['failed', 'retry_wait'].includes(job.status) || job.attemptCount >= 3) return job;
-  await updateReportJobStatus(id, 'queued', 'Retrying generation');
+  if (!job.orderId || !['failed', 'retry_wait'].includes(job.status) || job.attemptCount >= 3) return job;
+  await env().DB.prepare(
+    `UPDATE report_jobs SET status='queued', message='Retrying generation', updated_at=?
+     WHERE id=? AND status IN ('failed','retry_wait') AND attempt_count < 3 AND r2_key IS NULL
+       AND COALESCE(message,'') NOT IN ('Access revoked','report_retention_expired')
+       AND EXISTS (SELECT 1 FROM orders o WHERE o.id=report_jobs.order_id AND o.assessment_id=report_jobs.assessment_id
+         AND o.plan IN ('report','resume') AND o.status IN ('paid','fulfilled') AND o.entitlement='active')`,
+  ).bind(new Date().toISOString(),id).run();
   return getReportJob(id);
 }
 
-export async function createReportPdf(content: string): Promise<Uint8Array> {
-  const document = await PDFDocument.create();
-  const font = await document.embedFont(StandardFonts.Helvetica);
-  const bold = await document.embedFont(StandardFonts.HelveticaBold);
-  const pageSize: [number, number] = [612, 792];
-  const margin = 54;
-  const fontSize = 10.5;
-  const lineHeight = 15;
-  const maxWidth = pageSize[0] - margin * 2;
-  let page = document.addPage(pageSize);
-  let y = pageSize[1] - margin;
-
-  const safe = content.replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '?');
-  const logicalLines = safe.split(/\r?\n/);
-  for (const logicalLine of logicalLines) {
-    const heading = /^#{1,3}\s+/.test(logicalLine);
-    const text = logicalLine.replace(/^#{1,3}\s+/, '').trimEnd();
-    const selectedFont = heading ? bold : font;
-    const selectedSize = heading ? 14 : fontSize;
-    const words = (text || ' ').split(/\s+/);
-    let line = '';
-    const lines: string[] = [];
-    for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (selectedFont.widthOfTextAtSize(candidate, selectedSize) <= maxWidth) line = candidate;
-      else {
-        if (line) lines.push(line);
-        line = word;
-      }
-    }
-    if (line) lines.push(line);
-    for (const outputLine of lines) {
-      if (y < margin) {
-        page = document.addPage(pageSize);
-        y = pageSize[1] - margin;
-      }
-      page.drawText(outputLine, { x: margin, y, size: selectedSize, font: selectedFont, color: rgb(0.08, 0.1, 0.15) });
-      y -= heading ? lineHeight + 5 : lineHeight;
-    }
-    if (!text) y -= lineHeight / 2;
-  }
-  const worksheetPages = [
-    ['Career reflection worksheet', ['Which parts of the report feel most accurate?', 'Which recommendation needs real-world validation?', 'What evidence would change your current direction?']],
-    ['Role comparison worksheet', ['Compare your top two paths by daily work, entry requirements, and learning curve.', 'Record one assumption to verify for each path.', 'Choose one low-risk experiment for the next seven days.']],
-    ['Skill-gap sprint', ['Select one role-relevant skill gap.', 'Define a small proof-of-work artifact.', 'Set a completion date and a reviewer.']],
-    ['30-day action tracker', ['Week 1: validate target roles with real job descriptions.', 'Week 2: begin one proof-of-work project.', 'Week 3: collect feedback and revise.', 'Week 4: review evidence and choose the next step.']],
-    ['60-day progress review', ['List completed evidence, conversations, and applications.', 'Identify the strongest signal of fit.', 'Remove or redesign one action that produced no useful evidence.']],
-    ['90-day decision review', ['Summarize what you learned about role fit.', 'Decide whether to continue, adjust, or test an adjacent role.', 'Define the next measurable 30-day outcome.']],
-    ['Resume evidence planner', ['For each target skill, write one truthful example.', 'Add the action you took and the measurable result.', 'Remove claims you cannot support in an interview.']],
-    ['Interview story planner', ['Situation: provide only necessary context.', 'Action: explain your own decisions and contribution.', 'Result: state the outcome accurately.', 'Reflection: explain what you learned.']],
-    ['Weekly career review', ['What did I complete this week?', 'What evidence did I gain?', 'What is blocked?', 'What is the smallest useful next action?']],
-  ] as const;
-  while (document.getPageCount() < 10) {
-    const index = Math.min(document.getPageCount() - 1, worksheetPages.length - 1);
-    const [title, prompts] = worksheetPages[index];
-    const worksheet = document.addPage(pageSize);
-    worksheet.drawText(title, { x: margin, y: pageSize[1] - margin, size: 16, font: bold, color: rgb(0.08, 0.1, 0.15) });
-    let worksheetY = pageSize[1] - margin - 36;
-    worksheet.drawText('Use this page to turn the report into evidence-based next steps.', { x: margin, y: worksheetY, size: 10.5, font, color: rgb(0.2, 0.23, 0.3) });
-    worksheetY -= 34;
-    for (const prompt of prompts) {
-      worksheet.drawText(`- ${prompt}`, { x: margin, y: worksheetY, size: 10.5, font, color: rgb(0.08, 0.1, 0.15) });
-      worksheetY -= 24;
-      for (let lineIndex = 0; lineIndex < 5; lineIndex += 1) {
-        worksheet.drawLine({ start: { x: margin, y: worksheetY }, end: { x: pageSize[0] - margin, y: worksheetY }, thickness: 0.5, color: rgb(0.75, 0.78, 0.82) });
-        worksheetY -= 22;
-      }
-      worksheetY -= 12;
-    }
-  }
-  document.setTitle('AI Career Test Report');
-  document.setProducer('AI Career Test');
-  return document.save();
-}
-
-export async function generateReportContent(assessmentId: string, assessmentData: unknown): Promise<{ r2Key: string; content: string }> {
+export async function generateReportContent(assessmentId: string, assessmentData: ReturnType<typeof anonymousAssessmentData>): Promise<{ r2Key: string }> {
   const e = env();
   const { apiKey, apiBase, model } = resolveReportProviderConfig(e);
-  const prompt = buildReportPrompt(assessmentData);
+  const context = reportContext(assessmentData);
+  const prompt = buildReportPrompt(context);
   const response = await fetch(`${apiBase}/chat/completions`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(buildDeepSeekChatRequest(model, prompt)),
-    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify(buildCareerReportRequest(model, prompt)),
+    signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error(`report_provider_failed_${response.status}`);
-  const data = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
+  const data = (await response.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> };
+  if (data.choices?.[0]?.finish_reason !== 'stop') throw new Error('report_provider_incomplete');
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw new Error('report_provider_empty_content');
   const r2Key = `reports/${assessmentId}_${Date.now()}.pdf`;
-  const credit = (assessmentData as { algorithmVersion?: string } | null)?.algorithmVersion === 'career-fit-v2.0.0'
-    ? '\n\nAdapted from O*NET 31.1, USDOL/ETA (CC BY 4.0). Changes and attribution: aicareertest.work/methodology#data-sources'
-    : '';
-  const pdf = await createReportPdf(content + credit);
-  await env().REPORTS_BUCKET.put(r2Key, pdf, {
+  const analysis = parseReport(content, context);
+  const pdf = await createReportPdf(context, analysis, e.ASSETS);
+  await e.REPORTS_BUCKET.put(r2Key, pdf, {
     httpMetadata: { contentType: 'application/pdf' },
     customMetadata: { assessmentId },
   });
-  return { r2Key, content };
+  return { r2Key };
 }
 
 const REPORT_SCORE_KEYS = {
@@ -307,7 +255,7 @@ function allowlistedScores(value: unknown, keys: readonly string[]): Record<stri
   const source = value as Record<string, unknown>;
   return Object.fromEntries(keys.flatMap((key) => {
     const score = source[key];
-    return typeof score === 'number' && Number.isFinite(score) ? [[key, score]] : [];
+    return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 100 ? [[key, score]] : [];
   }));
 }
 
@@ -358,23 +306,6 @@ export function anonymousAssessmentData(row: Record<string, unknown>) {
       careerIds: Array.isArray(legacyMatches) ? legacyMatches.slice(0, 5).map(canonicalCareerId).filter((id): id is string => Boolean(id)) : [],
     },
   };
-}
-
-export function buildReportPrompt(assessmentData: unknown): string {
-  return `Create a compact career report from only the aggregate assessment data below. Output exactly these Markdown headings, in order, and no introduction:
-## 1. Executive summary and limits
-## 2. Interests
-## 3. Personality and work style
-## 4. Work values
-## 5. Skills and AI readiness
-## 6. Top 5 career matches
-## 7. Skill gaps and development
-## 8. AI risk and leverage
-## 9. 30/60/90-day roadmap
-## 10. Resume and interview themes
-Sections 1-5 and 7-10: exactly 2 concise sentences each. Section 6: exactly 5 one-sentence bullets, each naming the role, fit evidence, one trade-off, and one validation experiment. Be supportive and non-deterministic. Never claim this is professional career advice or promise an employment outcome. Do not invent personal facts that are absent from the aggregate data. Complete all headings.
-For career-fit-v2, rank only by interests (65%), work style (20%) and self-rated skills (15%). Values and AI readiness guide follow-up questions only. Treat occupation IDs as labels without their trailing codes. If responseQuality is limited, present the five occupations as unranked exploration examples without fit scores or a preferred career.
-Assessment data: ${JSON.stringify(assessmentData)}`;
 }
 
 export async function generateSignedReportDownload(

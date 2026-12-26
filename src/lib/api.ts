@@ -254,6 +254,9 @@ export function createApiClient(
       assertObject(value.capabilities);
       return value as WorkspaceAccess;
     },
+    async startPaidReport(checkoutSessionId: string): Promise<void> {
+      await request(`/v1/orders/by-checkout-session/${encodeURIComponent(checkoutSessionId)}`, { method: 'POST' });
+    },
     async getOrderByCheckoutSession(checkoutSessionId: string): Promise<Order> {
       const value = await request(`/v1/orders/by-checkout-session/${encodeURIComponent(checkoutSessionId)}`);
       assertObject(value);

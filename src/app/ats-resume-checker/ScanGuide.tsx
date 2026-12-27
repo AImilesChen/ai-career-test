@@ -137,7 +137,7 @@ export function ScanGuide() {
               Tableau.
             </p>
             <p>
-              Select <strong>Start private scan</strong> after checking your file and the displayed allowance.
+              Check your file and the displayed allowance, then select <strong>Check my resume</strong>.
               Review the required skills first. A missing preference may be less important than a required tool
               you’ve used but haven’t explained.
             </p>

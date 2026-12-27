@@ -1,6 +1,7 @@
 import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, type ResumeTemplate, type ResumeTemplateTheme } from '@/lib/resume-templates';
 import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
-import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
+export { buildDocx } from '../resume-docx';
+import { gunzipSync, unzipSync } from 'fflate';
 import { extractResumePdf, sectionName } from './ats-document';
 import { matchJobEvidence, type Requirement, type Evidence } from './ats-evidence';
 export type { Requirement, Evidence, EvidenceState } from './ats-evidence';
@@ -16,7 +17,7 @@ export interface ActionableEvidenceGap { id: string; label: string; state: 'miss
 const MAX_PARSED_CHARS = 250_000;
 const normalize = (value: string) => value.replace(/\r/g, '').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 const words = (value: string): string[] => value.toLowerCase().match(/\bai\b|[a-z][a-z0-9+#.-]{2,}/g) || [];
-const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
 
 export async function extractPdfText(bytes: Uint8Array): Promise<{ text: string; pageCount: number }> {
   return extractResumePdf(bytes, MAX_PARSED_CHARS);
@@ -109,19 +110,6 @@ export function renderAcceptedVersion(source: string, suggestions: Array<Pipelin
     if (index >= 0) result = result.slice(0, index) + suggestion.proposedText + result.slice(index + suggestion.sourceText.length);
   }
   return result;
-}
-
-function docxXml(text: string): string {
-  const paragraphs = text.split('\n').map((line) => `<w:p><w:r><w:t xml:space="preserve">${esc(line)}</w:t></w:r></w:p>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr></w:body></w:document>`;
-}
-export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
-  const templateMarker = `<!-- template:${template} -->`;
-  return zipSync({
-    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
-    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
-    'word/document.xml': strToU8(`${docxXml(text)}${templateMarker}`),
-  }, { level: 6 });
 }
 
 type EmojiSequenceFont = {

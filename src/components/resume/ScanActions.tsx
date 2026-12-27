@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
 import { resumeApi, validateResumeFile } from '@/lib/resume-api';
+import { ResumePicker, JobToggle } from './ResumePicker';
 import { scanPath } from './ScanAccess';
 import { ScanIcon as Icon } from './ScanIcon';
 
@@ -10,8 +11,16 @@ type ActionProps = {
   left: number;
   attached: boolean;
   compact?: boolean;
+  onWorking?: (busy: boolean) => void;
 };
-export function ScanActions({ originalId, compare, left, attached, compact = false }: ActionProps) {
+export function ScanActions({
+  originalId,
+  compare,
+  left,
+  attached,
+  onWorking,
+  compact = false,
+}: ActionProps) {
   const [tool, setTool] = useState<'job' | 'revision'>();
   function toggle(next: 'job' | 'revision') {
     if (lock.current) return;
@@ -29,6 +38,7 @@ export function ScanActions({ originalId, compare, left, attached, compact = fal
     lock.current = true;
     setError('');
     setBusy(kind);
+    onWorking?.(true);
     try {
       const key = (keys.current[kind] ||= crypto.randomUUID());
       if (kind === 'job') {
@@ -42,46 +52,82 @@ export function ScanActions({ originalId, compare, left, attached, compact = fal
       setError(e instanceof Error ? e.message : 'Could not finish. Please try again.');
       lock.current = false;
       setBusy('');
+      onWorking?.(false);
     }
   }
-  const cta = compact ? 'entry-cta' : 'cta';
+  if (compact)
+    return (
+      <>
+        {left > 0 && tool !== 'job' && (
+          <section id="revision">
+            <ResumePicker
+              file={file}
+              disabled={!!busy}
+              left={left}
+              attached={attached}
+              onChange={(next, error) => {
+                keys.current.revision = '';
+                setFile(next || undefined);
+                setError(error);
+              }}
+            />
+            {file && (
+              <div className="ats-submit">
+                <button
+                  className="entry-cta"
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void start('revision')}
+                >
+                  {busy ? 'Checking…' : 'Recheck for free'} <Icon name="ArrowRight" />
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+        {compare && !file && (
+          <>
+            <JobToggle compare open={tool === 'job'} toggle={() => toggle('job')} disabled={!!busy} />
+            <section id="compare-job" hidden={tool !== 'job'}>
+              <textarea
+                maxLength={50000}
+                disabled={!!busy}
+                rows={5}
+                aria-label="Job description"
+                placeholder="Paste responsibilities and qualifications from the job posting…"
+                value={job}
+                onChange={(e) => {
+                  keys.current.job = '';
+                  setError('');
+                  setJob(e.target.value);
+                }}
+              />
+              <div className="ats-submit">
+                <button
+                  className="entry-cta"
+                  type="button"
+                  disabled={!!busy || !job.trim()}
+                  onClick={() => void start('job')}
+                >
+                  {busy ? 'Comparing…' : 'Compare skills for free'} <Icon name="ArrowRight" />
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+        {error && (
+          <p className="entry-error" role="alert">
+            {error}
+          </p>
+        )}
+      </>
+    );
+  const cta = 'cta';
   return (
     <>
-      {compact && (
-        <div className="resume-options">
-          {compare && (
-            <button
-              type="button"
-              disabled={!!busy}
-              className="entry-cta"
-              aria-controls="compare-job"
-              aria-expanded={tool === 'job'}
-              onClick={() => toggle('job')}
-            >
-              Add a job <Icon name="ArrowDown" />
-            </button>
-          )}
-          {left > 0 && (
-            <button
-              type="button"
-              disabled={!!busy}
-              className="entry-cta"
-              aria-controls="revision"
-              aria-expanded={tool === 'revision'}
-              onClick={() => toggle('revision')}
-            >
-              Recheck for free <Icon name="ArrowDown" />
-            </button>
-          )}
-        </div>
-      )}
       {compare && (
-        <section
-          hidden={compact && tool !== 'job'}
-          id="compare-job"
-          className={compact ? undefined : 'compare'}
-        >
-          <h2>{compact ? 'Compare the original with a job' : 'Compare with a job'}</h2>
+        <section id="compare-job" className="compare">
+          <h2>{'Compare with a job'}</h2>
           <p>Paste one job description to compare skills for free.</p>
           <textarea
             maxLength={50000}
@@ -93,7 +139,7 @@ export function ScanActions({ originalId, compare, left, attached, compact = fal
             }}
             aria-label="Job description"
             placeholder="Paste responsibilities and qualifications here"
-            rows={compact ? 4 : 5}
+            rows={5}
             disabled={!!busy}
           />
           <button
@@ -107,8 +153,8 @@ export function ScanActions({ originalId, compare, left, attached, compact = fal
         </section>
       )}
       {left > 0 && (
-        <section hidden={compact && tool !== 'revision'} id="revision">
-          <h2>{compact ? 'Recheck a revised resume' : 'Check your changes'}</h2>
+        <section id="revision">
+          <h2>{'Check your changes'}</h2>
           <p>
             {left} {left === 1 ? 'recheck' : 'rechecks'} left{attached ? ' for the same job' : ''}. No new
             scan credit needed.
@@ -137,11 +183,7 @@ export function ScanActions({ originalId, compare, left, attached, compact = fal
           )}
         </section>
       )}
-      {error && (
-        <p className={compact ? 'entry-error' : ''} role="alert">
-          {error}
-        </p>
-      )}
+      {error && <p role="alert">{error}</p>}
     </>
   );
 }

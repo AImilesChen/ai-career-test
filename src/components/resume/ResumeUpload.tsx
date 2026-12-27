@@ -2,27 +2,33 @@
 
 import Link from 'next/link';
 import { useSessionState } from '../SessionProvider';
-import {ContinueScan} from './ContinueScan';
+import { ResumePicker, JobToggle } from './ResumePicker';
+import { ContinueScan, ScanMenu } from './ContinueScan';
 import { scanCost, useScans } from './ScanAccess';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { resumeApi, validateResumeFile } from '@/lib/resume-api';
+import { resumeApi, RESUME_DOCX_MIME } from '@/lib/resume-api';
 import { trackCareerEvent } from '@/lib/analytics';
 import { ScanIcon as Icon } from './ScanIcon';
 
 export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const router = useRouter();
   // Auth creates the guest cookie. Do not check allowance or submit ahead of it.
-  const {status} = useSessionState();
-  const allowance = useScans(status==='ready');
-  const access = status==='failed' ? null : status==='ready' ? allowance : undefined;
-  const input = useRef<HTMLInputElement>(null);
+  const { status } = useSessionState();
+  const data = useScans(status === 'ready');
+  const [removed, setRemoved] = useState<string[]>([]);
+  const onDelete = (id: string) => setRemoved((ids) => [...ids, id]);
+  const allowance = data && { ...data, scans: data.scans.filter((scan) => !removed.includes(scan.id)) };
+  const access = status === 'failed' ? null : status === 'ready' ? allowance : undefined;
+  const [paste, setPaste] = useState(false);
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState(!!targetId);
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [drag, setDrag] = useState(false);
+
   const [targetState, setTarget] = useState(targetId ? 'loading' : '');
   const edited = useRef(false);
   const pending = useRef(false);
@@ -59,18 +65,16 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
     };
   }, [targetId]);
 
-  function choose(files: FileList | null) {
-    if (busy || blocked || !files?.length) return;
-    const next = files[0];
-    const reason = files.length !== 1 ? 'Choose one resume at a time.' : validateResumeFile(next);
-    setFile(reason ? null : next);
-    setError(reason || '');
-    attempt.current = '';
-    if (input.current) input.current.value = '';
-  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (pending.current || busy || blocked || !file || targetState === 'loading') return;
+    if (
+      pending.current ||
+      busy ||
+      blocked ||
+      (paste ? !text.trim() || text.length > 40000 : !file) ||
+      targetState === 'loading'
+    )
+      return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -79,7 +83,25 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
         attempt.current =
           typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'resume-' + Date.now();
       trackCareerEvent('ats_scan_start', { source: 'ats_checker' });
-      const scan = await resumeApi.createScan(file, jobDescription, attempt.current);
+      let source = file;
+      if (paste) {
+        const { buildDocx } = await import('@/lib/resume-docx');
+        const content = text
+          .replace(/\r\n?/g, '\n')
+          .replace(/[^\t\n\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
+          .trim();
+        if (!content) {
+          setError('Enter readable resume text.');
+          pending.current = false;
+          setBusy(false);
+          return;
+        }
+        source = new File([new Uint8Array(buildDocx(content))], 'Pasted resume.docx', {
+          type: RESUME_DOCX_MIME,
+        });
+      }
+      if (!source) throw new Error('Missing resume');
+      const scan = await resumeApi.createScan(source, jobDescription, attempt.current);
       trackCareerEvent('ats_scan_complete', { source: 'ats_checker' });
       router.push('/ats-resume-checker/scan/' + encodeURIComponent(scan.id));
     } catch (caught) {
@@ -92,221 +114,236 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
       setBusy(false);
     }
   }
-  if (returnVisit && access) return <ContinueScan access={access}/>;
+
+  const cost =
+    access?.v3 && !access.paid && !access.signedIn
+      ? '1 free guest scan'
+      : access?.v3 && access.signedIn && (!access.paid || access.member)
+        ? `${access.member ? 'Career Pro · ' : ''}${access.remaining} ${access.paid ? '' : 'free '}scan${access.remaining === 1 ? '' : 's'} left`
+        : access && scanCost(access);
+  function switchMode(next: boolean) {
+    setPaste(next);
+    setError('');
+    attempt.current = '';
+    requestAnimationFrame(() => document.getElementById(next ? 'ats-text' : 'ats-choose')?.focus());
+  }
   return (
-    <form
-      id="resume-upload"
-      className="entry-form"
-      onSubmit={submit}
-      data-clarity-mask="true"
-      aria-label="ATS resume checker"
-      aria-busy={busy}
-    >
-      {blocked ? (
-        <div className="entry-access" data-loading={access === undefined} role="status">
-          <strong>
-            {access === undefined
-              ? 'Checking your scan allowance…'
-              : unknown
-                ? 'We couldn’t verify your allowance.'
-                : access?.review
-                  ? 'Your credits need review.'
-                  : access
-                    ? scanCost(access)
-                    : ''}
-          </strong>
-          {unknown ? (
-            <button type="button" onClick={() => window.location.reload()}>
-              Try again
-            </button>
-          ) : access?.review ? (
-            <Link href="/support">Contact support</Link>
-          ) : exhausted ? (
-            access?.v3 && !access.signedIn ?
-            <Link prefetch={false} href="/v1/auth/google/start?return_to=%2Fats-resume-checker">Sign in for up to 5 free scans a month</Link> :
-            <Link href={access?.v3&&!access.paid?'/pricing':access?.member?'/workspace?tab=membership':'/workspace?tab=resume'}>{access?.v3&&!access.paid?'Compare options':access?.member?'Manage membership':'View my scans and access'}</Link>
-          ) : null}
-        </div>
+    <div id="resume-upload" data-clarity-mask="true">
+      {removed.length > 0 && (
+        <p role="status" className="ats-note">
+          Scan removed. Your scan balance is unchanged.
+        </p>
+      )}
+      {returnVisit && access ? (
+        <ContinueScan key={latest?.id} access={access} onDelete={onDelete} />
       ) : (
         <>
-          <div className="entry-inputs">
-            <div className="entry-file">
-              <h2>Upload your resume</h2>
-              <input
-                className="sr-only"
-                type="file"
-                aria-label="Choose a PDF or DOCX"
-                id="resume-file"
-                ref={input}
-                disabled={busy}
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(e) => choose(e.target.files)}
-              />
-              <div
-                className={'entry-drop' + (drag ? ' dragging' : '') + (file ? ' chosen' : '')}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDrag(true);
-                }}
-                onDragLeave={(e) => {
-                  if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
-                    setDrag(false);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDrag(false);
-                  choose(e.dataTransfer.files);
-                }}
-              >
-                {file ? (
-                  <>
-                    <Icon name="DocumentText" />
-                    <div>
-                      <strong>{file.name}</strong>
-                      <small>
-                        {Math.max(1, Math.ceil(file.size / 1024)).toLocaleString('en-US')} KB ·{' '}
-                        <label htmlFor="resume-file">Change file</label>
-                      </small>
+          <form className="ats-panel" aria-label="ATS resume checker" aria-busy={busy} onSubmit={submit}>
+            {blocked ? (
+              <div className="ats-limit" data-loading={access === undefined} role="status">
+                <strong>
+                  {access === undefined
+                    ? 'Checking your scan allowance…'
+                    : unknown
+                      ? 'We couldn’t verify your allowance.'
+                      : access?.review
+                        ? 'Your credits need review.'
+                        : access
+                          ? access.v3 && !access.signedIn && !access.paid
+                            ? 'Sign in for 5 free scans a month, including your guest scan.'
+                            : scanCost(access)
+                          : ''}
+                </strong>
+                {unknown ? (
+                  <button type="button" onClick={() => window.location.reload()}>
+                    Try again
+                  </button>
+                ) : access?.review ? (
+                  <Link href="/support">Contact support</Link>
+                ) : exhausted ? (
+                  access?.v3 && !access.signedIn ? (
+                    <Link
+                      className="entry-cta"
+                      prefetch={false}
+                      href="/v1/auth/google/start?return_to=%2Fats-resume-checker"
+                    >
+                      Sign in for a new scan
+                    </Link>
+                  ) : (
+                    <Link
+                      className="entry-cta"
+                      href={
+                        access?.v3 && !access.paid
+                          ? '/pricing'
+                          : access?.member
+                            ? '/workspace?tab=membership'
+                            : '/workspace?tab=resume'
+                      }
+                    >
+                      {access?.v3 && !access.paid
+                        ? 'Explore Career Pro'
+                        : access?.member
+                          ? 'Manage membership'
+                          : 'View my scans and access'}
+                    </Link>
+                  )
+                ) : null}
+              </div>
+            ) : (
+              <>
+                {paste ? (
+                  <div className="ats-text">
+                    <div className="ats-pair">
+                      <label htmlFor="ats-text">Resume text</label>
+                      <button
+                        className="ats-link"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => switchMode(false)}
+                      >
+                        Use a file
+                      </button>
                     </div>
-                    <button
-                      type="button"
+                    <textarea
+                      id="ats-text"
+                      rows={7}
+                      value={text}
                       disabled={busy}
-                      aria-label="Remove file"
-                      onClick={() => {
-                        setFile(null);
+                      placeholder="Paste your resume here…"
+                      aria-describedby="text-hint"
+                      onChange={(e) => {
+                        setText(e.target.value);
                         setError('');
                         attempt.current = '';
-                        input.current?.focus();
                       }}
-                    >
-                      <Icon name="XMark" />
-                    </button>
-                  </>
-                ) : (
-                  <label htmlFor="resume-file">
-                    <svg className="entry-file-art" aria-hidden="true" viewBox="0 0 102 68" fill="none">
-                      <ellipse cx="50" cy="61" rx="35" ry="4" fill="#c1d6bf" />
-                      <g transform="rotate(-12 48 35)">
-                        <rect
-                          x="20"
-                          y="10"
-                          width="42"
-                          height="50"
-                          rx="5"
-                          fill="#b0d5bd"
-                          stroke="#417e65"
-                          strokeWidth="1.7"
-                        />
-                      </g>
-                      <g transform="rotate(7 53 35)">
-                        <rect
-                          x="33"
-                          y="5"
-                          width="43"
-                          height="55"
-                          rx="5"
-                          fill="#fffefa"
-                          stroke="#165c43"
-                          strokeWidth="2"
-                        />
-                        <circle cx="44" cy="18" r="5" fill="#ef985d" />
-                        <path
-                          d="M54 16h14M54 21h9M41 31h27M41 38h27M41 45h18"
-                          stroke="#458367"
-                          strokeWidth="2.7"
-                          strokeLinecap="round"
-                        />
-                      </g>
-                      <circle cx="73" cy="49" r="11" fill="#006848" stroke="#f2f8ee" strokeWidth="2" />
-                      <path
-                        d="m68 49 3.5 3.5 6-7"
-                        stroke="white"
-                        strokeWidth="2.3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M84 16l6-5m-3 11 7-1M18 7l3 5"
-                        stroke="#f47b2c"
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    <span className="entry-cta">
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                    />
+                    <div className="ats-pair">
+                      <small id="text-hint">
+                        We check your text as a private DOCX. Original layout isn’t included.
+                      </small>
+                      <button
+                        className="ats-link"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setText('');
+                          setError('');
+                          attempt.current = '';
+                        }}
                       >
-                        <path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
-                      </svg>
-                      Choose resume
-                    </span>
-                    <small>
-                      <span>or drop a file here · </span>PDF or DOCX, up to 10 MB
-                    </small>
-                  </label>
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <ResumePicker
+                    file={file}
+                    disabled={busy}
+                    onPaste={() => switchMode(true)}
+                    onChange={(file, error) => {
+                      setFile(file);
+                      setError(error);
+                      attempt.current = '';
+                    }}
+                  />
                 )}
-              </div>
-              {error && (
-                <p className="entry-error" role="alert">
-                  {error}
-                </p>
-              )}
-            </div>
-            <div className="entry-target">
-              <label className="entry-job" htmlFor="job-description">
-                Target job description <span>Optional</span>
-              </label>
-              <textarea
-                id="job-description"
-                disabled={busy}
-                maxLength={50000}
-                rows={6}
-                value={jobDescription}
-                placeholder="Paste the responsibilities and qualifications from a job posting to see how your experience compares."
-                onChange={(e) => {
-                  edited.current = true;
-                  setTarget('');
-                  attempt.current = '';
-                  setJobDescription(e.target.value);
-                }}
-              />
-              {targetState && (
-                <small role="status">
-                  {targetState === 'loading'
-                    ? 'Loading saved job…'
-                    : targetState === 'ready'
-                      ? 'Added from your saved job.'
-                      : 'Job unavailable. Paste the description or continue without one.'}
-                </small>
-              )}
-            </div>
+                <JobToggle
+                  open={open}
+                  toggle={() => setOpen(!open)}
+                  filled={!!jobDescription.trim()}
+                  disabled={busy}
+                />
+                <div id="target-field" hidden={!open}>
+                  <textarea
+                    aria-label="Target job description"
+                    id="job-description"
+                    disabled={busy}
+                    maxLength={50000}
+                    rows={5}
+                    value={jobDescription}
+                    placeholder="Paste the responsibilities and qualifications from the job posting…"
+                    onChange={(e) => {
+                      edited.current = true;
+                      setTarget('');
+                      attempt.current = '';
+                      setJobDescription(e.target.value);
+                    }}
+                  />
+                  <div className="ats-pair">
+                    <small role="status">
+                      {targetState === 'loading'
+                        ? 'Loading saved job…'
+                        : targetState === 'ready'
+                          ? 'Added from your saved job.'
+                          : targetState === 'missing'
+                            ? 'Job unavailable. Paste a description or continue without one.'
+                            : ''}
+                    </small>
+                    {jobDescription && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="ats-link"
+                        onClick={() => {
+                          edited.current = true;
+                          setTarget('');
+                          attempt.current = '';
+                          setJobDescription('');
+                        }}
+                      >
+                        Clear job
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {error && (
+                  <p className="entry-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                {paste && text.length > 40000 && (
+                  <p role="alert" className="entry-error">
+                    Shorten your resume to 40,000 characters or upload a file.
+                  </p>
+                )}
+                {(paste || file) && (
+                  <div className="ats-submit">
+                    <button
+                      className="entry-cta"
+                      type="submit"
+                      disabled={
+                        busy || targetState === 'loading' || (paste && (!text.trim() || text.length > 40000))
+                      }
+                    >
+                      {busy ? 'Checking…' : access?.paid ? 'Check my resume' : 'Check my resume for free'}
+                      <Icon name="ArrowRight" />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </form>
+          <div className="ats-foot">
+            {!blocked && (
+              <span role="status">
+                <Icon name="Check" />
+                {cost}
+              </span>
+            )}
+            {latest && access?.v3 ? (
+              <ScanMenu disabled={busy} access={access} onDelete={onDelete} />
+            ) : latest ? (
+              <Link href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
+                View my latest scan
+              </Link>
+            ) : (
+              <a href="#example">
+                See sample scan <Icon name="ArrowDown" />
+              </a>
+            )}
           </div>
-              {file && (
-                <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
-                  {busy ? 'Starting private scan…' : 'Start private scan'}
-                  <Icon name="ArrowRight" />
-                </button>
-              )}
-          <p role="status" className="entry-cost">
-            <Icon name="Check" />
-            {access && scanCost(access)}
-          </p>
         </>
       )}
-      {latest && (
-        <Link className="entry-latest" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
-          View my latest scan {access?.v3 && latest.expires && '· Available until '+new Date(latest.expires).toLocaleDateString('en-US',{month:'short',day:'numeric'})} <Icon name="ArrowUpRight" />
-        </Link>
-      )}
-      {!file&&<a className="entry-example-link" href="#example">
-        See a sample scan <Icon name="ArrowDown" />
-      </a>}
-    </form>
+    </div>
   );
 }

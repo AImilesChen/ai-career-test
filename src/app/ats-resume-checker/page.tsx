@@ -40,7 +40,7 @@ const baseQuestions = [
   },
   {
     q: 'Should I upload a PDF or a Word document?',
-    a: 'Follow the employer’s instructions first. This checker accepts PDF and DOCX files up to 10 MB. If you use a PDF, try selecting and copying its text. A scanned image of a resume may look fine but contain no readable text.',
+    a: 'Follow the employer’s instructions first. This checker accepts PDF and DOCX files up to 10 MB. You can also paste your resume to check the text without testing the original file layout. If you use a PDF, try selecting and copying its text. A scanned image of a resume may look fine but contain no readable text.',
   },
   {
     q: 'Do I need to paste a job description?',
@@ -56,7 +56,7 @@ const baseQuestions = [
   },
   {
     q: 'What happens to my resume after the check?',
-    a: 'Your scan is private. Uploaded files are scheduled for deletion within 30 days. You can request deletion from the result page. A basic scan does not start AI tailoring or send an application to an employer.',
+    a: 'Your scan is private. Uploaded files are scheduled for deletion within 30 days. You can request deletion from My scans or the result page. A basic scan does not start AI tailoring or send an application to an employer.',
   },
   {
     q: 'What does the Resume Direction Pack include?',
@@ -122,7 +122,10 @@ export default async function AtsResumeCheckerPage({
                 </svg>
               </span>
             </h1>
-            <p>Check your resume’s structure and compare your skills with a job posting.</p>
+            <p>
+              <span className="ats-intro-first">Get your resume score and see what to fix first.</span>
+              <span className="ats-intro-return">View your results and check your next steps.</span>
+            </p>
           </div>
           <div className="entry-frame">
             <ResumeUpload targetId={targetId} key={targetId} />

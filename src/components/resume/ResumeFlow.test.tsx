@@ -31,11 +31,11 @@ describe('resume frontend contract states', () => {
     mocked.createScan.mockResolvedValue({ id: 'scan-1', status: 'uploading' });
     render(<SessionProvider initialSession={{user:{id:'test-user',email:'test@example.invalid'}}}><ResumeUpload /></SessionProvider>);
     expect(screen.queryByText(/How we handle your data/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'See a sample scan' })).toHaveAttribute('href', '#example');
+    expect(screen.getByRole('link', { name: 'See sample scan' })).toHaveAttribute('href', '#example');
     const file = new File(['resume'], 'resume.pdf', { type: 'application/pdf' });
     fireEvent.change(screen.getByLabelText(/choose a pdf or docx/i), { target: { files: [file] } });
     fireEvent.change(screen.getByLabelText(/target job description/i), { target: { value: 'Product manager role' } });
-    fireEvent.click(screen.getByRole('button', { name: /start private scan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /check my resume/i }));
     await waitFor(() => expect(mocked.createScan).toHaveBeenCalledWith(file, 'Product manager role', expect.any(String)));
     expect(push).toHaveBeenCalledWith('/ats-resume-checker/scan/scan-1');
   });

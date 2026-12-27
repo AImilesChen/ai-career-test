@@ -113,7 +113,74 @@ function pending(){
 }
 beforeEach(()=>{fixture(false,true);session(); vi.stubGlobal('fetch',vi.fn(()=>{throw Error('external traffic disabled')}))});
 afterEach(()=>vi.unstubAllGlobals());
-it('five free scans, idempotent replay and first job attachment without generation',async()=>{
+function heldLegacyPack(status: 'active'|'revoked') {
+ sql.prepare(`INSERT INTO resume_usage_ledger(subject_key,updated_at,entitlement_status,scan_cap,tailor_cap,export_cap,access_hold)
+ VALUES('user:u',datetime('now'),?,4,3,5,1)`).run(status);
+ return ()=>sql.prepare("SELECT * FROM resume_usage_ledger WHERE subject_key='user:u'").get();
+}
+it.each(['active','revoked'] as const)('keeps a held %s pack separate from the existing monthly allowance',async status=>{
+ const legacy=heldLegacyPack(status);
+ const before=legacy();
+ expect(await readAccess()).toMatchObject({signedIn:true,review:false,paid:false,free:true,unlimited:true});
+ const first=await scan();
+ expect(await readAccess()).toMatchObject({review:false,paid:false,unlimited:true,scans:[{id:first.id}]});
+ await addJobDescription(req({jobDescription:'Required: SQL, Python, Excel.'}),String(first.id));
+ await expect(tailor(req(),String(first.id))).rejects.toMatchObject({status:403,code:'entitlement_revoked'});
+ for(let i=0;i<4;i++) await scan();
+ expect((await scan()).id).toBeTruthy();
+ expect(await readAccess()).toMatchObject({review:false,unlimited:true,paid:false,free:true});
+ expect(legacy()).toEqual(before);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('selects an independent Pro period over a held pack, then keeps free checking available',async()=>{
+ await scan();
+ const legacy=heldLegacyPack('active');
+ const before=legacy();
+ pending();await settlePeriod(sub,invoice(),'pi_separate');
+ expect(await readAccess()).toMatchObject({member:true,review:false,paid:true,unlimited:true});
+ await scan();
+ expect(sql.prepare("SELECT ats_scans_used FROM resume_usage_ledger WHERE subject_key='pro:in_first'").get()?.ats_scans_used).toBe(0);
+ await syncSubscription({...sub,status:'canceled',ended_at:ts});
+ expect(await readAccess()).toMatchObject({member:false,review:false,paid:false,unlimited:true});
+ expect(legacy()).toEqual(before);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('separates a held monthly balance from basic scans and denies paid use',async()=>{
+ const month='free:'+new Date().toISOString().slice(0,7)+':u';
+ sql.prepare("INSERT INTO career_free_month VALUES(?,'u')").run(month);
+ sql.prepare("UPDATE resume_usage_ledger SET access_hold=1 WHERE subject_key=?").run(month);
+ expect(await readAccess()).toMatchObject({review:true,unlimited:true,paid:false});
+ const first=await scan({jobDescription:'Required: SQL'});
+ await expect(tailor(req(),String(first.id))).rejects.toMatchObject({status:403});
+ expect(sql.prepare('SELECT ats_scans_used,access_hold FROM resume_usage_ledger WHERE subject_key=?').get(month)).toEqual({ats_scans_used:0,access_hold:1});
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('permits repeated guest scans and revisions without creating credit reservations',async()=>{
+ sql.exec("UPDATE sessions SET user_id=NULL;UPDATE resume_documents SET owner_user_id=NULL");
+ session(null);
+ const first=await scan();
+ await scan();await scan();
+ for (const line of ['One','Two','Three']) await revised(first.id,line);
+ expect((await readAccess()).scans).toHaveLength(6);
+ await claimAnonymousResumeResources((await getSession(req()))!,'u');
+ session();
+ expect((await readAccess()).scans).toHaveLength(6);
+ expect((await scan()).id).toBeTruthy();
+ expect(sql.prepare("SELECT COUNT(*) n FROM resume_idempotency_keys WHERE status IN (102,103)").get()?.n).toBe(0);
+ expect(sql.prepare("SELECT COUNT(*) n FROM resume_usage_ledger WHERE subject_key NOT LIKE 'free:%' AND (anonymous_scans_used>0 OR ats_scans_used>0)").get()?.n).toBe(0);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('throttles bursts only and accepts the next request after the window without payment',async()=>{
+ const first=await scan({},'first-request');
+ for(let i=1;i<20;i++) await scan();
+ await expect(scan()).rejects.toMatchObject({status:429,code:'rate_limited'});
+ expect((await scan({},'first-request')).id).toBe(first.id);
+ sql.exec("UPDATE analyses SET created_at='2020-01-01'");
+ expect((await scan()).id).toBeTruthy();
+ expect((await readAccess()).scans).toHaveLength(21);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('unlimited free scans, idempotent replay and first job attachment without generation',async()=>{
  const first=await scan({},'same-key-1');
  expect((await scan({},'same-key-1')).id).toBe(first.id);
  await addJobDescription(req({jobDescription:'Data analyst. Required: SQL, Python, Excel.'}),String(first.id));
@@ -121,13 +188,13 @@ it('five free scans, idempotent replay and first job attachment without generati
  await expect(addJobDescription(req({jobDescription:'Other role'}),String(first.id))).rejects.toMatchObject({status:403});
  await expect(tailor(req(),String(first.id))).rejects.toMatchObject({status:403});
  for(let n=0;n<4;n++)await scan();
- await expect(scan()).rejects.toMatchObject({code:'quota_exhausted'});
- expect(await readAccess()).toMatchObject({remaining:0,paid:false,free:false});
+ expect((await scan()).id).toBeTruthy();
+ expect(await readAccess()).toMatchObject({unlimited:true,paid:false,free:true});
  const next=await revised(first.id);
  expect(next.status).toBe('jd_mapped_result');
  await expect(scan({recheckOf:next.id})).rejects.toMatchObject({code:'recheck_unavailable'});
- await expect(revised(first.id,'Third example')).rejects.toMatchObject({code:'recheck_unavailable'});
- expect((await readAccess()).remaining).toBe(0);
+ expect((await revised(first.id,'Third example')).id).toBeTruthy();
+ expect((await readAccess()).unlimited).toBe(true);
  expect(fetch).not.toHaveBeenCalled();
 });
 it('restores guest history only to the owner, then merges one scan on login',async()=>{
@@ -139,25 +206,25 @@ it('restores guest history only to the owner, then merges one scan on login',asy
  await expect(getScan(req(),String(original.id))).rejects.toMatchObject({status:403});
  session(null);await addJobDescription(req({jobDescription:'Requirements: SQL'}),String(original.id));
  await claimAnonymousResumeResources((await getSession(req()))!,'u');
- session();expect(await readAccess()).toMatchObject({remaining:4,scans:[{id:original.id}]});
+ session();expect(await readAccess()).toMatchObject({unlimited:true,scans:[{id:original.id}]});
 });
 it('restores an authorized guest original after a recheck without exposing another session or revoked source',async()=>{
  sql.exec("UPDATE sessions SET user_id=NULL;UPDATE resume_documents SET owner_user_id=NULL");
  session(null);
  const first=await scan();
- const parent={id:first.id,fileName:'example.docx',child:false,canCompare:true,rechecks:1};
+ const parent={id:first.id,fileName:'example.docx',child:false,canCompare:true,canRecheck:true};
  expect((await readAccess()).scans).toEqual([expect.objectContaining(parent)]);
  const revision=await revised(first.id);
  const read=async()=> (await readAccess()).scans;
  expect(await read()).toEqual(expect.arrayContaining([
-   expect.objectContaining({...parent,rechecks:0}),
-   expect.objectContaining({id:revision.id,originalId:first.id,child:true,canCompare:false,rechecks:0})
+   expect.objectContaining({...parent,canRecheck:true}),
+   expect.objectContaining({id:revision.id,originalId:first.id,child:true,canCompare:false,canRecheck:false})
  ]));
  session(null,'different');
  expect(await read()).toEqual([]);
  session(null);
  await addJobDescription(req({jobDescription:'Requirements: SQL'}),String(first.id));
- expect(await read()).toContainEqual(expect.objectContaining({id:first.id,hasJob:true,canCompare:false,rechecks:0}));
+ expect(await read()).toContainEqual(expect.objectContaining({id:first.id,hasJob:true,canCompare:false,canRecheck:true}));
  sql.prepare("UPDATE analyses SET delete_at='2000-01-01' WHERE id=?").run(String(first.id));
  const remaining=await read();
  expect(remaining).toHaveLength(1);
@@ -169,7 +236,7 @@ it('restores an authorized guest original after a recheck without exposing anoth
 it('rechecks do not spend credits or permit a different job',async()=>{
  const original=await scan();
  await expect(scan({recheckOf:original.id,jobDescription:'SQL'})).rejects.toMatchObject({code:'target_locked'});
- await revised(original.id);expect((await readAccess()).remaining).toBe(4);
+ await revised(original.id);expect((await readAccess()).unlimited).toBe(true);
 });
 it('blocks foreign, expired and deleted originals and invalid claim requests',async()=>{
  const original=await scan();
@@ -187,7 +254,7 @@ it('issues a single monthly allowance, then renews without rolling credits over'
  expect(await membership('u')).toBeNull();
  const next=invoice('in_renewal');
  await settlePeriod(sub,next,'pi_1');await scan();await settlePeriod(sub,next,'pi_1');
- expect(await readAccess()).toMatchObject({remaining:59,edits:20,member:true});
+ expect(await readAccess()).toMatchObject({unlimited:true,edits:20,member:true});
  expect(sql.prepare('SELECT count(*) n FROM career_period').get()?.n).toBe(2);
  expect((await change(req({action:'claim',assessment:'wrong'}))).status).toBe(403);
  expect((await change(req({action:'claim',assessment:'a'}))).status).toBe(200);
@@ -247,7 +314,7 @@ it('verifies signed sandbox events, rejects forged or live events and settles on
    expect((await send('evt_a','invoice.paid',invoice())).status).toBe('duplicate');
    await send('evt_c','invoice.paid',invoice());
    expect(sql.prepare('SELECT count(*) n FROM career_period').get()?.n).toBe(1);
-   expect((await readAccess()).remaining).toBe(60);
+   expect((await readAccess()).unlimited).toBe(true);
    vi.spyOn(stripe.disputes,'retrieve').mockResolvedValue({id:'dp_mock',livemode:false,status:'needs_response',payment_intent:'pi_first'} as never);
    await send('evt_d','charge.dispute.created',{id:'dp_mock',payment_intent:'pi_first'});
    expect(await membership('u')).toBeNull();
@@ -271,21 +338,30 @@ INSERT INTO orders(id,checkout_session_id,plan,user_id,assessment_id,amount,curr
  pending();await settlePeriod(sub,invoice(),'pi_migrated');
  expect((await readAccess()).member).toBe(true);
  await syncSubscription({...sub,status:'canceled',ended_at:ts});
+ sql.exec(`INSERT INTO resume_documents(id,owner_session_id,owner_user_id,r2_key,original_name,declared_mime,size_bytes,sha256,status,parsed_text,delete_at,created_at,updated_at)
+    VALUES('doc','s','u','example','example.docx','docx',200,'abc','parsed','Skills
+SQL, Excel
+Experience
+- Cut costs by 40%
+Education
+BSc',datetime('now','+30 days'),datetime('now'),datetime('now'));`);
+ const basic=await scan();
+ expect(sql.prepare('SELECT requires_pack FROM analyses WHERE id=?').get(String(basic.id))?.requires_pack).toBe(0);
  expect(original()).toEqual(before);
- expect(await readAccess()).toMatchObject({remaining:4,paid:true,member:false});
+ expect(await readAccess()).toMatchObject({unlimited:true,paid:true,member:false});
 });
 
-it('Pro opens the workspace and gives two same-target rechecks while free credits survive',async()=>{
+it('Pro opens the workspace and allows repeated same-target rechecks without debits',async()=>{
  await scan();
  pending();await settlePeriod(sub,invoice(),'pi_pro');
  const tools=await (await workspaceAccess(req() as never)).json();
  expect(tools).toMatchObject({careerPro:true,capabilities:{resumeBuilder:{state:'available'}}});
  const first=await scan({jobDescription:'Required: SQL'});
  for(let i=0;i<2;i++)await revised(first.id,'New example '+i);
- await expect(revised(first.id,'Third example')).rejects.toMatchObject({code:'recheck_unavailable'});
- expect(await readAccess()).toMatchObject({remaining:59,edits:20});
+ expect((await revised(first.id,'Third example')).id).toBeTruthy();
+ expect(await readAccess()).toMatchObject({unlimited:true,edits:20});
  await syncSubscription({...sub,status:'canceled',ended_at:ts});
- expect(await readAccess()).toMatchObject({remaining:4,member:false});
+ expect(await readAccess()).toMatchObject({unlimited:true,member:false});
  expect((await getScan(req(),String(first.id))).status).toBe('jd_mapped_result');
 });
 it('credits a qualifying report once, restores its coaching balance after renewal and cancellation',async()=>{
@@ -309,8 +385,8 @@ it('enforces both Pro caps in the database even on a last-credit race',async()=>
  const consume=sql.prepare("UPDATE resume_usage_ledger SET ats_scans_used=ats_scans_used+1 WHERE subject_key='pro:in_first'");
  for(let i=0;i<60;i++)consume.run();
  expect(()=>consume.run()).toThrow();
- expect(await readAccess()).toMatchObject({remaining:0,edits:0});
- await expect(scan()).rejects.toMatchObject({code:'quota_exhausted'});
+ expect(await readAccess()).toMatchObject({unlimited:true,edits:0});
+ expect((await scan()).id).toBeTruthy();
 });
 
 it('round-trips the actual PATCH response through the browser client and retries the same key',async()=>{
@@ -323,7 +399,7 @@ it('round-trips the actual PATCH response through the browser client and retries
  for(let i=0;i<2;i++){
    expect(await client.addJobDescription(id,'Required: SQL','attach-same')).toMatchObject({id,scanId:id,status:'not_started'});
  }
- expect((await readAccess()).remaining).toBe(4);
+ expect((await readAccess()).unlimited).toBe(true);
  expect(sql.prepare('SELECT COUNT(*) n FROM job_descriptions').get()?.n).toBe(1);
 });
 
@@ -349,7 +425,7 @@ it('recovers an unpaid-looking period from Stripe once and rejects an unrelated 
   expect((await check()).status).toBe(200);
   await scan();
   expect((await check()).status).toBe(200);
-  expect((await readAccess()).remaining).toBe(59);
+  expect((await readAccess()).unlimited).toBe(true);
   expect(sql.prepare('SELECT COUNT(*) n FROM career_period').get()?.n).toBe(1);
   expect(fetch).not.toHaveBeenCalled();
  }finally{read.mockRestore();bill.mockRestore();paid.mockRestore();}
@@ -397,20 +473,20 @@ it('same original and same revision do not spend checks, even with another uploa
  const first=await scan();
  const replay=await revised(first.id,'  ');
  expect(replay).toMatchObject({id:first.id,reused:true});
- expect((await readAccess()).scans).toMatchObject([{rechecks:1}]);
+ expect((await readAccess()).scans).toMatchObject([{canRecheck:true}]);
  const child=await revised(first.id);
  expect(child.diagnostic).toMatchObject({revision:{added:1,removed:0}});
  expect(await revised(first.id)).toMatchObject({id:child.id,reused:true});
  expect((await readAccess()).scans).toHaveLength(2);
- expect((await readAccess()).remaining).toBe(4);
+ expect((await readAccess()).unlimited).toBe(true);
  expect(fetch).not.toHaveBeenCalled();
 });
-it('two simultaneous identical uploads consume at most one of the two member rechecks',async()=>{
+it('two simultaneous identical uploads save only one result',async()=>{
  pending();await settlePeriod(sub,invoice(),'pi_pro');
  const first=await scan();
  const pair=await Promise.allSettled([revised(first.id),revised(first.id)]);
  expect(pair.some(r=>r.status==='fulfilled')).toBe(true);
- expect((await readAccess()).scans).toContainEqual(expect.objectContaining({id:first.id,rechecks:1}));
+ expect((await readAccess()).scans).toContainEqual(expect.objectContaining({id:first.id,canRecheck:true}));
  expect((await readAccess()).scans).toHaveLength(2);
 });
 it('a past score remains intact when a job is attached and a new revision cannot compare incompatible scores',async()=>{
@@ -431,7 +507,7 @@ it('the original text in the paid editor costs zero rechecks',async()=>{
  sql.prepare(`INSERT INTO versions(id,analysis_id,content_text,content_hash,accepted_count,status,created_at,updated_at)
    SELECT 'sameversion',?,parsed_text,'hash',0,'version_ready',datetime('now'),datetime('now') FROM resume_documents WHERE id='doc'`).run(String(original.id));
  expect(await rescanVersion(req(),'sameversion')).toMatchObject({reused:true});
- expect((await readAccess()).scans[0].rechecks).toBe(2);
+ expect((await readAccess()).scans[0].canRecheck).toBe(true);
 });
 
 it('only sends selected review excerpts to their owner and leaves private files and quotas intact',async()=>{
@@ -445,7 +521,7 @@ it('only sends selected review excerpts to their owner and leaves private files 
  expect(payload).toMatchObject({notes:[{quote:text,rewrite:'Forecasted seasonal demand in Excel.'}],evidence:expect.arrayContaining([expect.objectContaining({quote:'Python, Excel'})])});
  expect(JSON.stringify(payload)).not.toContain('private@example.org');
  expect(JSON.stringify(sql.prepare('SELECT diagnostic_json FROM analyses WHERE id=?').get(String(first.id)))).not.toContain(text);
- expect((await readAccess()).remaining).toBe(before.remaining);
+ expect((await readAccess()).unlimited).toBe(before.unlimited);
  session('other');await expect(read()).rejects.toMatchObject({status:403});
  session();
  sql.exec("UPDATE resume_documents SET status='deleted'");

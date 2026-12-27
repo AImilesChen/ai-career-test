@@ -268,8 +268,8 @@ export async function createUpload(request: Request): Promise<Row> {
   const [where, bind] = ownerWhere(session);
   const outstanding = await db().prepare(`SELECT COUNT(*) AS count FROM resume_documents WHERE ${where} AND status IN ('upload_ready','uploading','quarantined','parsing')`).bind(bind).first<Row>();
   if (Number(outstanding?.count || 0) >= 3) throw safeError('Too many outstanding resume uploads.', 429, 'upload_outstanding_limit');
-  const recent = await db().prepare('SELECT COUNT(*) AS count FROM resume_upload_events WHERE subject_key = ? AND created_at > ?').bind(subject(session), new Date(Date.now() - 3600_000).toISOString()).first<Row>();
-  if (Number(recent?.count || 0) >= 10) throw safeError('Resume upload rate limit exceeded.', 429, 'upload_rate_limited');
+  const recent = await db().prepare('SELECT COUNT(*) AS count FROM resume_upload_events WHERE subject_key = ? AND created_at > ?').bind(subject(session), new Date(Date.now() - 60_000).toISOString()).first<Row>();
+  if (Number(recent?.count || 0) >= 10) throw safeError('Too many uploads at once. Please wait a minute and retry.', 429, 'upload_rate_limited');
   const form = await request.formData();
   const file = form.get('resume');
   if (!(file instanceof File)) throw safeError('resume file is required.', 400, 'invalid_file');
@@ -371,6 +371,14 @@ export async function createScan(request: Request): Promise<Row> {
   }
   return withIdempotency(`${subject(session)}:scan`, request.headers.get('Idempotency-Key'), JSON.stringify(body), async (assertLeaseOwner, lease) => {
     await assertLeaseOwner();
+    if (phaseThree()) {
+      // Throttle rapid submissions, including repeated requests against one uploaded file.
+      // Exact-key retries return earlier, before any expensive analysis.
+      const [where, owner] = ownerWhere(session);
+      const burst = await db().prepare(`SELECT count(*) AS n FROM analyses WHERE ${where} AND created_at > ?`)
+        .bind(owner, new Date(Date.now() - 60_000).toISOString()).first<Row>();
+      if (Number(burst?.n || 0) >= 20) throw safeError('Too many requests at once. Please wait a minute and retry.',429,'rate_limited');
+    }
     const run = async (allocation: ResumeScanAllocation) => {
       const prior = original && await db().prepare('SELECT encrypted_text FROM job_descriptions WHERE scan_id=?').bind(original.id).first<Row>();
       if(original && original.status==='jd_mapped_result' && !prior?.encrypted_text) throw safeError('This job is no longer available.',410,'target_missing');
@@ -380,34 +388,33 @@ export async function createScan(request: Request): Promise<Row> {
       const jd = original ? String(prior?.encrypted_text || '') : body.jobDescription?.trim() || '';
       let base = '', fingerprint: string|null=null;
       if(original){
-        if((await recheckInfo(String(original.id),!!session.period)).child)
+        if((await recheckInfo(String(original.id))).child)
           throw safeError('Recheck the original scan.',409,'recheck_unavailable');
         const [where,owner]=ownerWhere(session);
         const source=await db().prepare("SELECT parsed_text FROM resume_documents WHERE id=? AND "+where+
           " AND status='parsed' AND sha256=? AND delete_at>?").bind(original.document_id,owner,original.source_checksum,now).first();
         if(!source?.parsed_text || !(Date.parse(String(doc.delete_at))>Date.now()))
-          throw safeError('The original or revised text is no longer available. No recheck used.',410,'source_unavailable');
+          throw safeError('The original or revised text is no longer available.',410,'source_unavailable');
         base=String(source.parsed_text);
         const current=String(doc.parsed_text);
-        if(sameResume(base,current))return {id:original.id,status:original.status,reused:true,message:'Same resume text as the original. No recheck used.'};
+        if(sameResume(base,current))return {id:original.id,status:original.status,reused:true,message:'Same resume text as the original.'};
         fingerprint=await sha256(new TextEncoder().encode(JSON.stringify([original.id,jd,canonicalResume(current)])));
         const saved=await db().prepare('SELECT a.* FROM career_rechecks r JOIN analyses a ON a.id=r.result_id WHERE r.original=? AND r.content_hash=? AND a.id IN (SELECT id FROM analyses WHERE '+where+') AND a.delete_at>? AND a.status=?')
           .bind(original.id,fingerprint,owner,now,original.status).first();
         if(saved && Number(saved.requires_pack)===Number(original.requires_pack))
-          return {id:saved.id,status:saved.status,reused:true,message:'This revision has already been checked. No recheck used.'};
+          return {id:saved.id,status:saved.status,reused:true,message:'This revision has already been checked.'};
       }
       const mapped = jd ? mapEvidence(String(doc.parsed_text), jd) : { requirements: [], evidence: [] };
       const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), jobTitle: explicitJobTitle(jd), requirements: mapped.requirements,
         ...(base ? {revision:revisionDelta(base,String(doc.parsed_text))} : {}) };
       const response = { id, status: jd ? 'jd_mapped_result' : 'no_jd_result', diagnostic, evidence: mapped.evidence.map((item) => ({ requirementId: item.requirementId, resumeSpanIds: item.spanIds, state: item.state, rationale: item.rationale })), usage: allocation.usage, lineage: { scanId: id, documentId: body.documentId } };
-      const reservationStatus = original ? null : allocation.paid ? 103 : 102;
-      const legacyOnly = !session.allowance && allocation.paid;
+      const reservationStatus = original || phaseThree() ? null : allocation.paid ? 103 : 102;
+      const legacyOnly = original ? !!Number(original.requires_pack) : !phaseThree() && allocation.paid;
       const leaseGuard = 'EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS ? AND response_json IS NULL)';
       const guard = original ? ` AND EXISTS (SELECT 1 FROM analyses a WHERE a.id=? AND a.status=? AND a.delete_at>? AND a.${ownerWhere(session)[0]})
          AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE result_id=?)
-         AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE original=? AND content_hash=?)
-         AND (SELECT count(*) FROM career_rechecks WHERE original=?) < ?` : '';
-      const params = original ? [original.id,original.status,now,ownerWhere(session)[1],original.id,original.id,fingerprint,original.id,session.period?2:1] : [];
+         AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE original=? AND content_hash=?)` : '';
+      const params = original ? [original.id,original.status,now,ownerWhere(session)[1],original.id,original.id,fingerprint] : [];
       const analysisInsert = session.userId
         ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${leaseGuard}${guard}`)
           .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), ATS_RULES, doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus,...params)
@@ -431,7 +438,11 @@ export async function createScan(request: Request): Promise<Row> {
       if (!persisted.at(-1)?.meta?.changes) throw safeError('The scan result could not be finalized atomically.', 500, 'scan_finalization_failed');
       return response;
     };
-    if(original) return run({paid:!!Number(original.requires_pack),subjectKey:subject(session),usage:quotaDto(await usageRow(session))});
+    if (phaseThree()) {
+      // Basic checks never reserve or spend paid credits. Use the same lease and atomic save.
+      const usage = await db().prepare('SELECT * FROM resume_usage_ledger WHERE subject_key=?').bind(bucketKey(session)).first<Row>();
+      return run({paid:false,subjectKey:subject(session),usage:quotaDto(usage || {})});
+    }
     return withResumeScanAllowance(session,run,lease);
   });
 }
@@ -476,7 +487,7 @@ export async function getScan(request: Request, id: string): Promise<Row> {
     return {id, text:source.text};
   }
   const evidence = await db().prepare('SELECT id, jd_requirement_id, resume_span_ids, state, rationale FROM evidence_mappings WHERE analysis_id = ?').bind(id).all<Row>();
-  return { id, ...(phaseThree()?{recheck: await recheckInfo(id,!!session.period)}:{}), status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
+  return { id, ...(phaseThree()?{recheck: await recheckInfo(id)}:{}), status: scan.status, diagnostic: JSON.parse(String(scan.diagnostic_json)), evidence: evidence.results.map((row) => ({ id: row.id, requirementId: row.jd_requirement_id, resumeSpanIds: JSON.parse(String(row.resume_span_ids || '[]')), state: row.state, rationale: row.rationale })), usage: quotaDto(await usageRow(session)), lineage: { scanId: id, documentId: scan.document_id } };
 }
 
 export async function addJobDescription(request: Request, id: string): Promise<Row> {
@@ -490,7 +501,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   const canAttach = phaseThree() && !Number(scan.requires_pack) && scan.status==='no_jd_result' && Date.parse(String(scan.delete_at))>Date.now();
   if (phaseThree() && !(Date.parse(String(scan.delete_at))>Date.now())) throw safeError('Scan expired.',410,'deleted');
-  if (phaseThree() && (await recheckInfo(id,!!session.period)).child) throw safeError('Add a job to the original scan.',409,'target_locked');
+  if (phaseThree() && (await recheckInfo(id)).child) throw safeError('Add a job to the original scan.',409,'target_locked');
   return withIdempotency(`${subject(session)}:scan:${id}:job-description`, request.headers.get('Idempotency-Key'), JSON.stringify({ jobDescription }), async (assertLeaseOwner) => {
     await assertLeaseOwner();
     if (!canAttach) await requireActivePack(session);
@@ -795,15 +806,15 @@ export async function rescanVersion(request: Request, id: string): Promise<Row> 
     if(sameResume(String(doc.parsed_text),String(row.content_text))||row.status==='rescanned')
       return {id,scanId:row.analysis_id,status:'rescanned',reused:true,diagnostic:buildDiagnostic(String(row.content_text)),usage:quotaDto(await usageRow(session)),lineage:{scanId:row.analysis_id,versionId:id}};
   }
-  if(session.period){
+  if(phaseThree()){
     return withIdempotency(`${subject(session)}:pro-rescan:${id}`,request.headers.get('Idempotency-Key'),String(row.content_hash), async (owner) => {
       await owner();
       const result = await db().prepare(`INSERT OR IGNORE INTO career_rechecks(result_id,original,created,version_id,content_hash)
-        SELECT ?,?,unixepoch(),?,? WHERE (SELECT count(*) FROM career_rechecks WHERE original=?)<2
-        AND EXISTS(SELECT 1 FROM career_active WHERE ledger=?)
-        AND NOT EXISTS(SELECT 1 FROM career_rechecks WHERE result_id=?)`)
-        .bind(generateId('recheck'),row.analysis_id,id,row.content_hash,row.analysis_id,session.period!.ledger,row.analysis_id).run();
-      if(!result.meta?.changes && !await db().prepare('SELECT 1 FROM career_rechecks WHERE version_id=? AND content_hash=?').bind(id,row.content_hash).first()) throw safeError('No rechecks remaining.',403,'quota_exhausted');
+        SELECT ?,?,unixepoch(),?,? WHERE EXISTS(SELECT 1 FROM resume_usage_ledger
+          WHERE subject_key=? AND entitlement_status='active' AND access_hold=0)
+          AND (?=0 OR EXISTS(SELECT 1 FROM career_active WHERE ledger=?))`)
+        .bind(generateId('recheck'),row.analysis_id,id,row.content_hash,bucketKey(session),session.period?1:0,bucketKey(session)).run();
+      if(!result.meta?.changes && !await db().prepare('SELECT 1 FROM career_rechecks WHERE version_id=? AND content_hash=?').bind(id,row.content_hash).first()) throw safeError('This version is unavailable.',403,'entitlement_revoked');
       return {id,scanId:row.analysis_id,status:'rescanned',diagnostic:buildDiagnostic(String(row.content_text)),usage:quotaDto(await usageRow(session)),lineage:{scanId:row.analysis_id,versionId:id}};
     });
   }

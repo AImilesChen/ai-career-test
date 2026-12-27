@@ -1,7 +1,7 @@
 export const plans=[
- {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','1 ATS resume scan as a guest','5 monthly scans total with sign-in','1 recheck per original scan']},
+ {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','Unlimited ATS resume checks','Job description comparisons','Free rechecks after every edit']},
  {key:'report',name:'Full Career Report',goal:'Choose a career direction',price:'$9.99',term:'one time',button:'Get My Full Report',line:'Choose between your best matches.',fine:'One assessment · No renewal',features:['5 career profiles in one PDF','Skills to build and trade-offs','30-day career growth plan','5 career coaching sessions']},
- {key:'pro',name:'Career Pro',goal:'Apply for jobs',price:'$19.99',term:'/ month',button:'Subscribe to Career Pro',line:'Tailor your resume for each job.',fine:'Renews monthly until canceled',features:['60 scans & 20 AI edits per month','Resume & cover letter builders','5 coaching sessions per month','1 full report per account']}];
+ {key:'pro',name:'Career Pro',goal:'Apply for jobs',price:'$19.99',term:'/ month',button:'Subscribe to Career Pro',line:'Tailor your resume for each job.',fine:'Renews monthly until canceled',features:['20 AI resume edits per month','Resume & cover letter builders','5 coaching sessions per month','1 full report per account']}];
 
 export const roles=[
  ['Would you rewrite the question?', 'Try survey research if you want to know why customers gave conflicting answers. You’ll need patience for testing questions and following up with participants.'],
@@ -18,8 +18,8 @@ export const rows=[
  ['Full career report','—','1 per order','1 per account'],
  ['Job feed for your matches','—','Included','Included'],
  ['Career coaching','—','5 sessions','5 / month'],
- ['Monthly ATS scans','5*','5*','60'],
- ['Rechecks per original scan','1','1','2'],
+ ['ATS resume checks','Unlimited','Unlimited','Unlimited'],
+ ['Job comparisons & rechecks','Unlimited','Unlimited','Unlimited'],
  ['AI resume edits','—','—','20 / month'],
  ['Resume & cover letter builders','—','—','Included'],
  ['Interview practice','—','—','Included'],
@@ -27,13 +27,13 @@ export const rows=[
 ];
 
 export const faq=[
- ['Should I buy the report or subscribe to Career Pro?', 'Choose the one-time report if you have a list of matches and want to decide which role to explore. If you’re applying for several jobs, Career Pro adds monthly scans, edits, resume and cover letter builders, and interview practice. It includes one report per account. You can subscribe directly without buying a report first.'],
- ['How many free resume checks can I run?', 'Try one scan as a guest. Sign in to get up to five original scans in a calendar month, including your guest scan. For example, if you’ve already scanned once as a guest, you can run four more original scans that month. Each free original also gets one recheck for the same role.'],
+ ['Should I buy the report or subscribe to Career Pro?', 'Choose the one-time report if you have a list of matches and want to decide which role to explore. If you’re applying for several jobs, Career Pro adds AI rewrites, resume and cover letter builders, and interview practice. It includes one report per account. You can subscribe directly without buying a report first.'],
+ ['How many free resume checks can I run?', 'Run as many free scans as you need, even as a guest. Compare your resume with different jobs, edit it yourself and recheck it for free. Sign in to keep your scan history across devices.'],
  ['How much does a career test cost?', 'You can answer all 40 questions and see your five matches for free. If you want a detailed explanation of one result, the Full Career Report costs $9.99 once. You can read your free results before deciding whether to pay.'],
  ['When is a paid career report worth it?', 'If two roles look equally promising, compare their day-to-day tasks and the skills each would require. The paid report helps you weigh that choice. If you only need a shortlist of occupations to explore, start with the free results.'],
  ['How do I use a test I’ve already taken?', 'Choose the report option and select an available result from your history. If you can’t find it, sign in with the account you used before. Open an existing purchase from My reports to avoid ordering the same report again.'],
  ['Do I need a career test to use Career Pro?', 'No. Sign in and subscribe to use the resume tools right away. To use your included career report, choose a completed assessment in Membership. That choice is permanent. The report is included once per account, not once per month.'],
- ['What is the difference between a scan and a recheck?', 'Use a scan to review an original resume, with or without a job posting. A recheck lets you submit a revised copy for the same role without using another scan. A different job requires a new scan. A recheck cannot start a new chain of revisions.'],
+ ['What is the difference between a scan and a recheck?', 'Use a scan to review an original resume, with or without a job posting. A recheck compares a revised copy with your original for the same job. Start a new scan to try another job. Both are free.'],
  ['What does the ATS resume checker score mean?', 'The score describes the structure of the resume, including recognizable sections and evidence of achievements. Adding a job description gives you a separate view of skill coverage. Neither measure predicts a hiring decision or guarantees an interview.'],
  ['How does the career growth plan work?', 'Your one-time report includes a 30-day growth plan that starts on activation. This is separate from the longer roadmap in your report. Use the plan to track what you try and the PDF to compare your options as you learn more.'],
  ['Can I cancel Career Pro?', 'Open Membership in your workspace and choose to cancel at the end of the current period. Check the date before you confirm. You can resume renewal before then. When the paid period ends, your account returns to free access. Previous one-time balances stay separate.'],

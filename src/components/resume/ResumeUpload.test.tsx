@@ -138,6 +138,20 @@ it('does not offer a stale original or a comparison on an orphaned recheck', () 
   expect(screen.getByText('Sign in for a new scan')).toBeInTheDocument();
 });
 
+it.each([
+  {signedIn:false,paid:false,review:false},
+  {signedIn:true,paid:false,review:true},
+  {signedIn:true,paid:true,review:false},
+])('keeps unlimited uploads available despite historical counters (%#)', state => {
+  vi.mocked(useScans).mockReturnValue({ ...guest, ...state, free:true, unlimited:true });
+  render(<ResumeUpload />);
+  expect(screen.queryByText('Your credits need review.')).toBeNull();
+  expect(screen.getByText(/Unlimited free scans/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Choose a PDF or DOCX'), { target: { files: [pdf] } });
+  expect(screen.getByText('Check my resume for free')).toBeEnabled();
+  expect(resumeApi.createScan).not.toHaveBeenCalled();
+});
+
 it('waits for the guest session before allowing an upload', () => {
   vi.mocked(useSessionState).mockReturnValue({ status: 'loading', session: null, setSession: vi.fn() });
   const view = render(<ResumeUpload />);

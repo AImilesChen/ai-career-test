@@ -27,7 +27,7 @@ const schema = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   url: siteUrl + path,
-  offers: { '@type': 'Offer', price: '0.00', priceCurrency: 'USD', description: 'One free basic resume scan' },
+  offers: { '@type': 'Offer', price: '0.00', priceCurrency: 'USD', description: 'Unlimited free ATS resume checks and rechecks' },
 };
 const baseQuestions = [
   {
@@ -92,9 +92,9 @@ export default async function AtsResumeCheckerPage({
   searchParams: Promise<{ target?: string }>;
 }) {
   const questions = process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' ? [
-    {q:baseQuestions[0].q,a:'Your first guest scan is free and counts toward five scans per month after sign-in. Each free original scan includes one recheck. You can check a resume without taking a career test.'},
+    {q:baseQuestions[0].q,a:'Run unlimited free ATS resume checks and rechecks, with or without a job description. No sign-in, career test or payment card is required.'},
     ...baseQuestions.slice(1,-1),
-    {q:'What does Career Pro include?',a:'Career Pro renews at $19.99 per month until canceled. Each month includes 60 scans and 20 AI edits. Each original scan includes two rechecks. Existing one-time credits stay separate in your workspace.'}
+    {q:'What does Career Pro include?',a:'Career Pro renews at $19.99 per month until canceled. Pro includes 20 AI edits per month, resume and cover letter builders, and exports. Basic checks and job comparisons stay free. Existing one-time credits stay separate in your workspace.'}
   ] : baseQuestions;
   const targetId = String((await searchParams).target || '').slice(0, 180);
   return (

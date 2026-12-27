@@ -40,7 +40,8 @@ it('requires explicit confirmation and preserves the current state on failure',a
   const fetcher=fixture(active);
   render(<Membership/>);
   fireEvent.click(await screen.findByRole('button',{name:'Cancel at period end'}));
-  expect(screen.getByRole('progressbar',{name:'Resume scans left'})).toHaveAttribute('value','48');
+  expect(screen.queryByRole('progressbar',{name:'Resume scans left'})).toBeNull();
+  expect(screen.getByRole('progressbar',{name:'AI edits left'})).toHaveAttribute('value','16');
   fireEvent.click(screen.getByText('Go back'));
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Cancel at period end'));

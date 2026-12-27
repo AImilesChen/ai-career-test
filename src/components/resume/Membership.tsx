@@ -43,7 +43,7 @@ export function Benefits({items}:{items:readonly string[]}) {
   return <ul className="plan-list">{items.map(item=><li key={item}><Icon name="CheckCircle"/>{item}</li>)}</ul>;
 }
 
-const features=['60 resume scans per month','2 rechecks per original scan','20 AI edits per month','Resume & cover letter builders','1 report per account, 5 coaching sessions a month'];
+const features=['20 AI edits per month','Targeted resume rewrites','Interview practice','Resume & cover letter builders','1 report per account, 5 coaching sessions a month'];
 const managePath='/workspace?tab=membership';
 export function Membership({scan,review=false,card=false,compact=false,onAccess}:{scan?:string;review?:boolean;card?:boolean;compact?:boolean;onAccess?:(value:MembershipAccess)=>void}){
   const [order,reviewOrder]=useState(false);
@@ -110,8 +110,8 @@ export function Membership({scan,review=false,card=false,compact=false,onAccess}
       </div>:<><div className="price">{upgrade?'$10':'$19.99'}<span>{upgrade?' first month':' / month'}</span></div>
       {upgrade&&<p className="credit">$9.99 report credit applied</p>}</>}
       <p>USD, tax included. Renews {upgrade?'at $19.99 ':''}monthly until canceled.</p>
-      {!order&&<><div className="figures"><div><b>60</b>scans / month</div><div><b>20</b>AI edits / month</div><div><b>2</b>rechecks / scan</div></div>
-      <details><summary>More benefits <ScanIcon name="ChevronDown"/></summary><p>Resume and cover letter builders, one career report per account and five coaching sessions per month.</p></details></>}
+      {!order&&<><div className="figures"><div><b>20</b>AI edits / month</div><div><b>5</b>coaching sessions / month</div><div><b>1</b>report / account</div></div>
+      <details><summary>More benefits <ScanIcon name="ChevronDown"/></summary><p>Build resumes and cover letters, practice interviews and export your application documents.</p></details></>}
       {order?<button className="primary" disabled={busy} onClick={()=>void run('subscribe')}>{busy?'Please wait…':'Continue to payment'} <Icon name="ArrowRight"/></button>:data.signedIn?<button className="primary" onClick={()=>reviewOrder(true)}>Review order <Icon name="ArrowRight"/></button>:<a className="primary" href={'/v1/auth/google/start?return_to='+encodeURIComponent(back)}>Sign in to continue <Icon name="ArrowRight"/></a>}
       {error&&feedback}
       <button className="quiet" disabled={busy} onClick={e=>order?reviewOrder(false):e.currentTarget.closest('dialog')?.close()}>{order?'Back':'Keep my free results'}</button>
@@ -131,7 +131,7 @@ export function Membership({scan,review=false,card=false,compact=false,onAccess}
   if(compact)return <section id="career-pro" className="proPanel pro-small">
     <div>
       <strong>{active?'Career Pro':tools?'Check your subscription':upgrade?'Career Pro · $10 first month':'Career Pro · $19.99/month'}</strong>
-      <p>{active?data.cancel?'Access ends '+until:'Renews '+until:tools?'Review your latest checkout before starting a new one.':upgrade?'Your report credit applies. Then $19.99/month until canceled.':'60 scans and 20 AI edits. Renews until canceled.'}</p>
+      <p>{active?data.cancel?'Access ends '+until:'Renews '+until:tools?'Review your latest checkout before starting a new one.':upgrade?'Your report credit applies. Then $19.99/month until canceled.':'20 AI edits per month. Renews until canceled.'}</p>
     </div>
     <Link className="plan-action secondary" href={managePath}>{active||tools?'Manage membership':'View membership'} <Icon name="ArrowRight"/></Link>
   </section>;
@@ -141,7 +141,7 @@ export function Membership({scan,review=false,card=false,compact=false,onAccess}
     {active ? <>
       <p>{data.cancel?'Access ends ':'$19.99 billed monthly · Next payment '}{until}</p>
       <div className="pro-meters">
-        {([['Resume scans',data.scans,60],['AI edits',data.edits,20]] as const).map(([label,count,max])=>
+        {([['AI edits',data.edits,20]] as const).map(([label,count,max])=>
           <div key={label}><strong>{count} <small>/ {max}</small></strong>{label} left
             <progress aria-label={label+' left'} value={count} max={max}/></div>)}
       </div>

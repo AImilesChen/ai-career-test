@@ -7,7 +7,7 @@ import { Membership, PlanArt, Benefits, type MembershipAccess } from './resume/M
 const options = [
   { id: 'free', label: 'Free', name: 'Free', price: '$0', period: 'always free',
     intro: 'Find your best matches.',
-    features: ['40 questions and 5 top matches', '1 guest resume scan', '5 scans a month with sign-in, including your guest scan', '1 recheck per original scan'] },
+    features: ['40 questions and 5 top matches', 'Unlimited ATS resume checks', 'Job description comparisons', 'Free rechecks after every edit'] },
   { id: 'report', label: 'Report', name: 'Full Career Report', price: '$9.99', period: 'one time',
     intro: 'Understand your results.',
     features: ['Personalized report with PDF', '30-day career growth plan', '5 career coaching sessions', 'Job feed for your matches'] },

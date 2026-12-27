@@ -65,7 +65,7 @@ it('prioritizes a gap with real excerpts and avoids full source reads across vis
   expect(source).not.toHaveBeenCalled();
   source.mockRestore();
 });
-it('opens optional comparison and shows a clearly labelled Pro example after the review', () => {
+it('opens optional comparison and shows optional AI tailoring after the review', () => {
   render(
     <ResumeResult
       {...props}
@@ -73,20 +73,20 @@ it('opens optional comparison and shows a clearly labelled Pro example after the
     />,
   );
   expect(screen.queryByLabelText('Job description')).toBeNull();
-  expect(screen.getByText(/Career Pro · Sample edit/)).toBeVisible();
+  expect(screen.getByText(/Career Pro · \$19.99/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Compare with a job' })).toBeVisible();
   expect(screen.getByText('Recheck for free')).toBeVisible();
 });
 it('keeps paid actions and hides the upgrade on existing entitlements', () => {
   render(<ResumeResult {...props} access={{ ...access, paid: true }} />);
   expect(screen.getByText('Open saved edits')).toBeVisible();
-  expect(screen.queryByText(/View Pro/)).toBeNull();
+  expect(screen.queryByText(/Explore AI tailoring/)).toBeNull();
 });
 it('does not authorize edits or show checkout for credits under review', () => {
   render(<ResumeResult {...props} access={{ ...access, paid: true, review: true }} />);
   expect(screen.getByText('Contact support')).toBeVisible();
   expect(screen.queryByText('Open saved edits')).toBeNull();
-  expect(screen.queryByText(/View Pro/)).toBeNull();
+  expect(screen.queryByText(/Explore AI tailoring/)).toBeNull();
 });
 it('never creates a new recheck on an orphaned revision and still allows management', () => {
   render(<ResumeResult {...props} scan={{ ...scan, recheck: { child: true, left: 1 } }} />);

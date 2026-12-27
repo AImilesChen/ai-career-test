@@ -173,8 +173,7 @@ export function ScanActions({
         <section id="revision">
           <h2>{'Check your changes'}</h2>
           <p>
-            {left} {left === 1 ? 'recheck' : 'rechecks'} left{attached ? ' for the same job' : ''}. No new
-            scan credit needed.
+            {attached ? 'Compare a revised resume against the same job for free.' : 'Upload a revised resume to see what changed.'}
           </p>
           <label className="filePick">
             <Icon name="DocumentText" />

@@ -157,7 +157,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     <div className="workNav"><Link className="link" href={'/ats-resume-checker/scan/'+encodeURIComponent(scanId)+'/tailor'}>Back to edits</Link></div>
     <details><summary>Recheck this version</summary>
     {typeof checkedScore==='number'?<p role="status">Structure score · {checkedScore}/100</p>:<>
-    <p>Uses one of the original scan’s rechecks.</p>
+    <p>Check your changes for free.</p>
     <button className="outline" disabled={!!busy} onClick={()=>void rescan()}>{busy==='rescan'?'Checking…':'Recheck version'}</button>
     {error&&<p role="alert">{error.message}</p>}</>}</details>
     <details><summary>Original text</summary><div className="source">{version.sourceText}</div></details>
@@ -168,7 +168,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     {error && <div className="resume-v5-alert is-error" role="alert"><strong>{error.status === 403 ? 'Access revoked' : error.status === 409 ? 'Usage conflict' : 'Action failed'}</strong><span>{error.message}</span></div>}
     <div className="resume-v5-version-grid">
       <aside className="resume-v5-version-rail">
-        <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>◈</span></div><strong className="resume-v5-usage-number">{version.usage?.atsScans ?? '—'} / {version.usage?.atsScanLimit ?? 4}</strong><p>ATS scans used</p><div className="resume-v5-ledger-row"><span>Exports used</span><strong>{version.usage?.exports ?? '—'}{version.usage?.exportLimit !== 2147483647 && <> / {version.usage?.exportLimit ?? 5}</>}</strong></div><small>{version.usage?.exportLimit === 2147483647 ? 'Scans reset each billing period. Exports are included.' : 'Usage totals do not automatically reset.'}</small></section>
+        <section className="resume-v5-panel resume-v5-ledger"><div className="resume-v5-panel-title"><h2>Usage Ledger</h2><span>◈</span></div><p>Unlimited free resume checks</p><div className="resume-v5-ledger-row"><span>Exports used</span><strong>{version.usage?.exports ?? '—'}{version.usage?.exportLimit !== 2147483647 && <> / {version.usage?.exportLimit ?? 5}</>}</strong></div><small>{version.usage?.exportLimit === 2147483647 ? 'Exports are included.' : 'Usage totals do not automatically reset.'}</small></section>
         <section className="resume-v5-panel"><h2>Version history</h2><p>Current authorized version</p><label className="resume-v5-version-option"><input checked readOnly type="radio" /><span><strong>Approved edits</strong><small>Version {version.id}</small></span></label><div className="resume-v5-version-option"><span className="resume-v5-radio"/><span><strong>Original import</strong><small>Read-only source</small></span></div></section>
         <section className="resume-v5-panel resume-v5-template-picker">
           <h2>Resume template</h2>

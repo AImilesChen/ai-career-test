@@ -44,17 +44,14 @@ export const monthlyKey = (user:string) => 'free:'+new Date().toISOString().slic
 export async function scanSession(s:Session):Promise<ScanSession> {
   if (!s.userId || !phaseThree()) return s;
   const legacy = await env().DB.prepare('SELECT entitlement_status,access_hold FROM resume_usage_ledger WHERE subject_key=?').bind('user:'+s.userId).first();
-  if (legacy?.access_hold) return s;
   const period = await membership(s.userId);
   if (period) return {...s, allowance:period.ledger,period};
-  if (legacy?.entitlement_status==='active') return s;
+  // A disputed pack freezes only its own balance, not an independent Pro period or free month.
+  if (legacy?.entitlement_status==='active' && !legacy.access_hold) return s;
   return {...s,allowance:monthlyKey(s.userId)};
 }
 
-export async function recheckInfo(id:string, pro:boolean) {
-  const row = await env().DB.prepare(`SELECT r.previous_score,r.original,
-    (SELECT count(*) FROM career_rechecks WHERE original=?) used
-    FROM (SELECT 1) LEFT JOIN career_rechecks r ON r.result_id=?`).bind(id,id).first();
-  return { previous:row?.previous_score ?? undefined, child:!!row?.original,
-    left:row?.original ? 0 : Math.max(0,(pro?2:1)-Number(row?.used||0)) };
+export async function recheckInfo(id:string) {
+  const row = await env().DB.prepare('SELECT previous_score,original FROM career_rechecks WHERE result_id=?').bind(id).first();
+  return { previous:row?.previous_score ?? undefined, child:!!row?.original, unlimited:!row?.original };
 }

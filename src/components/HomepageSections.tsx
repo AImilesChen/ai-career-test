@@ -37,7 +37,7 @@ const toolkitTasks = [
     title: 'Build application materials',
     description: 'Check your current resume, choose a layout, then build evidence-based application documents.',
     links: [
-      { title: 'ATS Resume Checker', detail: 'Run one anonymous basic scan before deciding.', href: '/ats-resume-checker', free: true },
+      { title: 'ATS Resume Checker', detail: 'Check your resume and compare jobs for free.', href: '/ats-resume-checker', free: true },
       { title: 'Resume Templates', detail: 'Compare 12 ATS-friendly layouts built from 7 core templates.', href: '/resume-templates', free: true },
       { title: 'Resume Builder', detail: 'Create, save, and export a private resume.', href: '/workspace/resumes/new', signIn: true, plan: 'Resume Direction Pack' as const },
       { title: 'Cover Letter Builder', detail: 'Draft a role-specific letter from your evidence.', href: '/workspace/cover-letters/new', signIn: true, plan: 'Resume Direction Pack' as const },
@@ -62,7 +62,7 @@ function accessPlanForTask(task: (typeof toolkitTasks)[number]) {
 const plans = [
   {
     name: 'Free', price: '$0', note: 'No payment required',
-    detail: '40-question result, starter matches, template previews, and one anonymous basic ATS scan.',
+    detail: '40-question result, starter matches, template previews, and unlimited free ATS resume checks.',
     href: '/test', cta: 'Start Free', featured: false,
   },
   {

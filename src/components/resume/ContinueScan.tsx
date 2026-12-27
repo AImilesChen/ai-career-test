@@ -123,7 +123,7 @@ export function ScanMenu({ access, onDelete, disabled, latest }: Controls & { la
             {confirm ? (
               <>
                 <p>
-                  This permanently removes this scan, its edits and exports. It won’t restore a scan credit.
+                  This permanently removes this scan, its edits and exports.
                 </p>
                 {error && (
                   <p className="entry-error" role="alert">

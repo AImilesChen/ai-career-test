@@ -33,15 +33,17 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const edited = useRef(false);
   const pending = useRef(false);
   const attempt = useRef('');
+  // Scan history is optional. The session itself is required to own an upload.
+  const unlimited = process.env.NEXT_PUBLIC_PRO_PREVIEW === '1' || access?.unlimited;
   const unknown =
     access === null ||
     (!!access &&
       (typeof access.paid !== 'boolean' ||
         (access.paid ? !Number.isSafeInteger(access.remaining) : typeof access.free !== 'boolean')));
   const exhausted = !!access && (access.paid ? (access.remaining ?? 0) <= 0 : !access.free);
-  const blocked = !access || access.review || exhausted || unknown;
+  const blocked = status !== 'ready' || (!unlimited && (!access || access.review || exhausted || unknown));
   const latest = access?.scans[0];
-  const returnVisit = !!(access?.v3 && exhausted && latest && !unknown && !access.review);
+  const returnVisit = !!(!unlimited && access?.v3 && exhausted && latest && !unknown && !access.review);
   useEffect(() => {
     if (!targetId) return;
     let active = true;
@@ -115,7 +117,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
     }
   }
 
-  const cost =
+  const cost = unlimited ? 'Unlimited free scans & rechecks' :
     access?.v3 && !access.paid && !access.signedIn
       ? '1 free guest scan'
       : access?.v3 && access.signedIn && (!access.paid || access.member)
@@ -131,7 +133,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
     <div id="resume-upload" data-clarity-mask="true">
       {removed.length > 0 && (
         <p role="status" className="ats-note">
-          Scan removed. Your scan balance is unchanged.
+          Scan removed.
         </p>
       )}
       {returnVisit && access ? (
@@ -143,9 +145,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
               <div className="ats-limit" data-loading={access === undefined} role="status">
                 <strong>
                   {access === undefined
-                    ? 'Checking your scan allowance…'
+                    ? 'Preparing your upload…'
                     : unknown
-                      ? 'We couldn’t verify your allowance.'
+                      ? 'We couldn’t start your session.'
                       : access?.review
                         ? 'Your credits need review.'
                         : access
@@ -315,7 +317,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
                         busy || targetState === 'loading' || (paste && (!text.trim() || text.length > 40000))
                       }
                     >
-                      {busy ? 'Checking…' : access?.paid ? 'Check my resume' : 'Check my resume for free'}
+                      {busy ? 'Checking…' : access?.paid && !unlimited ? 'Check my resume' : 'Check my resume for free'}
                       <Icon name="ArrowRight" />
                     </button>
                   </div>

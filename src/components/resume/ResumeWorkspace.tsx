@@ -287,11 +287,11 @@ export function ResumeWorkspace() {
           </header>
 
           {preview&&loaded&&!error&&session?.user&&tab==='membership'&&<section id="workspace-membership" role="tabpanel" aria-labelledby="workspace-tab-membership">
-            {scans?.v3&&!scans.paid&&!scans.review&&typeof scans.remaining==='number'&&<div className="pro-small">
-              <div><strong>{scans.remaining} of 5 free scans left</strong><p>Resets on the first of each month, UTC.</p></div>
+            {scans?.unlimited&&<div className="pro-small">
+              <div><strong>Unlimited free resume checks</strong><p>Compare jobs and recheck your edits anytime.</p></div>
               <Link className="btn btn-secondary" href="/ats-resume-checker">Check a resume</Link>
             </div>}
-            {accessSummary?.atsReviewRequired?<p role="alert">Your balance needs review. <Link href="/support">Contact support</Link></p>:<Membership/>}
+            {accessSummary?.atsReviewRequired?<p role="alert">Your previous pack needs review. Free scans are available. <Link href="/support">Contact support</Link></p>:<Membership/>}
             {accessSummary?.atsRemaining&&<div className="desk-balance"><h2>One-time credits</h2>
               <p>{accessSummary.atsRemaining.scans} scans · {accessSummary.atsRemaining.tailoring} tailoring {accessSummary.atsRemaining.tailoring===1?'use':'uses'} · {accessSummary.atsRemaining.exports} exports</p>
               <Link href="/workspace?tab=reports">View purchase history →</Link></div>}

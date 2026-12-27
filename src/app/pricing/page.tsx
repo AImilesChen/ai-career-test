@@ -9,7 +9,7 @@ import { PricingCards } from '@/components/PricingCards';
 import { publicPageMetadata } from '@/lib/seo-metadata';
 import { pageSchema, serializeStructuredData } from '@/lib/structured-data';
 
-const proDescription = 'Compare the free career test and ATS resume checker, a $9.99 one-time career report and Career Pro at $19.99 per month. See scan limits and cancellation details.';
+const proDescription = 'Compare the free career test and ATS resume checker, a $9.99 one-time career report and Career Pro at $19.99 per month. See included tools and cancellation details.';
 export function generateMetadata(): Metadata {
   return publicPageMetadata({
   ...(phaseThree() ? {title:'Career Test Pricing & ATS Resume Tools',description:proDescription} : {

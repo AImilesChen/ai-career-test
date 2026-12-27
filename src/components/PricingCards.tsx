@@ -6,7 +6,7 @@ const plans = [
   {
     id: 'free', name: 'Free', price: '$0', promise: 'No payment required',
     desc: 'Start exploring your own career signals before deciding whether to buy.',
-    features: ['40-question result', 'Top 5 starter matches', 'Resume Templates preview', '1 anonymous basic ATS scan'],
+    features: ['40-question result', 'Top 5 starter matches', 'Resume Templates preview', 'Unlimited free ATS resume checks'],
     cta: 'Start free career test', featured: false, badge: null,
   },
   {

@@ -7,10 +7,10 @@ import { useEffect, useState } from 'react';
 export type ScanSummary = {
   id:string; created:string; expires:string; version?:string|null;
   fileName?:string|null; score?:number; originalId?:string; child?:boolean;
-  canCompare?:boolean; hasJob?:boolean; rechecks?:number;
+  canRecheck?:boolean; canCompare?:boolean; hasJob?:boolean; rechecks?:number;
 };
 export type ScanAccess = {
-  v3?:boolean;member?:boolean;signedIn?:boolean;resets?:string;
+  v3?:boolean;unlimited?:boolean;member?:boolean;signedIn?:boolean;resets?:string;
   paid: boolean; free: boolean; review?: boolean; remaining?: number; edits?: number;
   scans: ScanSummary[];
 };
@@ -44,7 +44,7 @@ export function ScanHistory({access}: {access: ScanAccess | null | undefined}) {
   }
   return <section className="task-list resume-history" data-clarity-mask="true">
     <div className="task-row"><div><strong>Resume checker</strong>
-      <small>{scanCost(access)}</small></div><Link className="btn btn-secondary" href="/ats-resume-checker">{access.v3 && !access.remaining ? 'Resume checker tools' : 'Check a resume'}</Link></div>
+      <small>{scanCost(access)}</small></div><Link className="btn btn-secondary" href="/ats-resume-checker">{access.v3 && !access.unlimited && !access.remaining ? 'Resume checker tools' : 'Check a resume'}</Link></div>
     {Array.from(grouped.values()).map(group=><div key={group[0].id} className="scanFamily">{group.map(scan => <div key={scan.id} className="task-row">
       <div><strong style={{overflowWrap:'anywhere'}}>{scan.fileName || 'Resume'} · {scan.child?'Recheck':'Original'}{typeof scan.score==='number' && ` · ${scan.score}/100`}</strong>
         <small>{new Date(scan.created).toLocaleString('en-US')}</small>
@@ -59,6 +59,7 @@ export function ScanHistory({access}: {access: ScanAccess | null | undefined}) {
 }
 
 export function scanCost(access: ScanAccess) {
+  if(access.unlimited) return 'Unlimited free scans & rechecks';
   if(access.v3){
     const reset=access.resets?new Date(access.resets).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'';
     if(access.member)return `Career Pro · ${access.remaining} scans and ${access.edits} edits remaining · Period ends ${reset} UTC`;
@@ -114,6 +115,6 @@ export function ScanReturn({assessment}: {assessment: string}) {
   if (!id) return null;
   if (access === null) return <Link className="text-link" href="/workspace?tab=resume">Find my scans</Link>;
   if (!access) return null;
-  if (!access.scans.some(scan => scan.id === id)) return <p>Original scan unavailable. <Link href="/ats-resume-checker">Check your allowance before uploading again</Link></p>;
+  if (!access.scans.some(scan => scan.id === id)) return <p>Original scan unavailable. <Link href="/ats-resume-checker">Check another resume</Link></p>;
   return <Link className="btn btn-primary" href={scanPath(id)} onClick={clearScanReturn}>Return to my resume scan</Link>;
 }

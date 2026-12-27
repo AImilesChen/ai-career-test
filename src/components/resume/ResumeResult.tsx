@@ -155,26 +155,17 @@ function JobMatch({
   );
 }
 
-function Offer({ open }: { open: () => void }) {
+function Offer({ open, targeted }: { open: () => void; targeted: boolean }) {
   return (
     <section className="rvSection rvPro">
-      <div className="rvLabel">Career Pro · Sample edit</div>
-      <h2>Make the business purpose stand out</h2>
-      <CompareLines
-        left="Original"
-        before="Built Power BI dashboards for weekly inventory reviews."
-        right="Example rewrite"
-        after={
-          <>
-            Supported <strong>weekly inventory reviews</strong> by building <strong>Power BI</strong>{' '}
-            dashboards.
-          </>
-        }
-      />
+      <div className="rvLabel">Career Pro · $19.99/month</div>
+      <h2>{targeted ? 'Tailor your resume to this job' : 'Want help rewriting your resume?'}</h2>
       <div className="rvRow">
-        <p>Tailor your resume to a job and review each edit before exporting.</p>
+        <p>{targeted
+          ? 'Get AI rewrites based on your experience and the job requirements. Review each change before exporting.'
+          : 'Add a job description to get AI rewrites for that role. Choose which edits to keep.'}</p>
         <button className="primary" onClick={open}>
-          View Pro · $19.99/month <Icon name="ArrowRight" />
+          Explore AI tailoring <Icon name="ArrowRight" />
         </button>
       </div>
     </section>
@@ -253,7 +244,7 @@ export function ResumeResult({
   const child = !!scan.recheck?.child;
   const job = scan.jobDescriptionStatus === 'AVAILABLE';
   const compare = !child && !job && scan.status === 'no_jd_result';
-  const left = child ? 0 : scan.recheck?.left || 0;
+  const canRecheck = !child && !!(scan.recheck?.unlimited || scan.recheck?.left);
   const rows = scan.evidence || [];
   const required = rows.filter((r) => r.kind === 'skill' && r.importance === 'required');
   const count = required.filter((r) => r.state === 'supported').length;
@@ -266,7 +257,7 @@ export function ResumeResult({
   useEffect(() => {
     const jump = () => {
       const id = location.hash.slice(1);
-      if (id === 'revision' && left) open('revision');
+      if (id === 'revision' && canRecheck) open('revision');
       if (id === 'sample') document.getElementById('breakdown')?.scrollIntoView?.();
       if (id === 'compare-job' && compare) open('compare');
       if (
@@ -278,7 +269,7 @@ export function ResumeResult({
     jump();
     window.addEventListener('hashchange', jump);
     return () => window.removeEventListener('hashchange', jump);
-  }, [left, compare]);
+  }, [canRecheck, compare]);
   useEffect(() => {
     if (panel && !dialog.current?.open) dialog.current?.showModal();
   }, [panel]);
@@ -347,7 +338,7 @@ export function ResumeResult({
           title={headline}
           description={description}
         >
-          {left > 0 ? (
+          {canRecheck ? (
             <button className="primary" onClick={() => open('revision')}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -394,14 +385,14 @@ export function ResumeResult({
             )}
           </div>
         )}
-        {child && !!original?.rechecks && (
+        {child && (original?.canRecheck || !!original?.rechecks) && (
           <Link className="link" href={scanPath(original.id) + '#revision'}>
             Recheck another revision
           </Link>
         )}
         {access.review ? (
           <p className="rvSection">
-            Credits need review.{' '}
+            Free scans are available. Your paid credits need review.{' '}
             <Link className="link" href="/support">
               Contact support
             </Link>
@@ -418,7 +409,7 @@ export function ResumeResult({
             </div>
           )
         ) : showOffer ? (
-          <Offer open={() => open('pro')} />
+          <Offer targeted={job} open={() => open('pro')} />
         ) : null}
         <details className="manageResult">
           <summary>
@@ -433,7 +424,7 @@ export function ResumeResult({
           </span>
           <Link href="/workspace?tab=resume">My scans</Link>
           <Link href="/ats-resume-checker">
-            {access.remaining ? 'New scan' : 'Resume checker'} <Icon name="ArrowRight" />
+            {access.unlimited || access.remaining ? 'New scan' : 'Resume checker'} <Icon name="ArrowRight" />
           </Link>
         </footer>
       </div>
@@ -460,7 +451,7 @@ export function ResumeResult({
           <ScanActions compare left={0} attached={false} originalId={scan.id} />
         )}
         {panel === 'revision' && (
-          <ScanActions originalId={scan.id} left={left} attached={job} compare={false} />
+          <ScanActions originalId={scan.id} left={Number(canRecheck)} attached={job} compare={false} />
         )}
         {panel === 'pro' && showOffer && <Membership scan={scan.id} review />}
         {(panel === 'job' || panel === 'resume' || typeof panel === 'object') && (

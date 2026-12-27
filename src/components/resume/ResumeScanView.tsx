@@ -210,7 +210,7 @@ export function ResumeScanView({ scanId }: { scanId: string }) {
     management={<div className="management">
       {scan.fileName && <h3>{scan.fileName}</h3>}
       {access?.paid && <div className="allowances">
-        <div>ATS scans used<strong>{scan.usage?.atsScans ?? '—'} / {scan.usage?.atsScanLimit ?? '—'}</strong></div>
+        {access.unlimited ? <div>ATS scans<strong>Unlimited</strong></div> : <div>ATS scans used<strong>{scan.usage?.atsScans ?? '—'} / {scan.usage?.atsScanLimit ?? '—'}</strong></div>}
         <div>Tailoring<strong>{effectiveTailoringUsage ?? '—'} / {cap ?? '—'}</strong></div>
         <div>Exports<strong>{access.member ? 'Included' : <>{scan.usage?.exports ?? '—'} / {scan.usage?.exportLimit ?? '—'}</>}</strong></div>
       </div>}

@@ -26,7 +26,7 @@ export type ResumeScan = {
   checks?:{key:string;points:number;max:number}[];
   revision?:{added:number;removed:number;reordered:boolean;newLines?:number[];oldLines?:number[]};
   quality?:{unique:number;examples:number;purpose:number;duplicates:number;goals:number;appliedSkills:string[];listedOnly:string[]};
-  recheck?:{child:boolean;previous?:number;left:number};
+  recheck?:{child:boolean;previous?:number;left?:number;unlimited?:boolean};
   structure?:{sections:string[];email:boolean;phone?:boolean;bullets:number;numbers:number;words:number};
   id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
@@ -153,7 +153,7 @@ function mapScan(value: unknown): ResumeScan {
     [info.bullets,info.quantifiedStatements,info.words].every(n=>Number.isSafeInteger(n)&&Number(n)>=0) ?
     {sections:diagnostic.sections.filter((s):s is string=>typeof s==='string'),email:(diagnostic.contactDetected as JsonRecord)?.email===true,...(detailed?{phone:(diagnostic.contactDetected as JsonRecord)?.phone===true}:{}),
     bullets:Number(info.bullets),numbers:Number(info.quantifiedStatements),words:Number(info.words)}:undefined;
-  const recheck=checks&&typeof checks.left==='number'?{left:checks.left,child:!!checks.child,previous:typeof checks.previous==='number'?checks.previous:undefined}:undefined;
+  const recheck=checks&&(typeof checks.left==='number'||typeof checks.unlimited==='boolean')?{unlimited:checks.unlimited===true,left:typeof checks.left==='number'?checks.left:undefined,child:!!checks.child,previous:typeof checks.previous==='number'?checks.previous:undefined}:undefined;
   return { id: value.id, status,structure,recheck,rulesVersion,checks:metrics,quality,revision,reused:value.reused===true||undefined,writing:structure ? readWriting(diagnostic?.writing,detailed) : undefined, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
 }
 function mapTailoring(value: unknown): TailoringSet {

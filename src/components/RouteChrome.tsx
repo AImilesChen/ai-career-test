@@ -13,6 +13,7 @@ type Mode = 'public' | 'assessment' | 'workspace';
 const growthNavigationEnabled = process.env.NEXT_PUBLIC_GROWTH_ENABLED === 'true';
 
 function routeMode(pathname: string): Mode {
+  if (pathname === '/ats-resume-checker/sample') return 'public';
   if (pathname === '/test') return 'assessment';
   if (pathname.startsWith('/growth/share/')) return 'public';
   if (
@@ -134,7 +135,7 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
           <WorkspaceMobileNavWithTab pathname={pathname} />
         </Suspense>
       )}
-      <ConsentBanner inline={pathname === '/' || pathname === '/ats-resume-checker' || (process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && (pathname==='/pricing'||pathname==='/workspace'))} />
+      <ConsentBanner inline={pathname === '/' || pathname === '/ats-resume-checker' || pathname === '/ats-resume-checker/sample' || (process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && (pathname==='/pricing'||pathname==='/workspace'))} />
     </SessionProvider>
   );
 }

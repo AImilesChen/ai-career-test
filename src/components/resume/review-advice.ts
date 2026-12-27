@@ -1,69 +1,6 @@
 import type { EvidenceItem, ResumeScan } from '@/lib/resume-api';
 import type { WritingLine } from '@/lib/resume-writing';
 
-export const writingTips: Record<WritingLine['rule'], [string, string, string]> = {
-  duty: [
-    'Name your part in the work',
-    'A responsibility can belong to a whole team. Replace the opening with the specific action you took.',
-    '[Action you took] [deliverable] for [person or team] using [method].',
-  ],
-  dense: [
-    'Put one result first',
-    'This passage runs to at least 36 words. Lead with one outcome and move the second task to its own bullet if it matters.',
-    '[Action] [deliverable] for [audience].',
-  ],
-  briefing: [
-    'Show what the update helped someone decide',
-    'What did the recipient do with the information? If you don’t know, describe the question you answered or what you checked next.',
-    'Shared [finding] with [audience] to help them decide [specific question].',
-  ],
-  dashboard: [
-    'Show how the dashboard was used',
-    'Name the signal someone monitored and what they did when it changed. If you only built it, describe the check you designed.',
-    'It highlighted [signal] for [specific decision or review].',
-  ],
-  forecast: [
-    'Connect the forecast to a decision',
-    'Which inputs did you use? Add the planning decision or how you checked accuracy against actuals.',
-    'I checked [forecast] against [actual data] over [period].',
-  ],
-  service: [
-    'Make the service concrete',
-    'Pick one type of request. Say how you handled it and how you confirmed it was resolved.',
-    '[Action] [issue type] by [method], then verified [outcome].',
-  ],
-  build: [
-    'Show who used your work',
-    'Identify the person or process this supported. Add the step that became easier, or explain how you tested the result.',
-    '[Deliverable] helped [person] complete [task] by [method].',
-  ],
-  scope: [
-    'Give this task context',
-    'What did you personally deliver, and who relied on it? Use a real example or describe how often you did it.',
-    '[Action] [specific output] for [audience] during [period].',
-  ],
-  impact: [
-    'Keep this measurable result',
-    'This line pairs a change with a figure. Keep the original unit and be ready to explain the baseline, timeframe and your own contribution.',
-    '',
-  ],
-};
-
-export function draftFor(row: WritingLine, quote?: string) {
-  const text = quote?.replace(/^(?:[-•*]|\d+[.)])\s+/, '').replace(/[.。]+$/, '');
-  if (!text || text.length > 135 || /[!?;]|\.\s+\w/.test(text)) return;
-  const endings: Partial<Record<WritingLine['rule'], string>> = {
-    briefing: ', highlighting [specific finding] to guide [decision].',
-    dashboard: ', highlighting [signal] so [team] could [action].',
-    forecast: ', using [data source] to guide [planning decision].',
-    build: ', helping [user] complete [task].',
-    service: ', checking [evidence] to confirm [outcome].',
-    scope: ' for [who used it] to [purpose].',
-  };
-  const ending = endings[row.rule];
-  return ending ? text + ending : undefined;
-}
-
 export function location(row: WritingLine) {
   return (
     (row.section === 'experience' ? 'Experience' : 'Projects') +
@@ -91,7 +28,12 @@ const issueTips: Record<string, [string, string]> = {
 };
 export function checks(scan: ResumeScan) {
   const rows = (scan.issues || []).map((i) => issueTips[i.id] || [i.title, i.detail]);
-  if (scan.structure && !scan.structure.email && !scan.issues?.some((i) => i.id === 'contact_not_detected'))
+  if (
+    scan.structure &&
+    !scan.structure.email &&
+    !scan.structure.phone &&
+    !scan.issues?.some((i) => i.id === 'contact_not_detected')
+  )
     rows.unshift([
       'Check your email address',
       'No email was detected. Put it under your name as selectable text and verify the extracted text.',
@@ -103,6 +45,8 @@ export function checks(scan: ResumeScan) {
 
 export function jobAdvice(r: EvidenceItem, name: string) {
   const supported = r.state === 'supported';
+  if (r.rationale.startsWith('There is evidence of using this tool'))
+    return ['Keep the existing example. Add the specific task only if you performed it.'];
   if (/denies|conflicting|limits or|personally performed|learning, planned/i.test(r.rationale))
     return [
       'Keep the claim accurate. Separate coursework, team contributions and completed work, and leave out anything you did not do.',
@@ -137,27 +81,41 @@ export function jobAdvice(r: EvidenceItem, name: string) {
         name +
         ' if you have a real example. Otherwise leave this gap visible.',
     ];
-  const template = /^python$/i.test(name)
-    ? 'Used Python to [specific action] on [dataset], then verified the results against [source].'
+  const prompt = /^python$/i.test(name)
+    ? 'What data did you work with in Python, and what did you do to it?'
     : /^(?:sql|r|excel|postgresql|sql server)$/i.test(name)
-      ? 'Used ' + name + ' to [specific action] on [data source], then checked [output] against [reference].'
+      ? 'Which dataset did you use ' + name + ' on, and what question did you answer?'
       : /^(?:tableau|power bi|looker)$/i.test(name)
-        ? 'Built [report] in ' + name + ' so [team] could track [measure] and decide [next step].'
-        : 'Used ' + name + ' to [task] for [audience], resulting in [observable change].';
-  return [
-    'If you used ' + name + ', show how in a role or project. A skills list alone doesn’t show what you did.',
-    template,
-  ];
+        ? 'What did your ' + name + ' report help someone track?'
+        : 'What did you personally create or change using ' + name + '?';
+  return ['Use a real example from work or a project. Leave it out if you haven’t done this.', prompt];
 }
 
 export function differences(before: ResumeScan, after: ResumeScan) {
   const changes: [string, string][] = [];
   const a = before.structure,
     b = after.structure;
-  if (a && b) {
+  const diff = after.revision;
+  if (diff?.reordered) changes.push(['Resume text', 'Lines reordered']);
+  if (diff && (diff.added || diff.removed)) {
+    const describe = (count: number, lines?: number[]) =>
+      count <= 4 && lines?.length === count ? 'Line ' + lines.join(', ') : count + ' lines';
+    if (diff.removed) changes.push(['Original · removed or revised', describe(diff.removed, diff.oldLines)]);
+    if (diff.added) changes.push(['Revision · new or updated', describe(diff.added, diff.newLines)]);
+  }
+  if (before.quality && after.quality) {
+    for (const [key, label] of [
+      ['examples', 'Action examples'],
+      ['purpose', 'Purpose or outcome'],
+      ['duplicates', 'Repeated statements'],
+    ] as const)
+      if (before.quality[key] !== after.quality[key])
+        changes.push([label, before.quality[key] + ' → ' + after.quality[key]]);
+  }
+  if (a && b && before.rulesVersion === after.rulesVersion) {
     for (const [key, label] of [
       ['bullets', 'Bullet points'],
-      ['numbers', 'Numeric signals'],
+      ['numbers', after.quality ? 'Measured outcomes' : 'Numeric signals'],
     ] as const)
       if (a[key] !== b[key]) changes.push([label, a[key] + ' → ' + b[key]]);
     if (a.email !== b.email) changes.push(['Email', b.email ? 'Now detected' : 'No longer detected']);

@@ -1879,3 +1879,30 @@ body:has(.resumeP2) .feedback-trigger {
     min-height: 28px;
   }
 }
+
+/* Evidence-first free review */
+.resumeP2 .columns.singleReport {grid-template-columns:minmax(0,1fr);max-width:100%}
+.resumeP2 .singleReport .writingGuide {max-width:870px;margin:auto}
+.resumeP2 .matchTop,.resumeP2 .revisionText>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 14px}
+.resumeP2 .matchTop{margin-bottom:9px;color:var(--g)}
+.resumeP2 .reviewNote,.resumeP2 .jobQuotes{overflow-wrap:anywhere;min-width:0}
+.resumeP2 .reviewNote+.reviewNote,.resumeP2 .finding+.reviewNote{border-top:1px solid var(--line);padding-top:24px}
+.resumeP2 .reviewNote h3{font-size:clamp(20px,2.1vw,24px);line-height:1.24;letter-spacing:-.035em}
+.resumeP2 .reviewNote blockquote,.resumeP2 .jobQuotes blockquote{font-weight:500;font-size:17px;line-height:1.5;margin:12px 0;padding:10px 14px}
+.resumeP2 .reviewNote.keep blockquote{border-color:var(--g)}
+.resumeP2 .reviewNote .revisionText{font-size:17px;padding:8px 16px 14px;margin:12px 0}
+.resumeP2 .revisionText>div{font-size:15px;color:var(--g)}
+.resumeP2 .copyEdit,.resumeP2 .matchTop .link,.resumeP2 .moreNotes,.resumeP2 .writingGuide .link,.resumeP2 .sourceInspect{min-height:44px;font-size:15px}
+.resumeP2 .factQuestion{font-weight:650;color:var(--ink);line-height:1.5}
+.resumeP2 .jobQuotes {margin:14px 0}
+.resumeP2 .jobQuotes b{font-size:15px;color:var(--g)}
+.resumeP2 .jobQuotes blockquote{margin-top:5px}
+.resumeP2 .jobQuotes div+div blockquote{border-color:var(--g)}
+.resumeP2 .revisionDiff dl{min-width:0}
+@media(max-width:760px){
+  .resumeP2 .reviewNote blockquote,.resumeP2 .jobQuotes blockquote,.resumeP2 .reviewNote .revisionText{font-size:16px}
+  .resumeP2 .reviewNote+.reviewNote{padding-top:20px}
+  .resumeP2 .reviewNote h3{font-size:20px}
+  .resumeP2 .evidence summary{flex-wrap:wrap}
+}
+@media print{.resumeP2 .reviewNote{break-inside:avoid}.resumeP2 .copyEdit,.resumeP2 .moreNotes,.resumeP2 .matchTop .link{display:none}}

@@ -1,9 +1,15 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { resumeApi, type ResumeScan } from '@/lib/resume-api';
 import { ResumeResult } from './ResumeResult';
 import { ScanHistory } from './ScanAccess';
 
+beforeEach(() => {
+  vi.spyOn(resumeApi, 'getReview').mockResolvedValue({ notes: [], evidence: [] });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const scan: ResumeScan = {
   id: 'a',
   status: 'jd_mapped_result',
@@ -15,6 +21,7 @@ const scan: ResumeScan = {
     {
       kind: 'skill',
       id: 's',
+      jdRequirementId: 'req-1',
       importance: 'required',
       state: 'ambiguous',
       label: 'python',
@@ -39,26 +46,35 @@ const props = {
   management: <button>Delete scan</button>,
 };
 
-it('prioritizes the first gap, counts required skills, and reads no source on tab change', () => {
+it('prioritizes a gap with real excerpts and avoids full source reads across visible sections', async () => {
+  vi.mocked(resumeApi.getReview).mockResolvedValue({
+    notes: [],
+    evidence: [{ id: 'req-1', quote: 'Python, SQL', need: 'Python for data cleaning.' }],
+  });
   const source = vi.spyOn(resumeApi, 'getScanSource');
   render(<ResumeResult {...props} />);
-  expect(screen.getByText('1 of 2')).toBeVisible();
+  expect(screen.getByText(/1 of 2 required skills/)).toBeVisible();
   expect(screen.getByText(/Show how you used Python/i)).toBeVisible();
-  fireEvent.click(screen.getByText('Writing tips'));
-  expect(screen.getByText(/Show how you used Python/i)).not.toBeVisible();
-  expect(screen.getByText('What to edit')).toBeVisible();
+  expect((await screen.findByText('Python', { selector: 'mark' })).closest('.rvGood')).toHaveTextContent(
+    'Python, SQL',
+  );
+  expect(screen.getByText(/which dataset/)).toBeVisible();
+  expect(screen.getByText('Writing improvements')).toBeVisible();
+  expect(resumeApi.getReview).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/Show how you used Python/i)).toBeVisible();
   expect(source).not.toHaveBeenCalled();
   source.mockRestore();
 });
-it('offers a comparison without selling job-specific edits on a general scan', () => {
+it('opens optional comparison and shows a clearly labelled Pro example after the review', () => {
   render(
     <ResumeResult
       {...props}
       scan={{ ...scan, status: 'no_jd_result', jobDescriptionStatus: 'NOT_AVAILABLE_NO_JD', evidence: [] }}
     />,
   );
-  expect(screen.getByLabelText('Job description')).toBeVisible();
-  expect(screen.queryByText(/View Pro/)).toBeNull();
+  expect(screen.queryByLabelText('Job description')).toBeNull();
+  expect(screen.getByText(/Career Pro · Sample edit/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Compare with a job' })).toBeVisible();
   expect(screen.getByText('Recheck for free')).toBeVisible();
 });
 it('keeps paid actions and hides the upgrade on existing entitlements', () => {
@@ -76,7 +92,7 @@ it('never creates a new recheck on an orphaned revision and still allows managem
   render(<ResumeResult {...props} scan={{ ...scan, recheck: { child: true, left: 1 } }} />);
   expect(screen.queryByText('Recheck for free')).toBeNull();
   expect(screen.queryByText('View original')).toBeNull();
-  fireEvent.click(screen.getByText('Manage scan'));
+  fireEvent.click(screen.getByText('Manage or delete scan'));
   expect(screen.getByText('Delete scan')).toBeVisible();
 });
 it('groups revisions under their own original and preserves orphaned history', () => {
@@ -88,4 +104,73 @@ it('groups revisions under their own original and preserves orphaned history', (
   expect(container.querySelector('.scanFamily')?.querySelectorAll('.task-row')).toHaveLength(2);
   expect(screen.getAllByText('View original')).toHaveLength(1);
   expect(screen.getByText(/View recheck · latest/)).toHaveAttribute('href', '/ats-resume-checker/scan/two');
+});
+
+it('shows only the changed excerpts from each version and clears both when hidden', async () => {
+  const parent = { ...scan, id: 'base', rulesVersion: 'ats-d-v4.0' };
+  const child = {
+    ...scan,
+    id: 'new',
+    rulesVersion: 'ats-d-v4.0',
+    recheck: { left: 0, child: true, previous: 87 },
+    revision: { added: 1, removed: 1, oldLines: [5], newLines: [8], reordered: false },
+  };
+  const history = {
+    ...access,
+    scans: [
+      { id: 'base', created: '', expires: '' },
+      { id: 'new', originalId: 'base', child: true, created: '', expires: '' },
+    ],
+  };
+  vi.spyOn(resumeApi, 'getScan').mockResolvedValue(parent);
+  vi.mocked(resumeApi.getReview).mockImplementation(async (id) => ({
+    notes: [
+      {
+        kind: 'keep',
+        headline: 'Keep it',
+        quote: id === 'base' ? 'Original wording' : 'Revised wording',
+        location: 'Experience',
+        reason: 'Reason',
+        span: id === 'base' ? 5 : 8,
+      },
+      {
+        kind: 'keep',
+        headline: 'Other',
+        quote: 'Unrelated example',
+        location: 'Experience',
+        reason: 'Reason',
+        span: 11,
+      },
+    ],
+    evidence: [],
+  }));
+  const { container } = render(<ResumeResult {...props} scan={child} access={history} />);
+  await screen.findByText('Original wording');
+  const comparison = container.querySelector('#changes')!;
+  expect(comparison).toHaveTextContent('Revised wording');
+  expect(comparison).not.toHaveTextContent('Unrelated example');
+  fireEvent.click(screen.getAllByText('Hide my lines')[0]);
+  expect(comparison).not.toHaveTextContent('Original wording');
+  expect(comparison).not.toHaveTextContent('Revised wording');
+  expect(screen.queryByText('Recheck for free')).toBeNull();
+});
+
+it('preserves the old score without claiming a gain across scoring versions', async () => {
+  vi.spyOn(resumeApi, 'getScan').mockResolvedValue({ ...scan, id: 'base', rulesVersion: 'ats-d-v3.0' });
+  const child = {
+    ...scan,
+    rulesVersion: 'ats-d-v4.0',
+    diagnosticScore: 96,
+    recheck: { left: 0, child: true, previous: 87 },
+  };
+  const history = {
+    ...access,
+    scans: [
+      { id: 'base', created: '', expires: '' },
+      { id: 'a', originalId: 'base', child: true, created: '', expires: '' },
+    ],
+  };
+  render(<ResumeResult {...props} scan={child} access={history} />);
+  expect(await screen.findByText(/scoring rules changed/)).toBeVisible();
+  expect(screen.queryByText(/87 → 96/)).toBeNull();
 });

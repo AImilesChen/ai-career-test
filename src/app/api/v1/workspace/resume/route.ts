@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const result=await db.prepare(`SELECT a.id,a.created_at AS created,a.delete_at AS expires,
       a.status,d.original_name AS fileName,r.original,
       CASE WHEN a.status='no_jd_result' AND a.requires_pack=0 AND d.parsed_text IS NOT NULL THEN 1 ELSE 0 END AS canCompare,
-      CASE WHEN json_valid(a.diagnostic_json) AND a.rules_version='ats-d-v3.0'
+      CASE WHEN json_valid(a.diagnostic_json) AND a.rules_version IN ('ats-d-v3.0','ats-d-v4.0')
         THEN json_extract(a.diagnostic_json,'$.score') END AS score,
       (SELECT COUNT(*) FROM career_rechecks c WHERE c.original=a.id) AS used,
       (SELECT v.id FROM versions v WHERE v.analysis_id=a.id AND v.status IN ('version_ready','rescanned','exported')

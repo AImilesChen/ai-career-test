@@ -8,163 +8,231 @@ import { scanPath, type ScanAccess } from './ScanAccess';
 import { ScanActions } from './ScanActions';
 import { Membership } from './Membership';
 import { Source } from './ScanSource';
-import { ScoreDetails } from './FreeReview';
-import { WritingReview, RecheckSummary } from './ReviewDetails';
+import { Overview, Breakdown, CompareLines } from './ReportBlocks';
+import { WritingReview, RecheckSummary, useReview, QuoteControl } from './ReviewDetails';
 import { display, jobAdvice } from './review-advice';
 import './resume-result.css';
 
-type Panel = 'menu' | 'resume' | 'job' | 'score' | 'revision' | 'pro' | EvidenceItem;
-function Pattern({ text }: { text: string }) {
-  return (
-    <div className="pattern">
-      <b>Try this</b>
-      {text.split(/(\[[^\]]+\])/).map((part, i) => (part.startsWith('[') ? <em key={i}>{part}</em> : part))}
-    </div>
+type Panel = 'menu' | 'resume' | 'job' | 'compare' | 'revision' | 'pro' | EvidenceItem;
+function highlight(text?: string, term?: string) {
+  if (!text || !term) return text;
+  const start = text.toLowerCase().indexOf(term.toLowerCase());
+  return start < 0 ? (
+    text
+  ) : (
+    <>
+      {text.slice(0, start)}
+      <mark>{text.slice(start, start + term.length)}</mark>
+      {text.slice(start + term.length)}
+    </>
   );
 }
-function JobMatch({ rows, open }: { rows: EvidenceItem[]; open: (item: EvidenceItem) => void }) {
+
+function JobMatch({
+  rows,
+  open,
+  review,
+}: {
+  rows: EvidenceItem[];
+  open: (item: EvidenceItem) => void;
+  review: ReturnType<typeof useReview>;
+}) {
   const rank = (r: EvidenceItem) =>
-    (r.importance === 'preferred' ? 4 : r.importance === 'required' ? 0 : 2) +
-    (r.kind === 'skill' ? 0 : 0.5) +
+    (r.importance === 'preferred' ? 10 : r.importance === 'required' ? 0 : 5) +
+    (r.kind === 'skill' ? 0 : 2) +
     (r.state === 'ambiguous' ? 0 : 1);
-  const [first, ...rest] = rows.filter((r) => r.state !== 'supported').sort((a, b) => rank(a) - rank(b));
-  const supported = rows.filter((r) => r.state === 'supported');
-  function detail(r: EvidenceItem) {
-    const [next, pattern] = jobAdvice(r, display(r));
+  const supported = rows.filter((r) => r.state === 'supported' && r.kind === 'skill');
+  const gaps = rows.filter((r) => !supported.includes(r)).sort((a, b) => rank(a) - rank(b));
+  const primary = gaps.filter((r) => r.kind === 'skill' && r.importance !== 'preferred');
+  const rest = gaps.filter((r) => !primary.includes(r));
+  const excerpt = (row: EvidenceItem) => review.data?.evidence.find((e) => e.id === row.jdRequirementId);
+  function detail(row: EvidenceItem) {
+    const name = display(row),
+      item = excerpt(row);
+    const [advice, question] = jobAdvice(row, name);
+    const prompt =
+      question && item?.need && /\bdata (?:cleaning|cleansing)\b/i.test(item.need) && name === 'Python'
+        ? 'If you cleaned data with Python, which dataset did you use and what did you correct? For example, did you remove duplicate records or fix inconsistent dates?'
+        : question;
     const status =
-      r.state === 'supported'
+      row.state === 'supported'
         ? 'Supported'
-        : r.state === 'missing_wording'
-          ? 'Wording'
-          : r.state === 'missing_evidence'
-            ? 'Not found'
-            : r.kind === 'skill'
+        : row.state === 'missing_evidence'
+          ? 'Not found'
+          : row.state === 'missing_wording'
+            ? 'Check wording'
+            : row.kind === 'skill'
               ? 'Needs detail'
-              : 'Verify';
+              : 'Confirm';
     return (
-      <details className="evidence" key={r.id}>
-        <summary>
-          {display(r)}
-          <span className={'tag ' + (r.state === 'supported' ? '' : 'warn')}>{status}</span>
-          <Icon name="ChevronDown" />
-        </summary>
-        <div>
-          <p>
-            <b>
-              {r.importance === 'preferred'
-                ? 'Preferred · '
-                : r.importance === 'required'
-                  ? 'Required · '
-                  : ''}
-            </b>
-            {r.rationale}
-          </p>
-          <p>{next}</p>
-          {pattern && <Pattern text={pattern} />}
-          {!!r.resumeSpanIds?.length && (
-            <button className="link" onClick={() => open(r)}>
+      <article className="rvItem" key={row.id}>
+        <div className="rvRow">
+          <span className="rvStatus">
+            {row.importance === 'preferred'
+              ? 'Preferred'
+              : row.importance === 'required'
+                ? 'Required'
+                : 'Job posting'}{' '}
+            · {status}
+          </span>
+          {!!row.resumeSpanIds?.length && (
+            <button className="link" onClick={() => open(row)}>
               View source <Icon name="DocumentText" />
             </button>
           )}
         </div>
-      </details>
+        <h3>
+          {question ? 'Show how you used ' : ''}
+          {name}
+        </h3>
+        {(item?.need || item?.quote) && (
+          <CompareLines
+            left="Job requirement"
+            right="Your resume"
+            before={highlight(
+              item.need,
+              name === 'Python' && /data cleaning/i.test(item.need || '') ? 'data cleaning' : name,
+            )}
+            after={highlight(item.quote, name)}
+          />
+        )}
+        {!prompt && row.state !== 'missing_evidence' && <p>{row.rationale}</p>}
+        <p className="rvHint">
+          <Icon name="LightBulb" />
+          {prompt || advice}
+        </p>
+      </article>
     );
   }
-  const name = first && display(first);
-  const [next, pattern] = first ? jobAdvice(first, name) : [];
   return (
-    <div id="resume-evidence-map">
-      <div className="mainFix">
-        {first ? (
-          <>
-            <h2>
-              {pattern ? 'Show how you used ' : first.importance === 'preferred' ? 'Optional · ' : 'Check '}
-              {name}
-            </h2>
-            <p>
-              {pattern && first.rationale.startsWith('Mentioned,') ? (
-                name + ' is listed without an example. If you used it, add one under Experience or Projects.'
-              ) : (
-                <>
-                  {!pattern && first.rationale + ' '}
-                  {next}
-                </>
-              )}
-            </p>
-            {pattern && <Pattern text={pattern} />}
-          </>
-        ) : (
-          <>
-            <h2>
-              {supported.length
-                ? 'Your examples cover the detected requirements'
-                : 'No clear requirements found'}
-            </h2>
-            <p>
-              {supported.length
-                ? 'Check that each example reflects your own work.'
-                : 'Check the job description against your resume manually. You can still review your writing.'}
-            </p>
-          </>
+    <>
+      <section className="rvSection" id="resume-evidence-map">
+        <div className="rvRow">
+          <h2>How you match this job</h2>
+          <QuoteControl review={review} />
+        </div>
+        {review.data === null && (
+          <p role="alert">Source excerpts are unavailable. Saved checks are still visible.</p>
         )}
-      </div>
-      {!!first?.resumeSpanIds?.length && (
-        <button className="sourceRow" onClick={() => open(first)}>
-          See the original line <Icon name="ArrowUpRight" />
-        </button>
+        <div className="rvPaper">
+          {primary.map(detail)}
+          {!!supported.length && (
+            <div className="rvItem">
+              <h3>
+                {supported.length} {supported.length === 1 ? 'skill' : 'skills'} backed by experience
+              </h3>
+              <div className="rvSkills">
+                {supported.map((row) => (
+                  <div key={row.id}>
+                    <b>
+                      <Icon name="Check" /> {display(row)}
+                    </b>
+                    <p>{excerpt(row)?.quote || row.rationale}</p>
+                    {!!row.resumeSpanIds?.length && (
+                      <button className="link" onClick={() => open(row)}>
+                        View source
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {!primary.length && !supported.length && (
+            <p className="rvItem">
+              No individual skills identified. Check the full posting against your experience.
+            </p>
+          )}
+        </div>
+      </section>
+      {!!rest.length && (
+        <section className="rvSection">
+          <h2>Other requirements to check</h2>
+          <div className="rvPaper">{rest.map(detail)}</div>
+        </section>
       )}
-      {rest.map(detail)}
-      {!!supported.length && (
-        <details>
-          <summary>
-            <Icon name="Check" />
-            {supported.length} supported {supported.length === 1 ? 'requirement' : 'requirements'}
-            <Icon name="ChevronDown" />
-          </summary>
-          {supported.map(detail)}
-        </details>
-      )}
-    </div>
+    </>
   );
 }
 
-const samples = [
-  ['Reduced reporting time by 25% using SQL.', 'Used SQL to cut reporting time by 25%.'],
-  [
-    'Built Power BI dashboards for weekly inventory reviews.',
-    'Built weekly inventory review dashboards in Power BI.',
-  ],
-  ['Created Excel forecasts for seasonal demand.', 'Forecasted seasonal demand in Excel.'],
-];
 function Offer({ open }: { open: () => void }) {
-  const [i, select] = useState(0);
   return (
-    <section className="box promote">
-      <h3>
-        <Icon name="Pencil" /> Career Pro
-      </h3>
-      <p>Tailor your resume to this job, review each edit and export a new copy.</p>
-      <details>
-        <summary>
-          See a sample edit <Icon name="ChevronDown" />
-        </summary>
-        <div className="sample" aria-live="polite">
-          <small>Original</small>
-          <p>{samples[i][0]}</p>
-          <div>
-            <small>Sample edit</small>
-            <p>{samples[i][1]}</p>
-          </div>
-        </div>
-        <button className="link" onClick={() => select((i + 1) % samples.length)}>
-          Next example <Icon name="ArrowRight" />
+    <section className="rvSection rvPro">
+      <div className="rvLabel">Career Pro · Sample edit</div>
+      <h2>Make the business purpose stand out</h2>
+      <CompareLines
+        left="Original"
+        before="Built Power BI dashboards for weekly inventory reviews."
+        right="Example rewrite"
+        after={
+          <>
+            Supported <strong>weekly inventory reviews</strong> by building <strong>Power BI</strong>{' '}
+            dashboards.
+          </>
+        }
+      />
+      <div className="rvRow">
+        <p>Tailor your resume to a job and review each edit before exporting.</p>
+        <button className="primary" onClick={open}>
+          View Pro · $19.99/month <Icon name="ArrowRight" />
         </button>
-      </details>
-      <button className="outline wide" onClick={open}>
-        View Pro · $19.99/month <Icon name="ArrowRight" />
-      </button>
+      </div>
     </section>
   );
+}
+
+function summary(scan: ResumeScan, required: EvidenceItem[], count: number) {
+  const q = scan.quality;
+  if (scan.recheck?.child) {
+    const diff = scan.revision;
+    return [
+      diff?.added === 1 && diff.removed === 1 ? 'One line replaced' : 'Your revised resume',
+      'Compare the saved checks below, then review the suggestions for this version.',
+    ];
+  }
+  if (required.length) {
+    const gap = required.find((r) => r.state !== 'supported');
+    return [
+      gap
+        ? gap.rationale.startsWith('Mentioned,')
+          ? display(gap) + ' needs a work example'
+          : 'Check ' + display(gap)
+        : 'All required skills have support',
+      count +
+        ' of ' +
+        required.length +
+        (required.length === 1
+          ? count
+            ? ' required skill has a work example. '
+            : ' required skills have a work example. '
+          : ' required skills have a work example. ') +
+        (gap
+          ? gap.rationale.startsWith('Mentioned,')
+            ? 'Explain where you used ' + display(gap) + ' if you have a real example.'
+            : gap.rationale
+          : 'Confirm that each example reflects your own contribution.'),
+    ];
+  }
+  if (scan.issues?.length) return [scan.issues[0].title, scan.issues[0].detail];
+  if (q && q.unique > q.purpose)
+    return [
+      q.unique - q.purpose === 1 && scan.checks?.every((c) => c.key === 'context' || c.points === c.max)
+        ? 'Strong structure, one detail missing'
+        : 'Clarify the purpose of your work',
+      q.purpose +
+        ' of ' +
+        q.unique +
+        ' distinct statements describe a purpose or outcome. Show who used the work or what changed.',
+    ];
+  if (q?.listedOnly.length)
+    return [
+      'Give your skills more context',
+      'Look for a project or work example for ' + q.listedOnly.slice(0, 3).join(', ') + '.',
+    ];
+  return [
+    'Review your work examples',
+    'Check which details came through clearly and where you could make a contribution easier to understand.',
+  ];
 }
 export function ResumeResult({
   scan,
@@ -177,8 +245,8 @@ export function ResumeResult({
   actions: ReactNode;
   management: ReactNode;
 }) {
+  const review = useReview(scan.id);
   const [panel, open] = useState<Panel>();
-  const [writing, select] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const current = access.scans.find((s) => s.id === scan.id);
   const original = access.scans.find((s) => s.id === current?.originalId && !s.child);
@@ -192,12 +260,15 @@ export function ResumeResult({
   const score = scan.diagnosticScore;
   const path = scanPath(scan.id);
   const paid = access.paid && !access.review;
+  const [headline, description] = summary(scan, required, count);
+  const gapView = job && !child && required.length > 0;
+  const showOffer = !access.review && !paid && !access.member;
   useEffect(() => {
     const jump = () => {
       const id = location.hash.slice(1);
       if (id === 'revision' && left) open('revision');
-      if (id === 'sample') open('score');
-      if (id === 'writing-guide' || id === 'resume-evidence-map') select(id === 'writing-guide');
+      if (id === 'sample') document.getElementById('breakdown')?.scrollIntoView?.();
+      if (id === 'compare-job' && compare) open('compare');
       if (
         ['compare-job', 'changes', 'writing-guide', 'resume-evidence-map'].includes(id) &&
         !location.search.includes('compared=1')
@@ -207,7 +278,7 @@ export function ResumeResult({
     jump();
     window.addEventListener('hashchange', jump);
     return () => window.removeEventListener('hashchange', jump);
-  }, [left]);
+  }, [left, compare]);
   useEffect(() => {
     if (panel && !dialog.current?.open) dialog.current?.showModal();
   }, [panel]);
@@ -218,13 +289,8 @@ export function ResumeResult({
       <Link href={access.member ? '/workspace?tab=membership' : '/pricing#career-pro'}>Career Pro</Link>
     </>
   );
-  const scoreButton = (
-    <button className="link" onClick={() => open('score')}>
-      Score details <Icon name="InformationCircle" />
-    </button>
-  );
   return (
-    <main id="main" className="resumeP2" data-clarity-mask="true">
+    <main id="main" className="resumeP2 rvPage" data-clarity-mask="true">
       <header className="top">
         <div>
           <Link className="logo" href="/">
@@ -250,163 +316,121 @@ export function ResumeResult({
         <div className="titlebar">
           <div>
             <h1>
-              {child ? 'What ' : 'Your resume '}
+              {child ? 'What' : job ? scan.jobTitle || 'Job' : 'Your resume'}{' '}
               <span className="stroke">
-                {child ? 'changed' : 'review'}
+                {child ? 'changed' : job ? 'match' : 'review'}
                 <svg aria-hidden="true" viewBox="0 0 200 15" preserveAspectRatio="none">
                   <path d="M3 9Q87 -6 196 8 Q203 12 195 13 Q94 5 5 14 Q-2 14 3 9" fill="#f47b2c" />
                 </svg>
               </span>
             </h1>
             <div className="meta">
-              {child && original && (
-                <Link href={scanPath(original.id)}>
-                  View original <Icon name="ArrowUpRight" />
-                </Link>
-              )}
+              {(scan.fileName || current?.fileName) && <span>{scan.fileName || current?.fileName}</span>}
               <button onClick={() => open('resume')}>
                 <Icon name="DocumentText" />
                 View resume
               </button>
               {job && (
                 <button onClick={() => open('job')}>
-                  {scan.jobTitle || 'Job description'}
+                  Job description
                   <Icon name="ArrowUpRight" />
                 </button>
               )}
-              {child && scoreButton}
             </div>
           </div>
           <Image className="finder" unoptimized width={282} height={148} src="/home/finder.webp" alt="" />
         </div>
-        {child ? (
-          <div className="box changeBox" id="changes">
-            <RecheckSummary scan={scan} parentId={original?.id} />
-            {original?.canCompare && (
-              <Link className="link" href={scanPath(original.id) + '#compare-job'}>
-                Compare original with a job
-              </Link>
-            )}
-            {!!original?.rechecks && (
-              <Link className="link" href={scanPath(original.id) + '#revision'}>
-                Recheck another revision
-              </Link>
+        <Overview
+          value={gapView ? count : score}
+          total={gapView ? required.length : 100}
+          label={gapView ? 'Required skills' : 'Structure score'}
+          title={headline}
+          description={description}
+        >
+          {left > 0 ? (
+            <button className="primary" onClick={() => open('revision')}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  d="M21 4v6h-6M3 20v-6h6M21 10a9 9 0 0 0-16-4M3 14a9 9 0 0 0 16 4"
+                />
+              </svg>
+              Recheck for free
+            </button>
+          ) : child && original ? (
+            <Link className="primary" href={scanPath(original.id)}>
+              View original <Icon name="ArrowUpRight" />
+            </Link>
+          ) : (
+            !child && <span>No rechecks left</span>
+          )}
+          <a href="#breakdown" className="link">
+            {gapView && typeof score === 'number' ? 'Structure · ' + score + '/100' : 'Score breakdown'}{' '}
+            <Icon name="ArrowDown" />
+          </a>
+        </Overview>
+        {child && <RecheckSummary scan={scan} parentId={original?.id} review={review} />}
+        {job && <JobMatch rows={rows} open={open} review={review} />}
+        <WritingReview scan={scan} review={review} />
+        <Breakdown scan={scan} />
+        {(compare || (child && original?.canCompare)) && (
+          <div className="rvCall rvRow" id="compare-job">
+            <div>
+              <h3>Have a job in mind?</h3>
+              <p>See which requirements your experience supports.</p>
+            </div>
+            {compare ? (
+              <button className="primary" onClick={() => open('compare')}>
+                Compare with a job <Icon name="ArrowRight" />
+              </button>
+            ) : (
+              original && (
+                <Link className="primary" href={scanPath(original.id) + '#compare-job'}>
+                  Compare original with a job
+                </Link>
+              )
             )}
           </div>
-        ) : (
-          <section className={'box overview' + (required.length ? '' : ' nojob')}>
-            <div className="stat">
-              {typeof score === 'number' && (
-                <div
-                  className="meter"
-                  style={{
-                    background:
-                      'conic-gradient(var(--g) ' + Math.max(0, Math.min(100, score)) + '%,#dfebdc 0)',
-                  }}
-                >
-                  <b>{score}</b>
-                  <small>/100</small>
-                </div>
-              )}
-              <div>
-                <h3>Structure</h3>
-                {scoreButton}
-              </div>
-            </div>
-            {!!required.length && (
-              <div className="mid">
-                <h3>
-                  <strong>
-                    {count} of {required.length}
-                  </strong>{' '}
-                  required {required.length === 1 ? 'skill' : 'skills'}
-                </h3>
-                <div className="segments" aria-hidden="true">
-                  {required.map((r, i) => (
-                    <i key={r.id} style={{ background: i < count ? '#488965' : '#e3e9df' }} />
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="fast">
-              {left > 0 ? (
-                <button className="primary" onClick={() => open('revision')}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M21 4v6h-6M3 20v-6h6M21 10a9 9 0 0 0-16-4M3 14a9 9 0 0 0 16 4" />
-                  </svg>
-                  Recheck for free
-                </button>
-              ) : (
-                <span>No rechecks left</span>
-              )}
-              {compare && (
-                <a className="link" href="#compare-job">
-                  Compare with a job <Icon name="ArrowDown" />
-                </a>
-              )}
-            </div>
-          </section>
         )}
-        <div className="columns">
-          <section className="box report">
-            {job && (
-              <div className="tabs">
-                <button
-                  className={writing ? '' : 'sel'}
-                  aria-pressed={!writing}
-                  onClick={() => select(false)}
-                >
-                  Job match
-                </button>
-                <button className={writing ? 'sel' : ''} aria-pressed={writing} onClick={() => select(true)}>
-                  Writing tips
-                </button>
-              </div>
-            )}
-            <div className="body">
-              {job && (
-                <div hidden={writing}>
-                  <JobMatch rows={rows} open={open} />
-                </div>
+        {child && !!original?.rechecks && (
+          <Link className="link" href={scanPath(original.id) + '#revision'}>
+            Recheck another revision
+          </Link>
+        )}
+        {access.review ? (
+          <p className="rvSection">
+            Credits need review.{' '}
+            <Link className="link" href="/support">
+              Contact support
+            </Link>
+          </p>
+        ) : paid ? (
+          compare && access.member && !current?.version ? null : (
+            <div className="rvSection box paidTools">
+              {(!compare || !access.member) && actions}
+              {current?.version && (
+                <Link className="link" href={path + '/versions/' + encodeURIComponent(current.version)}>
+                  Latest version
+                </Link>
               )}
-              <div hidden={job && !writing}>
-                <WritingReview scan={scan} />
-              </div>
             </div>
-          </section>
-          <aside>
-            {compare && (
-              <div className="box addjob">
-                <ScanActions compare left={0} attached={false} originalId={scan.id} />
-              </div>
-            )}
-            {access.review ? (
-              <p>
-                Credits need review. <Link href="/support">Contact support</Link>
-              </p>
-            ) : paid ? (
-              compare && access.member && !current?.version ? null : (
-                <div className="box paidTools">
-                  {(!compare || !access.member) && actions}
-                  {current?.version && (
-                    <Link className="link" href={path + '/versions/' + encodeURIComponent(current.version)}>
-                      Latest version
-                    </Link>
-                  )}
-                </div>
-              )
-            ) : job ? (
-              <Offer open={() => open('pro')} />
-            ) : null}
-          </aside>
-        </div>
+          )
+        ) : showOffer ? (
+          <Offer open={() => open('pro')} />
+        ) : null}
         <details className="manageResult">
           <summary>
-            Manage scan <Icon name="ChevronDown" />
+            Manage or delete scan <Icon name="ChevronDown" />
           </summary>
           {management}
         </details>
         <footer>
+          <span className="rvPrivate">
+            <Icon name="LockClosed" />
+            Private scan
+          </span>
           <Link href="/workspace?tab=resume">My scans</Link>
           <Link href="/ats-resume-checker">
             {access.remaining ? 'New scan' : 'Resume checker'} <Icon name="ArrowRight" />
@@ -420,8 +444,8 @@ export function ResumeResult({
             ? 'Recheck resume'
             : panel === 'pro'
               ? 'Career Pro'
-              : panel === 'score'
-                ? 'Score details'
+              : panel === 'compare'
+                ? 'Compare with a job'
                 : panel === 'menu'
                   ? 'Review menu'
                   : 'Source text'
@@ -432,11 +456,13 @@ export function ResumeResult({
           <Icon name="XMark" />
         </button>
         {panel === 'menu' && <div className="menuLinks">{links}</div>}
-        {panel === 'score' && <ScoreDetails scan={scan} />}
+        {panel === 'compare' && compare && (
+          <ScanActions compare left={0} attached={false} originalId={scan.id} />
+        )}
         {panel === 'revision' && (
           <ScanActions originalId={scan.id} left={left} attached={job} compare={false} />
         )}
-        {panel === 'pro' && job && !access.review && !paid && <Membership scan={scan.id} review />}
+        {panel === 'pro' && showOffer && <Membership scan={scan.id} review />}
         {(panel === 'job' || panel === 'resume' || typeof panel === 'object') && (
           <Source
             id={scan.id}

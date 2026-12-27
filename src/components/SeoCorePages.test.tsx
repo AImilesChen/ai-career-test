@@ -32,24 +32,21 @@ describe('P0 SEO core pages', () => {
     const { container } = render(await AtsResumeCheckerPage({ searchParams: Promise.resolve({}) }));
 
     expect(screen.getByRole('heading', { level: 1, name: /ATS Resume Checker/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'What this resume review checks' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Illustrative scan result' })).toBeInTheDocument();
-    expect(screen.getByText('De-identified example · no employer score')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'What does an ATS resume score mean?' })).toBeInTheDocument();
+    expect(screen.getByRole('link', {name:/View sample report/})).toHaveAttribute('href','/ats-resume-checker/sample');
     expect(screen.getByRole('list', { name: 'ATS readability checklist' }).children).toHaveLength(4);
-    expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('Without a job description');
-    expect(screen.getByRole('region', { name: 'Compare review modes' })).toHaveTextContent('With a job description');
     expect(screen.getByRole('region', { name: 'Privacy and limits' })).toHaveTextContent('No made-up pass score');
     expect(screen.getByTestId('resume-upload')).toBeInTheDocument();
     expect(screen.getByRole('heading',{level:1})).toHaveTextContent(/Free ATS\s+Resume Checker/);
     const privacy = screen.getByRole('region', { name: 'Privacy and limits' });
     expect(privacy).toHaveTextContent(/selected resume passages and extracted requirement terms are sent to the official DeepSeek API/i);
     expect(privacy.querySelector('a[href="/privacy"]')).toBeInTheDocument();
-    expect(screen.getByText('3 of 4 required skills supported')).toBeInTheDocument();
+    expect(screen.getByText(/one of four required skills/)).toBeInTheDocument();
     const guide = screen.getByRole('region', { name: 'How to use the ATS resume checker' });
     expect(guide.querySelectorAll('figure')).toHaveLength(3);
     expect(guide.querySelectorAll('figure figcaption')).toHaveLength(3);
     expect(guide).toHaveTextContent('Compare your resume with a job description');
-    expect(container.querySelectorAll('#example details')).toHaveLength(5);
+    expect(container.querySelectorAll('#example .rvSkills > div')).toHaveLength(3);
     expect(screen.getByText('What does the Resume Direction Pack include?')).toBeInTheDocument();
     expect(container.textContent).toContain('BreadcrumbList');
     expect(screen.getByRole('heading', { level: 2, name: 'How to make your resume easier for an ATS to read' })).toBeInTheDocument();

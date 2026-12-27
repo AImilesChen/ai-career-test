@@ -1,0 +1,126 @@
+.entry-body .rvGuide {
+  background: transparent;
+  padding-top: 60px;
+  font-size: 16px;
+}
+.rvGuide section {
+  margin-bottom: 62px;
+}
+.rvGuide section > p {
+  max-width: 780px;
+  margin: 12px 0 20px;
+}
+.rvSteps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+}
+.rvSteps figure {
+  margin: 0;
+}
+.rvSteps figure > div {
+  display: grid;
+  place-items: center;
+  background: #f2f6ec;
+  min-height: 168px;
+  padding: 16px;
+  border-radius: 18px;
+}
+.rvGuide .rvMini {
+  box-shadow: 0 6px 18px #09311f0e;
+  border: 1px solid var(--line);
+  background: white;
+  width: 100%;
+  max-width: 252px;
+  padding: 16px 20px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+.rvMini b {
+  display: block;
+  margin-bottom: 7px;
+}
+.rvMini span {
+  font-weight: 650;
+  color: var(--g);
+}
+.rvMini .rvTrack {
+  margin-bottom: 9px;
+}
+.rvMini .rvRow + strong {
+  color: #934715;
+  display: block;
+  margin-top: 5px;
+}
+.rvMini .rvRing {
+  width: 74px;
+  padding: 6px;
+  background: conic-gradient(var(--g) 96%, #e1ecdf 0);
+}
+.rvMini .rvRing strong {
+  font-size: 28px;
+}
+.rvMini .rvRing > div {
+  font-size: 12px;
+}
+.rvSteps figcaption h3 {
+  margin: 18px 0 8px;
+}
+.rvGuide .rvHint {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 22px;
+}
+.rvGuide .rvSkills p {
+  margin-top: 4px;
+}
+.rvGuide .rvPair blockquote {
+  margin: 0;
+}
+.ats-entry .entry-body .rvGuide a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+@media (max-width: 880px) {
+  .rvSteps {
+    grid-template-columns: 1fr;
+  }
+  .rvSteps figure {
+    display: grid;
+    grid-template-columns: 34% 1fr;
+    gap: 20px;
+    align-items: center;
+  }
+  .rvSteps figure > div {
+    padding: 9px;
+  }
+  .rvGuide .rvMini {
+    padding: 12px;
+  }
+}
+@media (max-width: 700px) {
+  .entry-body .rvGuide {
+    padding-top: 34px;
+  }
+  .rvGuide section {
+    margin-bottom: 36px;
+  }
+  .rvSteps figure {
+    display: block;
+  }
+  .rvSteps figure > div {
+    min-height: 142px;
+  }
+  .rvSteps figcaption h3 {
+    margin-top: 13px;
+  }
+  .rvGuide .rvMini {
+    padding: 14px 19px;
+  }
+  .rvGuide .rvItem > .rvRow {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

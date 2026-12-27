@@ -337,9 +337,9 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
                 View my latest scan
               </Link>
             ) : (
-              <a href="#example">
-                See sample scan <Icon name="ArrowDown" />
-              </a>
+              <Link href="/ats-resume-checker/sample">
+                See sample scan <Icon name="ArrowUpRight" />
+              </Link>
             )}
           </div>
         </>

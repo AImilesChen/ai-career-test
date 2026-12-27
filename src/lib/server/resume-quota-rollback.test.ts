@@ -522,13 +522,16 @@ describe('resume scan allowance rollback', () => {
       const initial = DB.query('SELECT * FROM resume_usage_ledger');
       expect(await read('resume')).toEqual({id:'scan',text:'Built dashboards.'});
       expect(await read('job')).toEqual({id:'scan',text:'SQL required'});
+      await expect(read('review')).resolves.toMatchObject({id:'scan',notes:[]});
       await expect(read('unknown')).rejects.toMatchObject({code:'source_unavailable'});
       vi.mocked(getSession).mockResolvedValue({...session,id:'another'});
       await expect(read('job')).rejects.toMatchObject({code:'forbidden'});
       vi.mocked(getSession).mockResolvedValue(session);
       DB.query("UPDATE resume_documents SET owner_session_id='another'");
+      await expect(read('review')).rejects.toMatchObject({code:'source_unavailable'});
       await expect(read('resume')).rejects.toMatchObject({code:'source_unavailable'});
       DB.query("UPDATE resume_documents SET owner_session_id='session-1',delete_at='2000-01-01'");
+      await expect(read('review')).rejects.toMatchObject({code:'source_unavailable'});
       await expect(read('resume')).rejects.toMatchObject({code:'source_unavailable'});
       expect(DB.query('SELECT * FROM resume_usage_ledger')).toEqual(initial);
       DB.query("UPDATE resume_usage_ledger SET access_hold=1");
@@ -541,7 +544,7 @@ describe('resume scan allowance rollback', () => {
     } finally {cleanup()}
   });
 
-  it('keeps an existing paid analysis, historical limits and saved evidence unchanged across a new v3 scan and replay',async()=>{
+  it('keeps an existing paid analysis, historical limits and saved evidence unchanged across a new v4 scan and replay',async()=>{
     const {DB,cleanup}=claimDb(`
 
 
@@ -567,7 +570,7 @@ describe('resume scan allowance rollback', () => {
       expect(old.usage).toMatchObject({atsScans:{used:2,limit:7},tailoring:{used:1,limit:4},exports:{used:2,limit:9}});
       const first=await createScan(req());
       expect(await createScan(req())).toEqual(first);
-      expect(first.diagnostic).toMatchObject({rulesVersion:'ats-d-v3.0',requirements:[{term:'power bi'},{term:'sql'}]});
+      expect(first.diagnostic).toMatchObject({rulesVersion:'ats-d-v4.0',requirements:[{term:'power bi'},{term:'sql'}]});
       expect((await getScan(req(),'prior')).usage).toMatchObject({atsScans:{used:3,limit:7},tailoring:{used:1,limit:4},exports:{used:2,limit:9}});
       expect(snapshot()).toEqual(before);
       vi.mocked(getSession).mockResolvedValue({...session,userId:'other'});

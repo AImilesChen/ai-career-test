@@ -1,140 +1,225 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { resumeApi, type ResumeScan } from '@/lib/resume-api';
-import { inspectWriting, type WritingLine } from '@/lib/resume-writing';
-import { checks, differences, draftFor, location, writingTips } from './review-advice';
+import { resumeApi, type ResumeScan, type ReviewExcerpts, type ReviewNote } from '@/lib/resume-api';
+import { checks, differences, location } from './review-advice';
+import { CompareLines } from './ReportBlocks';
 import { ScanIcon } from './ScanIcon';
 
-export function WritingReview({ scan, lines }: { scan: ResumeScan; lines?: React.Ref<HTMLButtonElement> }) {
-  const [rows, setRows] = useState(scan.writing);
-  const [examples, setExamples] = useState<Map<number, string>>();
-  const [state, setState] = useState<'idle' | 'pending' | 'missing'>('idle');
-  const warnings = checks(scan);
-  const facts = scan.structure;
-  async function readLines() {
-    if (examples) {
-      setExamples(undefined);
-      return;
-    }
-    setState('pending');
+export function useReview(id: string) {
+  const [snapshot, setSnapshot] = useState<{ id: string; data: ReviewExcerpts | null }>();
+  const [hidden, hide] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (hidden) return;
+    resumeApi
+      .getReview(id)
+      .then((data) => {
+        if (live) setSnapshot({ id, data });
+      })
+      .catch(() => {
+        if (live) setSnapshot({ id, data: null });
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, hidden, attempt]);
+  return {
+    data: !hidden && snapshot?.id === id ? snapshot.data : undefined,
+    hidden,
+    toggle: () => {
+      setSnapshot(undefined);
+      hide(!hidden);
+    },
+    retry: () => {
+      setSnapshot(undefined);
+      retry((n) => n + 1);
+    },
+  };
+}
+type ReviewState = ReturnType<typeof useReview>;
+export function QuoteControl({ review }: { review: ReviewState }) {
+  if (review.data === null)
+    return (
+      <button className="text link" onClick={review.retry}>
+        Retry
+      </button>
+    );
+  return (
+    <button className="text link" aria-expanded={!review.hidden} onClick={review.toggle}>
+      {review.hidden ? 'Show my lines' : 'Hide my lines'}
+    </button>
+  );
+}
+function Copy({ text }: { text: string }) {
+  const [label, setLabel] = useState('Copy edit');
+  async function copy() {
     try {
-      const text = await resumeApi.getScanSource(scan.id, 'resume');
-      const lines = text
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-      const found = inspectWriting(text);
-      setRows(found);
-      setExamples(new Map(found.map((r) => [r.span, lines[r.span - 1]])));
-      setState('idle');
+      await navigator.clipboard.writeText(text);
+      setLabel('Copied');
     } catch {
-      setState('missing');
+      setLabel('Select the text to copy');
     }
   }
-  const first = rows?.find((r) => r.rule !== 'impact');
-  const keep = rows?.find((r) => r.rule === 'impact');
-  function card(row: WritingLine) {
-    const [heading, why, pattern] = writingTips[row.rule];
-    const quote = examples?.get(row.span);
-    const draft = draftFor(row, quote);
-    const strong = row.rule === 'impact';
+  return (
+    <button className="link copyEdit" onClick={copy} aria-live="polite">
+      {label}
+    </button>
+  );
+}
+function Note({ note, number }: { note: ReviewNote; number: number }) {
+  if (note.kind === 'keep')
     return (
-      <article className={strong ? 'proof positive' : 'proof'} key={row.span}>
-        <div className="proofTag">
-          <ScanIcon name={strong ? 'Check' : 'Pencil'} />
-          {location(row)}
+      <article className="rvItem reviewNote rvKeep">
+        <ScanIcon name="Check" />
+        <div>
+          <h3>{note.headline}</h3>
+          <blockquote>{note.quote}</blockquote>
+          <p>{note.reason}</p>
         </div>
-        <h3>{heading}</h3>
-        {quote && <blockquote>{quote}</blockquote>}
-        <p>{why}</p>
-        {pattern && (
-          <div className="pattern">
-            <small>
-              {draft ? 'Suggested edit · fill in only what’s true' : 'Fill in with your own facts'}
-            </small>
-            {(draft || pattern)
-              .split(/(\[[^\]]+\])/)
-              .map((part, i) => (part.startsWith('[') ? <mark key={i}>{part}</mark> : part))}
-          </div>
-        )}
       </article>
     );
-  }
-
+  const topic =
+    note.kind === 'clarify' &&
+    /topic|update/i.test(note.headline) &&
+    note.quote.match(/\b(findings|updates?|results?)\b/i);
   return (
-    <section className="writingGuide" id="writing-guide">
-      <div className="row">
-        <h2>What to edit</h2>
-        {(!rows || rows.length > 0) && (
-          <button
-            ref={lines}
-            className="text"
-            onClick={readLines}
-            disabled={state === 'pending'}
-            aria-expanded={!!examples}
-          >
-            <ScanIcon name="DocumentText" />
-            {examples ? 'Hide my lines' : state === 'pending' ? 'Loading…' : 'Show my lines'}
-          </button>
-        )}
+    <article className="rvItem reviewNote">
+      <div className="rvTopic">
+        <span>{number}</span>
+        <h3>{note.headline}</h3>
+        <b>{note.location}</b>
       </div>
-      {state === 'missing' && (
-        <p role="alert">The original text is unavailable. Your saved checks are still here.</p>
+      <CompareLines
+        left="Your line"
+        before={
+          topic && topic.index !== undefined ? (
+            <>
+              {note.quote.slice(0, topic.index)}
+              <mark>{topic[0]}</mark>
+              {note.quote.slice(topic.index + topic[0].length)}
+            </>
+          ) : (
+            note.quote
+          )
+        }
+        right={note.rewrite ? 'Suggested edit' : 'What to clarify'}
+        after={note.rewrite || note.question || note.reason}
+        action={note.rewrite && <Copy text={note.rewrite} />}
+      />
+      {(note.rewrite || note.question) && (
+        <p>
+          {note.reason}
+          {topic &&
+            ' Name the trend or issue you reported. Include a decision only if you know what happened next.'}
+        </p>
       )}
-      {warnings.map(([title, detail]) => (
-        <div key={title} className="finding">
-          <strong>{title}</strong>
-          <p>{detail}</p>
+    </article>
+  );
+}
+export function WritingReview({ scan, review }: { scan: ResumeScan; review: ReviewState }) {
+  const warnings = checks(scan);
+  const notes = review.data?.notes || [];
+  const keep = notes.filter((n) => n.kind === 'keep');
+  const edits = notes
+    .filter((n) => n.kind !== 'keep')
+    .sort(
+      (a, b) =>
+        Number(b.kind === 'clarify' && b.location !== 'Skills') -
+        Number(a.kind === 'clarify' && a.location !== 'Skills'),
+    );
+  return (
+    <>
+      <section className="rvSection" id="writing-guide">
+        <div className="rvRow">
+          <h2>
+            {scan.recheck?.child
+              ? 'What still needs attention'
+              : scan.jobDescriptionStatus === 'AVAILABLE'
+                ? 'Writing improvements'
+                : 'What to improve'}
+          </h2>
+          <QuoteControl review={review} />
         </div>
-      ))}
-      {!!rows?.length && (
-        <div className="proofGrid">
-          {first && card(first)}
-          {keep &&
-            (first ? (
-              <details>
-                <summary>
-                  <strong>What to keep · {location(keep)}</strong>
-                  <ScanIcon name="ChevronDown" />
-                </summary>
-                {card(keep)}
-              </details>
-            ) : (
-              card(keep)
+        <div className="rvPaper">
+          {warnings.map(([title, detail]) => (
+            <div className="rvItem" key={title}>
+              <h3>{title}</h3>
+              <p>{detail}</p>
+            </div>
+          ))}
+          {review.hidden ? (
+            <p className="rvItem">Your lines are hidden.</p>
+          ) : review.data === undefined ? (
+            <p className="rvItem" role="status">
+              Finding examples in your resume…
+            </p>
+          ) : review.data === null ? (
+            <div className="rvItem">
+              <p role="alert">The original text is unavailable. Your saved checks are still here.</p>
+              {scan.writing?.map((row) => (
+                <p key={row.span}>
+                  <b>{location(row)}</b> ·{' '}
+                  {row.rule === 'impact'
+                    ? 'Keep the measured outcome and its unit.'
+                    : row.rule === 'dense'
+                      ? 'Separate unrelated tasks.'
+                      : row.rule === 'duty'
+                        ? 'Identify the step you performed yourself.'
+                        : 'Check the purpose of this example in your saved file.'}
+                </p>
+              ))}
+            </div>
+          ) : edits.length ? (
+            edits.map((note, i) => <Note note={note} key={note.span} number={i + 1} />)
+          ) : (
+            !warnings.length && (
+              <p className="rvItem">
+                No specific edit surfaced. Open “View resume” to check that your experience and projects were
+                read correctly.
+              </p>
+            )
+          )}
+        </div>
+      </section>
+      {!!keep.length && (
+        <section className="rvSection">
+          <h2>What to keep</h2>
+          <div className="rvPaper">
+            {keep.map((note, i) => (
+              <Note note={note} key={note.span} number={i + 1} />
             ))}
-        </div>
-      )}
-      {rows
-        ?.filter((r) => r !== first && r !== keep)
-        .map((row) => (
-          <details key={row.span}>
-            <summary>
-              <strong>One more edit · {location(row)}</strong>
-              <ScanIcon name="ChevronDown" />
-            </summary>
-            {card(row)}
-          </details>
-        ))}
-      {!first && !keep && (
-        <article className="proof">
-          <h3>{facts?.bullets ? 'Check your opening bullet' : 'Make one example easy to find'}</h3>
-          <p>
-            {facts?.bullets
-              ? 'Read the first bullet without its job title. Can a reader identify what you did and what changed? If either is unclear, name the task, your action and who used the result.'
-              : 'We found no standard bullet markers. Check the extracted text first. Where you have work or projects to describe, put each contribution on its own line under Experience or Projects.'}
-          </p>
-          <div className="pattern">
-            <small>Fill in with your own facts</small>[Action you took] [deliverable] for [audience], enabling
-            [specific use].
           </div>
-        </article>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
-export function RecheckSummary({ scan, parentId }: { scan: ResumeScan; parentId?: string }) {
+// Match each side to its own authorized excerpts. Line numbers can move between revisions.
+function excerpts(notes: ReviewNote[], lines?: number[]) {
+  return notes
+    .filter((n) => lines?.includes(n.span))
+    .sort((a, b) => a.span - b.span)
+    .map((n) => (
+      <div key={n.span}>
+        <strong>{n.location}</strong>
+        <div>{n.quote}</div>
+      </div>
+    ));
+}
+export function RecheckSummary({
+  scan,
+  parentId,
+  review,
+}: {
+  scan: ResumeScan;
+  parentId?: string;
+  review?: ReviewState;
+}) {
   const [prior, setPrior] = useState<ResumeScan | null>();
+  const [original, setOriginal] = useState<{ id: string; notes: ReviewNote[] }>();
+  const show = !!review?.data && !!scan.revision?.oldLines?.length;
   useEffect(() => {
     if (!parentId) return;
     let live = true;
@@ -150,38 +235,89 @@ export function RecheckSummary({ scan, parentId }: { scan: ResumeScan; parentId?
       live = false;
     };
   }, [parentId]);
-  const delta = prior ? differences(prior, scan) : [];
-  const previous = scan.recheck?.previous;
+  const before = parentId && prior?.id === parentId ? prior : undefined;
+  useEffect(() => {
+    if (!show || !before) return;
+    let live = true;
+    resumeApi
+      .getReview(before.id)
+      .then((result) => {
+        if (live) setOriginal({ id: before.id, notes: result.notes });
+      })
+      .catch(() => {
+        if (live) setOriginal(undefined);
+      });
+    return () => {
+      live = false;
+    };
+  }, [before, show]);
+  const old =
+    show && original && original.id === before?.id ? excerpts(original.notes, scan.revision?.oldLines) : [];
+  const next = before && review?.data ? excerpts(review.data.notes, scan.revision?.newLines) : [];
+  const changedRules = before && before.rulesVersion !== scan.rulesVersion;
+  const same =
+    before &&
+    !changedRules &&
+    typeof before.diagnosticScore === 'number' &&
+    before.diagnosticScore === scan.diagnosticScore;
+  const delta = before ? differences(before, scan) : [];
+  const complete =
+    old.length === 1 && next.length === 1 && scan.revision?.added === 1 && scan.revision.removed === 1;
+  const changes = complete ? delta.filter(([title]) => !title.includes(' · ')) : delta;
+  const identical =
+    before?.checks?.length &&
+    before.checks.length === scan.checks?.length &&
+    before.checks.every((c) =>
+      scan.checks?.some((s) => s.key === c.key && s.points === c.points && s.max === c.max),
+    );
   return (
-    <section className="revisionDiff" aria-live="polite">
-      <h2 className="sr-only">What changed</h2>
-      {typeof previous === 'number' && (
-        <strong>
-          Structure · {previous} → {scan.diagnosticScore}
-        </strong>
-      )}
-      {delta.length > 0 ? (
-        <dl>
-          {delta.map(([term, value]) => (
-            <div key={term}>
-              <dt>{term}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p>
-          {!parentId || prior === null
-            ? 'Original details unavailable. This review covers your revision.'
-            : !prior
-              ? 'Comparing saved checks…'
-              : !prior.structure || !scan.structure
-                ? 'The original has no comparable breakdown.'
-                : 'No changes detected in the structure checks' +
-                  (scan.jobDescriptionStatus === 'AVAILABLE' ? ' or job evidence' : '') +
-                  '. Wording can change without affecting your score.'}
-        </p>
-      )}
+    <section className="rvSection" id="changes" aria-live="polite">
+      <h2>Your revision</h2>
+      <div className="rvPaper rvItem">
+        {changedRules ? (
+          <p>The scoring rules changed. Compare the text instead of the scores.</p>
+        ) : (
+          before &&
+          typeof before.diagnosticScore === 'number' &&
+          typeof scan.diagnosticScore === 'number' && (
+            <h3>
+              Structure · {before.diagnosticScore} → {scan.diagnosticScore}
+            </h3>
+          )
+        )}
+        {(!!old.length || !!next.length) && (
+          <CompareLines
+            left="Original"
+            right="Revised"
+            before={old.length ? old : null}
+            after={next.length ? next : null}
+          />
+        )}
+        {!!changes.length && (
+          <dl className="rvChanges">
+            {changes.map(([term, value]) => (
+              <div className="rvRow" key={term}>
+                <dt>{term}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {!parentId || prior === null ? (
+          <p>Original details unavailable. This review covers your revision.</p>
+        ) : !before ? (
+          <p>Comparing saved checks…</p>
+        ) : same ? (
+          <p>
+            {identical
+              ? 'Every structure check earned the same points. The wording can change without affecting those checks.'
+              : 'The total stayed the same. Check the individual findings for changes.'}
+          </p>
+        ) : (
+          !delta.length &&
+          !changedRules && <p>There are no additional changes to compare in these saved checks.</p>
+        )}
+      </div>
     </section>
   );
 }

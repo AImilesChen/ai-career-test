@@ -2,10 +2,18 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { inspectWriting, readWriting } from '@/lib/resume-writing';
 import { resumeApi, type ResumeScan, type EvidenceItem } from '@/lib/resume-api';
-import { RecheckSummary, WritingReview } from './ReviewDetails';
+import { RecheckSummary, WritingReview, useReview } from './ReviewDetails';
 import { jobAdvice, differences } from './review-advice';
 
-vi.mock('@/lib/resume-api', () => ({ resumeApi: { getScan: vi.fn(), getScanSource: vi.fn() } }));
+import { buildReview } from '@/lib/server/resume-feedback';
+vi.mock('@/lib/resume-api', () => ({
+  resumeApi: { getScan: vi.fn(), getScanSource: vi.fn(), getReview: vi.fn() },
+}));
+function Review({ scan }: { scan: ResumeScan }) {
+  const review = useReview(scan.id);
+  return <WritingReview scan={scan} review={review} />;
+}
+
 const doc =
   'Example\nWork Experience\n\n• Built dashboards for weekly reviews.\n• Reduced reporting time by 25% using SQL.\n• Shared weekly findings with regional managers.\nSkills\n• Excel, SQL, Python';
 const sample: ResumeScan = {
@@ -58,38 +66,49 @@ describe('resume review writing notes', () => {
       bullet: 1,
     });
   });
-  it('reveals only selected source lines on request and can hide them', async () => {
-    vi.mocked(resumeApi.getScanSource).mockResolvedValue(doc);
-    render(<WritingReview scan={sample} />);
-    expect(screen.getByText('Keep this measurable result')).toBeTruthy();
-    expect(resumeApi.getScanSource).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Show my lines'));
-    expect(await screen.findByText(/• Shared weekly findings/)).toBeTruthy();
-    expect(screen.getByText('[specific finding]').parentElement).toHaveTextContent(
-      'Shared weekly findings with regional managers, highlighting',
+  it('shows three selected excerpts without fetching the full source and lets the owner hide them', async () => {
+    vi.mocked(resumeApi.getReview).mockResolvedValue(
+      buildReview(
+        doc.replace('Built dashboards for weekly reviews.', 'Created Excel forecasts for seasonal demand.'),
+        'Target',
+      ),
     );
-    expect(screen.queryByText(/Excel, SQL/)).toBeNull();
+    const { container } = render(<Review scan={sample} />);
+    await screen.findByText('Keep this measurable result');
+    expect(resumeApi.getScanSource).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('blockquote')).toHaveLength(3);
+    expect(container.querySelectorAll('details')).toHaveLength(0);
+    expect(container.textContent).not.toMatch(/Excel, SQL|\\[.+\\]/);
+    expect(screen.getByText(/What did you tell regional/)).toBeVisible();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByText('Copy edit'));
+    await screen.findByText('Copied');
+    expect(writeText).toHaveBeenCalledWith('Forecasted seasonal demand in Excel.');
     fireEvent.click(screen.getByText('Hide my lines'));
-    expect(screen.queryByText(/weekly findings/)).toBeNull();
-  });
-  it('can add new notes to a historical scan on demand', async () => {
-    vi.mocked(resumeApi.getScanSource).mockResolvedValue(doc);
-    render(<WritingReview scan={{ ...sample, writing: undefined }} />);
+    expect(container.querySelector('blockquote')).toBeNull();
     fireEvent.click(screen.getByText('Show my lines'));
-    expect(await screen.findByText('Keep this measurable result')).toBeTruthy();
+    expect((await screen.findByText('findings')).closest('blockquote')).toHaveTextContent(
+      'Shared weekly findings',
+    );
+  });
+  it('can read an authorized historical review without rewriting the original score', async () => {
+    vi.mocked(resumeApi.getReview).mockResolvedValue(buildReview(doc));
+    render(<Review scan={{ ...sample, writing: undefined }} />);
+    expect(await screen.findByText('Keep this measurable result')).toBeVisible();
   });
   it('never fabricates a quote if a source has expired', async () => {
-    vi.mocked(resumeApi.getScanSource).mockRejectedValue(new Error());
-    const { container } = render(<WritingReview scan={sample} />);
-    fireEvent.click(screen.getByText('Show my lines'));
+    vi.mocked(resumeApi.getReview).mockRejectedValue(new Error());
+    const { container } = render(<Review scan={sample} />);
     await screen.findByRole('alert');
     expect(container.querySelector('blockquote')).toBeNull();
+    expect(screen.queryByText('Copy edit')).toBeNull();
   });
   it('keeps a learning goal distinct from personal work', () => {
     expect(
       jobAdvice({ ...python, rationale: 'Learning, planned work or an unverified qualification.' }, 'Python'),
     ).toHaveLength(1);
-    expect(jobAdvice(python, 'Python')[1]).toContain('[specific action]');
+    expect(jobAdvice(python, 'Python')[1]).toContain('What data');
     expect(
       jobAdvice({ ...python, importance: 'preferred', state: 'missing_evidence' }, 'Python')[0],
     ).toContain('Optional');

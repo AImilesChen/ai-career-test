@@ -30,7 +30,9 @@ describe('review evidence and privacy', () => {
   });
   it('keeps writing hints out of scoring and source text out of diagnostic JSON', () => {
     const d = buildDiagnostic('Experience\n• Reduced processing time by 50% with SecretProduct.');
-    expect(d.score).toBe(49);
+    expect(d.rulesVersion).toBe('ats-d-v4.0');
+    expect(d.score).toBe(70);
+    expect(d.score).toBe(buildDiagnostic('Experience\n• Reduced processing time with SecretProduct.').score);
     expect(JSON.stringify(d)).not.toContain('SecretProduct');
     expect(d.writing[0].rule).toBe('impact');
   });

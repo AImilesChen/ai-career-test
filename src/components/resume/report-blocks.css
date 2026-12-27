@@ -1,0 +1,575 @@
+.rvPage {
+  --g: #006848;
+  --ink: #0b342a;
+  --text: #435d54;
+  --paper: #fcf8f1;
+  --white: #fffefa;
+  --line: #d7e0d6;
+  --mint: #edf4e9;
+  --rv-pad: 32px;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    16px/1.55 SiteDM,
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.rvPage .rvPaper {
+  border: 1px solid var(--line);
+  background: var(--white);
+  border-radius: 22px;
+  box-shadow:
+    0 10px 32px #4f401309,
+    0 2px 4px #153a2605;
+}
+.rvPage .rvRow,
+.rvPrivate,
+.rvPage .rvSkills b,
+.rvPage .rvTopic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rvPage .rvRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.rvPage .rvSection,
+.rvPage .rvOverview {
+  scroll-margin-top: 24px;
+}
+.rvPage .rvSection {
+  margin: 42px 0;
+}
+.rvPage .rvSection > h2,
+.rvPage .rvSection > .rvRow {
+  margin: 0 0 18px;
+}
+.rvPage .rvSection h2 {
+  font-size: 31px;
+}
+.rvPage .rvSection p,
+.rvPage .rvOverview p,
+.rvPage .rvCall p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.rvPage .rvSection p + p,
+.rvPage .rvSection h3 + p,
+.rvPage .rvItem .rvRow + h3,
+.rvPage .rvCall p {
+  margin-top: 7px;
+}
+.rvPage .rvSection p.rvDisclaimer {
+  margin-top: 14px;
+}
+.rvPage .rvOverview {
+  background: linear-gradient(105deg, #ebf3e6, #f3f8ef);
+  border-color: #cfdfc8;
+  padding: 26px var(--rv-pad);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 28px;
+}
+.rvRing {
+  width: 126px;
+  aspect-ratio: 1;
+  padding: 10px;
+  border-radius: 50%;
+}
+.rvRing > div {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  border-radius: 50%;
+  background: #f4f8ef;
+  font-weight: 650;
+  color: var(--g);
+  font-size: 15px;
+  line-height: 1.1;
+}
+.rvPage .rvRing strong {
+  font-size: 49px;
+  color: var(--ink);
+  letter-spacing: -0.065em;
+}
+.rvPage .rvSummary {
+  max-width: 550px;
+}
+.rvPage .rvSummary h2 {
+  font-size: 27px;
+  margin: 5px 0 6px;
+}
+.rvLabel {
+  color: var(--g);
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 13px;
+}
+.rvActions {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+.rvPage .rvActions .link,
+.rvPage .rvSection .link {
+  min-height: 30px;
+  font-size: 15px;
+}
+.rvPage .rvItem {
+  padding: 26px var(--rv-pad);
+}
+.rvItem + .rvItem {
+  border-top: 1px solid var(--line);
+}
+.rvPage .rvTopic {
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.rvPage .rvTopic span {
+  display: grid;
+  place-items: center;
+  background: #fce8ce;
+  color: #8f480d;
+  font-size: 15px;
+  font-weight: 800;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.rvPage .rvTopic b {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--text);
+  font-size: 14px;
+}
+.rvPage .rvItem h3 {
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -0.038em;
+  margin: 0;
+}
+.rvPage .rvPair,
+.rvPage .rvBars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 12px;
+}
+.rvPair > div {
+  background: #f6f3ed;
+  border-radius: 13px;
+  padding: 17px 20px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.rvPair > div:only-child {
+  grid-column: 1/-1;
+}
+.rvPair > div.rvGood {
+  background: var(--mint);
+}
+.rvPage .rvPair b,
+.rvStatus {
+  font-size: 14px;
+  color: var(--text);
+  display: block;
+  font-weight: 700;
+}
+.rvPage .rvPair .rvGood b,
+.rvPage .rvPair .rvGood strong,
+.rvPage .rvSkills b {
+  color: var(--g);
+}
+.rvPage .rvStatus {
+  color: #934715;
+}
+.rvPage .rvPair > div > b,
+.rvPage .rvPair .rvRow {
+  margin-bottom: 7px;
+}
+.rvPage .rvPair .rvRow {
+  align-items: center;
+  gap: 6px;
+}
+.rvPage .rvPair .copyEdit {
+  font-size: 14px;
+  min-height: 24px;
+}
+.rvPage .rvSection .rvItem blockquote {
+  border: 0;
+  background: none;
+  font-size: 17px;
+  line-height: 1.55;
+  padding: 0;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 450;
+}
+.rvPage .rvSection .rvKeep blockquote {
+  margin: 6px 0;
+  font-weight: 650;
+}
+.rvPage .rvSection .rvKeep h3 {
+  font-size: 19px;
+  color: var(--g);
+}
+.rvKeep,
+.rvPage .rvHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rvPage .rvKeep > svg,
+.rvPage .rvHint svg,
+.rvPage .rvSkills svg,
+.rvPrivate svg {
+  width: 20px;
+  height: 20px;
+  color: var(--g);
+  flex: none;
+}
+.rvPage .rvHint svg {
+  color: #a95512;
+  margin-top: 3px;
+}
+.rvPage .rvSection .rvBars {
+  gap: 20px 42px;
+  margin: 0;
+}
+.rvPage .rvBars .rvRow {
+  gap: 6px;
+}
+.rvTrack {
+  margin-top: 9px;
+  height: 8px;
+  border-radius: 8px;
+  background: #e5eee3;
+}
+.rvTrack i {
+  display: block;
+  background: var(--g);
+  height: 100%;
+  border-radius: inherit;
+}
+.rvBars [data-gap='true'] i {
+  background: #eb883e;
+}
+.rvBars [data-gap='true'] b {
+  color: #934715;
+}
+.rvPage .rvSection .rvBars + .rvHint {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.rvPage .rvSkills {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  margin-top: 20px;
+}
+.rvPage .rvSkills b {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.rvPage .rvChanges > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rvChanges dt {
+  font-weight: 700;
+}
+.rvChanges dd {
+  margin: 0;
+}
+.rvPage .rvCall,
+.rvPage .rvPro {
+  padding: 28px var(--rv-pad);
+  background: #eaf2e6;
+  border-radius: 20px;
+}
+.rvPage .rvCall {
+  margin: 32px 0;
+}
+.rvPage .rvPro {
+  background: var(--ink);
+  color: white;
+}
+.rvPage .rvPro h2 {
+  color: white;
+  margin: 8px 0 20px;
+  font-size: 28px;
+}
+.rvPage .rvPro .rvLabel {
+  color: #fbb175;
+}
+.rvPage .rvPro > .rvRow {
+  margin-top: 22px;
+}
+.rvPage .rvPro p {
+  color: #e0eee6;
+  max-width: 580px;
+}
+.rvPage .rvPro .primary {
+  color: var(--g);
+  background: #fff;
+}
+.rvPage .rvPro .primary:hover {
+  background: var(--mint);
+}
+.rvPage .rvPro .rvPair > div {
+  color: var(--ink);
+}
+.resumeP2.rvPage .wrap.result {
+  width: min(1080px, 92%);
+  margin: auto;
+}
+.resumeP2.rvPage .top > div {
+  width: min(1240px, 92%);
+}
+.resumeP2.rvPage .result .titlebar {
+  margin: 22px 0 25px;
+  padding: 0;
+  min-height: 117px;
+}
+.resumeP2.rvPage .result .finder {
+  width: 225px;
+  height: auto;
+}
+.resumeP2.rvPage .result .meta {
+  margin: 14px 0 0;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.resumeP2.rvPage .result .meta span {
+  display: inline-flex;
+  font-size: 15px;
+  max-width: 100%;
+  white-space: normal;
+  color: var(--text);
+  font-weight: 450;
+}
+.resumeP2.rvPage .result .meta button {
+  font-size: 15px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.resumeP2.rvPage .result .primary {
+  font-size: 16px;
+  min-height: 50px;
+  padding: 12px 23px;
+  gap: 10px;
+}
+.rvPage dialog .compare textarea {
+  min-height: 140px;
+  width: 100%;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #83a797;
+  margin: 14px 0;
+  font: inherit;
+}
+.rvPage dialog .compare h2 {
+  padding-right: 30px;
+  margin-bottom: 10px;
+}
+.rvPage dialog .compare .cta {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  background: var(--g);
+  color: white;
+  min-height: 48px;
+  border-radius: 32px;
+}
+.rvPage dialog .compare .cta:disabled {
+  opacity: 0.55;
+}
+
+@media (max-width: 960px) {
+  .rvPage {
+    --rv-pad: 23px;
+  }
+  .rvPage .rvOverview {
+    grid-template-columns: auto 1fr;
+    gap: 18px;
+  }
+  .rvActions {
+    display: flex;
+    grid-column: 1/-1;
+    gap: 22px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .rvPage .rvPair {
+    gap: 10px;
+  }
+  .resumeP2.rvPage .result .finder {
+    width: 158px;
+  }
+}
+@media (max-width: 700px) {
+  .rvPage {
+    --rv-pad: 18px;
+  }
+  .resumeP2.rvPage .wrap.result {
+    width: calc(100% - 32px);
+  }
+  .resumeP2.rvPage .result .titlebar {
+    margin: 24px 0 17px;
+    min-height: 0;
+    display: block;
+  }
+  .resumeP2.rvPage .titlebar h1 {
+    font-size: clamp(30px, 9.25vw, 41px);
+  }
+  .resumeP2.rvPage .result .finder {
+    display: none;
+  }
+  .resumeP2.rvPage .result .meta span {
+    width: 100%;
+    font-size: 14px;
+  }
+  .resumeP2.rvPage .result .meta button {
+    font-size: 14px;
+  }
+  .rvPage .rvSection {
+    margin: 32px 0;
+  }
+  .rvPage .rvSection h2 {
+    font-size: 26px;
+  }
+  .rvPage .rvSection > h2,
+  .rvPage .rvSection > .rvRow {
+    margin-bottom: 14px;
+  }
+  .rvPage .rvOverview {
+    gap: 12px 15px;
+    padding: 18px;
+  }
+  .rvRing {
+    width: 84px;
+    padding: 7px;
+  }
+  .rvPage .rvRing strong {
+    font-size: 33px;
+  }
+  .rvRing > div {
+    font-size: 13px;
+  }
+  .rvPage .rvSummary {
+    display: contents;
+  }
+  .rvSummary > p {
+    grid-column: 1/-1;
+  }
+  .rvPage .rvSummary h2 {
+    font-size: 21px;
+    margin: 4px 0 0;
+    text-wrap: pretty;
+  }
+  .rvPage .rvLabel {
+    font-size: 12px;
+  }
+  .rvPage .rvActions {
+    justify-content: center;
+    gap: 8px 16px;
+  }
+  .rvPage .rvItem,
+  .rvPage .rvCall,
+  .rvPage .rvPro {
+    padding: 20px var(--rv-pad);
+  }
+  .rvPage .rvPair,
+  .rvPage .rvSection .rvBars {
+    grid-template-columns: 1fr;
+  }
+  .rvPage .rvPair > div {
+    padding: 14px;
+    font-size: 16px;
+  }
+  .rvPage .rvSection .rvItem blockquote {
+    font-size: 16px;
+  }
+  .rvPage .rvTopic {
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .rvPage .rvTopic b {
+    width: 100%;
+    order: -1;
+    margin: 0;
+  }
+  .rvPage .rvTopic h3 {
+    flex: 1;
+  }
+  .rvPage .rvItem h3 {
+    font-size: 21px;
+  }
+  .rvPage .rvTopic span {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+  .rvPage .rvCall,
+  .rvPage .rvPro > .rvRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 15px;
+  }
+  .rvPage .rvBars .rvRow {
+    font-size: 15px;
+  }
+  .rvPage .rvSkills > div + div {
+    padding-top: 15px;
+    border-top: 1px solid var(--line);
+  }
+  .resumeP2.rvPage footer {
+    flex-wrap: wrap;
+  }
+  .rvPage .rvSection > .rvRow {
+    gap: 4px;
+  }
+}
+@media (max-width: 430px) {
+  .rvPage .rvActions .primary {
+    width: 100%;
+  }
+  .resumeP2.rvPage .rvPrivate {
+    width: 100%;
+  }
+}
+@media print {
+  .rvPage .rvItem,
+  .rvPage .rvPair {
+    break-inside: avoid;
+  }
+  .rvPage .rvPro,
+  .rvPage .rvCall {
+    display: none;
+  }
+}
+
+.rvPage mark {
+  background: #ffdfaa;
+  border-radius: 3px;
+  color: #632e09;
+  padding: 0 2px;
+}

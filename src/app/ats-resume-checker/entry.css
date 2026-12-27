@@ -192,7 +192,7 @@
 .entry-meter {
   height: 7px;
   border-radius: 8px;
-  background: linear-gradient(to right, #43866c 87%, #d3e3d0 87%);
+  background: linear-gradient(to right, #43866c 96%, #d3e3d0 96%);
 }
 .guide-report > p {
   margin-bottom: 16px;
@@ -462,11 +462,11 @@ body:has(.ats-entry) .feedback-trigger {
 
 /* Keep the tool and its current action above the landscape. */
 .entry-hero {
-  --ridge: clamp(62px, 10svh, 104px);
+  --ridge: clamp(48px, 7svh, 64px);
   position: relative;
   isolation: isolate;
   background: var(--paper);
-  min-height: calc(100svh - 82px);
+
   padding: clamp(22px, 4svh, 46px) 0 var(--ridge);
 }
 .entry-hero:before {
@@ -480,7 +480,7 @@ body:has(.ats-entry) .feedback-trigger {
   pointer-events: none;
 }
 .entry-shell {
-  width: min(980px, 91%);
+  width: min(900px, 91%);
   margin: auto;
 }
 .entry-intro {
@@ -605,7 +605,7 @@ body:has(.ats-entry) .feedback-trigger {
   align-items: center;
   justify-content: center;
   padding: 20px 12px;
-  min-height: clamp(276px, 40svh, 396px);
+  min-height: clamp(265px, 32svh, 306px);
   border: 2px dashed #91bb9a;
   border-radius: 17px;
   background: #f2f8ee;
@@ -894,7 +894,7 @@ body:has(.ats-dialog[open]) {
 }
 @media (max-width: 650px) {
   .entry-hero {
-    min-height: calc(100svh - 64px);
+    --ridge: 36px;
     padding-top: clamp(20px, 4svh, 42px);
   }
   .entry-hero:before {
@@ -922,7 +922,7 @@ body:has(.ats-dialog[open]) {
     border-radius: 21px;
   }
   .entry-hero .entry-drop {
-    min-height: clamp(249px, 40svh, 350px);
+    min-height: clamp(240px, 32svh, 278px);
     padding: 21px 10px 13px;
     border-radius: 14px;
   }

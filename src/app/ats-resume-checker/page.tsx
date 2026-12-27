@@ -55,6 +55,10 @@ const baseQuestions = [
     a: 'No. The score describes resume structure. It is separate from the skills comparison. Neither predicts an interview or reproduces an employer’s private screening rules.',
   },
   {
+    q: 'Why did my score stay the same after an edit?',
+    a: 'A clearer sentence can still satisfy the same checks. Compare the original and revised lines, then look at your score breakdown for the details that still need context.',
+  },
+  {
     q: 'What happens to my resume after the check?',
     a: 'Your scan is private. Uploaded files are scheduled for deletion within 30 days. You can request deletion from My scans or the result page. A basic scan does not start AI tailoring or send an application to an employer.',
   },
@@ -88,7 +92,7 @@ export default async function AtsResumeCheckerPage({
   searchParams: Promise<{ target?: string }>;
 }) {
   const questions = process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' ? [
-    {q:baseQuestions[0].q,a:'Your first guest scan is free and counts toward five scans per month after sign-in. You can check a resume without taking a career test.'},
+    {q:baseQuestions[0].q,a:'Your first guest scan is free and counts toward five scans per month after sign-in. Each free original scan includes one recheck. You can check a resume without taking a career test.'},
     ...baseQuestions.slice(1,-1),
     {q:'What does Career Pro include?',a:'Career Pro renews at $19.99 per month until canceled. Each month includes 60 scans and 20 AI edits. Each original scan includes two rechecks. Existing one-time credits stay separate in your workspace.'}
   ] : baseQuestions;
@@ -134,25 +138,6 @@ export default async function AtsResumeCheckerPage({
       </section>
       <div className="entry-body">
         <ScanGuide />
-        <section aria-label="Compare review modes">
-          <h2>Should you add a job description?</h2>
-          <div className="entry-columns">
-            <div>
-              <h3>Without a job description</h3>
-              <p>
-                Start here if you’re updating a general resume. Check whether the text can be read, review the
-                structure and fix missing sections before choosing a role.
-              </p>
-            </div>
-            <div>
-              <h3>With a job description</h3>
-              <p>
-                Use this option for a specific opening. Compare the posting with your resume, review skills that
-                need more detail and distinguish missing wording from missing experience.
-              </p>
-            </div>
-          </div>
-        </section>
         <section>
           <h2>How to make your resume easier for an ATS to read</h2>
           <ol className="entry-columns" aria-label="ATS readability checklist">
@@ -186,7 +171,7 @@ export default async function AtsResumeCheckerPage({
           </div>
         </section>
         <section>
-          <h2>ATS resume checker questions</h2>
+          <h2>Frequently asked questions</h2>
           {questions.map(({ q, a }) => (
             <details key={q}>
               <summary>

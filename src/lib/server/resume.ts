@@ -1,3 +1,6 @@
+import {buildReview} from './resume-feedback';
+import {canonicalResume,revisionDelta,sameResume} from './resume-comparison';
+import {ATS_RULES} from './resume-quality';
 import { phaseThree, scanSession, recheckInfo, type ScanSession } from './career-access';
 import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
 import { generateId } from './crypto';
@@ -375,27 +378,47 @@ export async function createScan(request: Request): Promise<Row> {
       const id = generateId('scan');
       const now = nowIso();
       const jd = original ? String(prior?.encrypted_text || '') : body.jobDescription?.trim() || '';
+      let base = '', fingerprint: string|null=null;
+      if(original){
+        if((await recheckInfo(String(original.id),!!session.period)).child)
+          throw safeError('Recheck the original scan.',409,'recheck_unavailable');
+        const [where,owner]=ownerWhere(session);
+        const source=await db().prepare("SELECT parsed_text FROM resume_documents WHERE id=? AND "+where+
+          " AND status='parsed' AND sha256=? AND delete_at>?").bind(original.document_id,owner,original.source_checksum,now).first();
+        if(!source?.parsed_text || !(Date.parse(String(doc.delete_at))>Date.now()))
+          throw safeError('The original or revised text is no longer available. No recheck used.',410,'source_unavailable');
+        base=String(source.parsed_text);
+        const current=String(doc.parsed_text);
+        if(sameResume(base,current))return {id:original.id,status:original.status,reused:true,message:'Same resume text as the original. No recheck used.'};
+        fingerprint=await sha256(new TextEncoder().encode(JSON.stringify([original.id,jd,canonicalResume(current)])));
+        const saved=await db().prepare('SELECT a.* FROM career_rechecks r JOIN analyses a ON a.id=r.result_id WHERE r.original=? AND r.content_hash=? AND a.id IN (SELECT id FROM analyses WHERE '+where+') AND a.delete_at>? AND a.status=?')
+          .bind(original.id,fingerprint,owner,now,original.status).first();
+        if(saved && Number(saved.requires_pack)===Number(original.requires_pack))
+          return {id:saved.id,status:saved.status,reused:true,message:'This revision has already been checked. No recheck used.'};
+      }
       const mapped = jd ? mapEvidence(String(doc.parsed_text), jd) : { requirements: [], evidence: [] };
-      const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), jobTitle: explicitJobTitle(jd), requirements: mapped.requirements };
+      const diagnostic = { ...buildDiagnostic(String(doc.parsed_text)), jobTitle: explicitJobTitle(jd), requirements: mapped.requirements,
+        ...(base ? {revision:revisionDelta(base,String(doc.parsed_text))} : {}) };
       const response = { id, status: jd ? 'jd_mapped_result' : 'no_jd_result', diagnostic, evidence: mapped.evidence.map((item) => ({ requirementId: item.requirementId, resumeSpanIds: item.spanIds, state: item.state, rationale: item.rationale })), usage: allocation.usage, lineage: { scanId: id, documentId: body.documentId } };
       const reservationStatus = original ? null : allocation.paid ? 103 : 102;
       const legacyOnly = !session.allowance && allocation.paid;
       const leaseGuard = 'EXISTS (SELECT 1 FROM resume_idempotency_keys WHERE scope = ? AND key = ? AND request_hash = ? AND lease_token = ? AND status IS ? AND response_json IS NULL)';
       const guard = original ? ` AND EXISTS (SELECT 1 FROM analyses a WHERE a.id=? AND a.status=? AND a.delete_at>? AND a.${ownerWhere(session)[0]})
          AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE result_id=?)
+         AND NOT EXISTS (SELECT 1 FROM career_rechecks WHERE original=? AND content_hash=?)
          AND (SELECT count(*) FROM career_rechecks WHERE original=?) < ?` : '';
-      const params = original ? [original.id,original.status,now,ownerWhere(session)[1],original.id,original.id,session.period?2:1] : [];
+      const params = original ? [original.id,original.status,now,ownerWhere(session)[1],original.id,original.id,fingerprint,original.id,session.period?2:1] : [];
       const analysisInsert = session.userId
-        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard}${guard}`)
-          .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus,...params)
-        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, 'ats-d-v3.0', ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)${guard}`)
-          .bind(id, body.documentId, session.id, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, session.id, Math.floor(Date.now() / 1000),...params);
+        ? env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${leaseGuard}${guard}`)
+          .bind(id, body.documentId, session.id, session.userId, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), ATS_RULES, doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus,...params)
+        : env().DB.prepare(`INSERT INTO analyses (id, document_id, owner_session_id, owner_user_id, status, diagnostic_json, rules_version, source_checksum, requires_pack, delete_at, created_at, updated_at) SELECT ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${leaseGuard} AND EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id IS NULL AND expires_at > ?)${guard}`)
+          .bind(id, body.documentId, session.id, jd ? 'jd_mapped_result' : 'no_jd_result', JSON.stringify(diagnostic), ATS_RULES, doc.sha256, legacyOnly ? 1 : 0, retainUntil, now, now, lease.scope, lease.key, lease.requestHash, lease.leaseToken, reservationStatus, session.id, Math.floor(Date.now() / 1000),...params);
       // D1 batch is one transaction: the analysis graph and exact-key replay response
       // commit together, closing the crash window between persistence and finalization.
       const persisted = await db().batch([
         analysisInsert,
-        ...(original ? [env().DB.prepare(`INSERT INTO career_rechecks(result_id,original,created,previous_score)
-        SELECT ?,id,unixepoch(),CASE WHEN json_valid(diagnostic_json) THEN json_extract(diagnostic_json,'$.score') END FROM analyses WHERE id=? AND EXISTS(SELECT 1 FROM analyses WHERE id=?)`).bind(id,original.id,id)] : []),
+        ...(original ? [env().DB.prepare(`INSERT INTO career_rechecks(result_id,original,created,previous_score,content_hash)
+        SELECT ?,id,unixepoch(),CASE WHEN rules_version=? AND json_valid(diagnostic_json) THEN json_extract(diagnostic_json,'$.score') END,? FROM analyses WHERE id=? AND EXISTS(SELECT 1 FROM analyses WHERE id=?)`).bind(id,ATS_RULES,fingerprint,original.id,id)] : []),
         ...(jd ? [env().DB.prepare('INSERT INTO job_descriptions (id, scan_id, encrypted_text, normalized_hash, requirements_json, delete_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
           .bind(generateId('jd'), id, jd, await sha256(new TextEncoder().encode(jd)), JSON.stringify(mapped.requirements), retainUntil, now, id)] : []),
         ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analyses WHERE id = ?)')
@@ -418,7 +441,7 @@ export async function getScan(request: Request, id: string): Promise<Row> {
   if (scan.status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   if (Number(scan.requires_pack) === 1) await requireActivePack(session);
   if (phaseThree() && scan.delete_at && Date.parse(String(scan.delete_at))<=Date.now()) throw safeError('Scan expired.',410,'deleted');
-  // Read the requested source only on explicit user action. Older scans may
+  // Only the private review requests selected quotes. Full text remains on demand. Older scans may
   // outlive their source. A missing original must not hide the saved diagnosis.
   const part = new URL(request.url).searchParams.get('source');
   if (part !== null) {
@@ -426,7 +449,7 @@ export async function getScan(request: Request, id: string): Promise<Row> {
     if (!['scan_ready','no_jd_result','jd_mapped_result'].includes(String(scan.status)) ||
         !(Date.parse(String(scan.delete_at)) > Date.now())) throw unavailable();
     const [where, owner] = ownerWhere(session);
-    const source = part === 'resume'
+    const source = part === 'resume' || part === 'review'
       ? await db().prepare("SELECT parsed_text AS text FROM resume_documents WHERE id = ? AND " + where +
           " AND status='parsed' AND delete_at > ? AND sha256 = ?")
         .bind(scan.document_id, owner, nowIso(), scan.source_checksum).first<Row>()
@@ -435,6 +458,21 @@ export async function getScan(request: Request, id: string): Promise<Row> {
           .bind(id, nowIso()).first<Row>()
         : null;
     if (typeof source?.text !== 'string' || !source.text.trim()) throw unavailable();
+    if (part === 'review') {
+      if (scan.status !== 'jd_mapped_result') return {id,...buildReview(source.text)};
+      const job = await db().prepare('SELECT encrypted_text AS text FROM job_descriptions WHERE scan_id=? AND delete_at>? LIMIT 1')
+        .bind(id,nowIso()).first<Row>();
+      if (typeof job?.text !== 'string') return {id,...buildReview(source.text)};
+      const requirements = JSON.parse(String(scan.diagnostic_json)).requirements ?? [];
+      const terms = new Map<string,string>();
+      for (const r of requirements) if (typeof r?.term==='string') terms.set(r.id,r.term);
+      const refs=await db().prepare('SELECT jd_requirement_id,resume_span_ids FROM evidence_mappings WHERE analysis_id=?').bind(id).all<Row>();
+      const matches=refs.results.map(row=>{
+        const id=String(row.jd_requirement_id);
+        return {id,term:terms.get(id)||'',spans:JSON.parse(String(row.resume_span_ids||'[]'))};
+      });
+      return {id,...buildReview(source.text,job.text,matches)};
+    }
     return {id, text:source.text};
   }
   const evidence = await db().prepare('SELECT id, jd_requirement_id, resume_span_ids, state, rationale FROM evidence_mappings WHERE analysis_id = ?').bind(id).all<Row>();
@@ -465,7 +503,9 @@ export async function addJobDescription(request: Request, id: string): Promise<R
     const source = await db().prepare('SELECT parsed_text FROM resume_documents WHERE id = ?').bind(scan.document_id).first<Row>();
     if (!source?.parsed_text) throw safeError('The parsed resume is no longer available.', 409, 'resume_source_missing');
     const mapped = mapEvidence(String(source.parsed_text), jobDescription);
-    const diagnostic = { ...buildDiagnostic(String(source.parsed_text)), jobTitle: explicitJobTitle(jobDescription), requirements: mapped.requirements };
+    // Attaching a job must not rewrite the original score with a different formula.
+    const saved=JSON.parse(String(scan.diagnostic_json||'{}'));
+    const diagnostic = { ...saved, jobTitle: explicitJobTitle(jobDescription), requirements: mapped.requirements };
     const normalizedHash = await sha256(new TextEncoder().encode(jobDescription));
     const jdId = generateId('jd');
     const now = nowIso();
@@ -481,7 +521,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
           .bind(`resume:tailor-generation:${id}`, `single-generation:${id}`),
         ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)')
           .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, existing.id, normalizedHash, id)),
-        env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', rules_version = 'ats-d-v3.0', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
+        env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ? AND normalized_hash = ?) AND NOT EXISTS (SELECT 1 FROM suggestions WHERE analysis_id = ?)")
           .bind(JSON.stringify(diagnostic), now, id, existing.id, normalizedHash, id),
       ]);
       if (!replaced[1]?.meta?.changes) throw safeError('The target changed or suggestions were generated before it could be replaced.', 409, 'scan_state_changed');
@@ -493,7 +533,7 @@ export async function addJobDescription(request: Request, id: string): Promise<R
         .bind(jdId, id, jobDescription, normalizedHash, JSON.stringify(mapped.requirements), canAttach ? scan.delete_at : futureIso(RETENTION_DAYS), now, id, ownerId, canAttach ? id : bucketKey(session), id),
       ...mapped.evidence.map((item) => env().DB.prepare('INSERT INTO evidence_mappings (id, analysis_id, jd_requirement_id, resume_span_ids, state, rationale, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)')
         .bind(generateId('ev'), id, item.requirementId, JSON.stringify(item.spanIds), item.state, item.rationale, now, jdId)),
-      env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', rules_version = 'ats-d-v3.0', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
+      env().DB.prepare("UPDATE analyses SET status = 'jd_mapped_result', diagnostic_json = ?, updated_at = ? WHERE id = ? AND status <> 'deleted' AND EXISTS (SELECT 1 FROM job_descriptions WHERE id = ?)")
         .bind(JSON.stringify(diagnostic), now, id, jdId),
     ]);
     if (!persisted[0]?.meta?.changes) {
@@ -745,6 +785,16 @@ export async function rescanVersion(request: Request, id: string): Promise<Row> 
   if (!row) throw safeError('Version not found.', 404, 'not_found');
   if (row.scan_status === 'deleted') throw safeError('This scan was deleted.', 410, 'deleted');
   await requireActivePack(session);
+  if(phaseThree()){
+    const original=await ownerRow('analyses',String(row.analysis_id),session);
+    if(row.status==='deleted'||!(Date.parse(String(original.delete_at))>Date.now()))
+      throw safeError('This version is unavailable.',410,'deleted');
+    const [where,owner]=ownerWhere(session);
+    const doc=await db().prepare("SELECT parsed_text FROM resume_documents WHERE id=? AND "+where+" AND status='parsed' AND delete_at>?").bind(original.document_id,owner,nowIso()).first();
+    if(!doc?.parsed_text)throw safeError('The original text is unavailable.',410,'source_unavailable');
+    if(sameResume(String(doc.parsed_text),String(row.content_text))||row.status==='rescanned')
+      return {id,scanId:row.analysis_id,status:'rescanned',reused:true,diagnostic:buildDiagnostic(String(row.content_text)),usage:quotaDto(await usageRow(session)),lineage:{scanId:row.analysis_id,versionId:id}};
+  }
   if(session.period){
     return withIdempotency(`${subject(session)}:pro-rescan:${id}`,request.headers.get('Idempotency-Key'),String(row.content_hash), async (owner) => {
       await owner();

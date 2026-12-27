@@ -31,7 +31,10 @@ it.each(['bullet', 'decimal'])('keeps native %s and inherited Word lists equival
     doc(intro + roles.map((t, i) => paragraph(i % 2 ? style : props(), t)).join(''), fmt),
   );
   expect(styled).toBe(raw);
-  expect(buildDiagnostic(styled)).toMatchObject({ score: 87, metrics: { bullets: 4 } });
+  const result=buildDiagnostic(styled);
+  expect(result).toEqual(buildDiagnostic(raw));
+  // All four markers occur under Skills. Empty work headings earn no points.
+  expect(result).toMatchObject({rulesVersion:'ats-d-v4.0',score:20,metrics:{bullets:4},quality:{examples:0}});
 });
 it('respects numbering removal, missing references and manual markers', () => {
   const text = extractDocxText(

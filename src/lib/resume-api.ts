@@ -10,10 +10,24 @@ export type EvidenceState = 'supported' | 'missing_wording' | 'missing_evidence'
 export type EvidenceItem = { kind?: string; importance?: string; id: string; label: string; state: EvidenceState; rationale: string; resumeSpanIds?: string[]; jdRequirementId?: string };
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: number; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: number };
+export type ReviewNote = {
+  kind: 'edit'|'clarify'|'keep'|'duplicate';
+  span: number; location: string; quote: string; headline: string; reason: string;
+  rewrite?: string; question?: string;
+};
+export type ReviewExcerpts = {
+  notes: ReviewNote[];
+  evidence: {id:string;need?:string;quote?:string}[];
+};
 export type ResumeScan = {
   writing?: WritingLine[];
+  reused?:boolean;
+  rulesVersion?:string;
+  checks?:{key:string;points:number;max:number}[];
+  revision?:{added:number;removed:number;reordered:boolean;newLines?:number[];oldLines?:number[]};
+  quality?:{unique:number;examples:number;purpose:number;duplicates:number;goals:number;appliedSkills:string[];listedOnly:string[]};
   recheck?:{child:boolean;previous?:number;left:number};
-  structure?:{sections:string[];email:boolean;bullets:number;numbers:number;words:number};
+  structure?:{sections:string[];email:boolean;phone?:boolean;bullets:number;numbers:number;words:number};
   id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
 export type TailoringSuggestion = { id: string; title: string; sourceText: string; proposedText: string; rationale: string; resumeSpanIds: string[]; jdRequirementIds: string[]; jdRequirementLabels?: string[]; decision: 'proposed' | 'accepted' | 'rejected' };
 export type TailoringGeneration = { provider: 'DeepSeek'; model: string; validated: boolean };
@@ -125,12 +139,22 @@ function mapScan(value: unknown): ResumeScan {
   const status = value.status as ResumeScanStatus;
   const info = diagnostic?.metrics as JsonRecord|undefined;
   const checks = value.recheck as JsonRecord|undefined;
-  const structure=diagnostic?.rulesVersion==='ats-d-v3.0' && info && Array.isArray(diagnostic.sections) &&
+  const rulesVersion=optionalString(diagnostic?.rulesVersion);
+  const detailed=rulesVersion==='ats-d-v4.0';
+  const metrics=detailed && Array.isArray(diagnostic?.checks) ? diagnostic.checks.filter(c=>c&&typeof c.key==='string'&&Number.isInteger(c.points)&&Number.isInteger(c.max)&&c.points>=0&&c.points<=c.max) : undefined;
+  const q=diagnostic?.quality as JsonRecord|undefined;
+  const quality=detailed && q && [q.unique,q.examples,q.purpose,q.duplicates,q.goals].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)
+    ? {unique:Number(q.unique),examples:Number(q.examples),purpose:Number(q.purpose),duplicates:Number(q.duplicates),goals:Number(q.goals),appliedSkills:strings(q.appliedSkills),listedOnly:strings(q.listedOnly)} : undefined;
+  const diff=diagnostic?.revision as JsonRecord|undefined;
+  const positions=(items:unknown)=>Array.isArray(items)?items.filter(i=>Number.isSafeInteger(i)&&i>0).slice(0,100):[];
+  const revision=detailed && diff && [diff.added,diff.removed].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)
+    ? {added:Number(diff.added),removed:Number(diff.removed),reordered:diff.reordered===true,newLines:positions(diff.newLines),oldLines:positions(diff.oldLines)}:undefined;
+  const structure=diagnostic && (detailed||rulesVersion==='ats-d-v3.0') && info && Array.isArray(diagnostic.sections) &&
     [info.bullets,info.quantifiedStatements,info.words].every(n=>Number.isSafeInteger(n)&&Number(n)>=0) ?
-    {sections:diagnostic.sections.filter((s):s is string=>typeof s==='string'),email:(diagnostic.contactDetected as JsonRecord)?.email===true,
+    {sections:diagnostic.sections.filter((s):s is string=>typeof s==='string'),email:(diagnostic.contactDetected as JsonRecord)?.email===true,...(detailed?{phone:(diagnostic.contactDetected as JsonRecord)?.phone===true}:{}),
     bullets:Number(info.bullets),numbers:Number(info.quantifiedStatements),words:Number(info.words)}:undefined;
   const recheck=checks&&typeof checks.left==='number'?{left:checks.left,child:!!checks.child,previous:typeof checks.previous==='number'?checks.previous:undefined}:undefined;
-  return { id: value.id, status,structure,recheck,writing:structure ? readWriting(diagnostic?.writing) : undefined, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
+  return { id: value.id, status,structure,recheck,rulesVersion,checks:metrics,quality,revision,reused:value.reused===true||undefined,writing:structure ? readWriting(diagnostic?.writing,detailed) : undefined, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
 }
 function mapTailoring(value: unknown): TailoringSet {
   assertId(value);
@@ -214,6 +238,14 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
     },
     async getScan(id: string): Promise<ResumeScan> {
       return mapScan(await request("/v1/resume/scans/" + encodeURIComponent(id), {cache:'no-store'}));
+    },
+    async getReview(id:string):Promise<ReviewExcerpts>{
+      const data=await request('/v1/resume/scans/'+encodeURIComponent(id)+'?source=review',{cache:'no-store'});
+      assertId(data);
+      if(data.id!==id||!Array.isArray(data.notes)||!Array.isArray(data.evidence)){
+        throw new ApiError('Review excerpts unavailable.',410,'source_unavailable');
+      }
+      return {notes:data.notes,evidence:data.evidence};
     },
     async getScanSource(id: string, part: 'job' | 'resume'): Promise<string> {
       const data = await request('/v1/resume/scans/' + encodeURIComponent(id) + '?source=' + part, {cache:'no-store'});

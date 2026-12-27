@@ -20,8 +20,8 @@ export type WritingLine = {
   bullet: number;
 };
 
-export function readWriting(input: unknown): WritingLine[] | undefined {
-  if (!Array.isArray(input) || input.length > 3) return;
+export function readWriting(input: unknown, detailed = false): WritingLine[] | undefined {
+  if (!Array.isArray(input) || input.length > (detailed ? 100 : 3)) return;
   const out: WritingLine[] = [];
   for (const row of input) {
     if (
@@ -46,6 +46,16 @@ const change =
   /\b(?:increased|decreased|reduced|cut|grew|saved|lowered|improved|raised|boosted|shortened|eliminated|accelerated|doubled|expanded|generated)\b/i;
 const amount =
   /(?:\b\d+(?:\.\d+)?(?:%|x\b|\s+(?:hours?|days?|minutes?|weeks?|seconds?|users?|clients?|customers?|orders?|points?)\b)|[$€£]\s?\d)/i;
+export function hasMeasuredOutcome(body: string) {
+  return (
+    change.test(body) &&
+    amount.test(body) &&
+    !exclude.test(body) &&
+    !/\b(?:goal|goals|target|targets|aim|aiming|expected|planned|projected|targeted|potential|could|would|team|they|forecasted|estimated|proposed|hypothetical|unverified|didn't|never|without)\b/i.test(
+      body,
+    )
+  );
+}
 function classify(body: string, bullet: boolean): WritingLine['rule'] | undefined {
   if (body.length > 700 || exclude.test(body)) return;
   const length = body.split(/\s+/).length;
@@ -57,12 +67,7 @@ function classify(body: string, bullet: boolean): WritingLine['rule'] | undefine
   )
     return 'duty';
   if (length >= 36) return 'dense';
-  if (
-    change.test(body) &&
-    amount.test(body) &&
-    !/\b(?:goal|target|aim|expected|projected|targeted|potential|could|would|team|they)\b/i.test(body)
-  )
-    return 'impact';
+  if (hasMeasuredOutcome(body)) return 'impact';
   if (
     /\b(?:resulting in|led to|so that|enabled|helped|allowing|to support|to identify|informed)\b/i.test(
       body,
@@ -79,7 +84,9 @@ function classify(body: string, bullet: boolean): WritingLine['rule'] | undefine
   if (bullet && !amount.test(body) && length < 16 && !/\d{4}|[|]/.test(body)) return 'scope';
 }
 
-export function inspectWriting(text: string): WritingLine[] {
+export function inspectWriting(text: string, detailed = false): WritingLine[] {
+  const all: WritingLine[] = [];
+  const seen = new Set<string>();
   const selected = new Map<WritingLine['rule'], WritingLine>();
   const counts = { experience: 0, projects: 0 };
   let section: string | undefined;
@@ -96,8 +103,20 @@ export function inspectWriting(text: string): WritingLine[] {
     if (section !== 'experience' && section !== 'projects') continue;
     const bullet = marker.test(raw) ? ++counts[section] : 0;
     const rule = classify(raw.replace(marker, ''), !!bullet);
+    if (detailed && rule && all.length < 100) {
+      const key = raw
+        .replace(marker, '')
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace(/[.!?;]+$/, '')
+        .trim();
+      if (!seen.has(key)) all.push({ rule, span: index + 1, section, bullet });
+      seen.add(key);
+    }
     if (rule && !selected.has(rule)) selected.set(rule, { rule, span: index + 1, section, bullet });
   }
+  if (detailed) return all.sort((a, b) => rules.indexOf(a.rule) - rules.indexOf(b.rule));
   const result = rules
     .flatMap((key) => (selected.has(key) && key !== 'impact' ? [selected.get(key)!] : []))
     .slice(0, 2);

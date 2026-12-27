@@ -22,6 +22,7 @@ type Need = {
   skill?: string;
   years?: number;
   review?: boolean;
+  task?: Task;
 };
 const normalize = (s: string) =>
   s
@@ -185,7 +186,7 @@ const training =
 const others =
   /\b(?:(?:team|colleagues?|coworkers?|client|customers?|partners?|vendor|others?|they|manager|staff|department|analysts?) (?:who |that |members? )?(?:uses?|using|used|manag\w*|built|develop\w*|works?|has|had|knows?|maintain\w*|owns?|wrote|writ\w*)|by (?:another|other|the|our|my) (?:team|colleague|vendor)|(?:team|colleague|vendor)'s)\b/i;
 const action =
-  /\b(?:built|used?|using|implemented|developed|deployed|designed|delivered|managed|led|analy[sz]ed|automated|processed|prepared|produced|created|administered|maintained|released|improved|integrated|launched|reduced|lowered|raised|generated|configured|migrated|wrote|cut|supported|programmed|ran|optimized|operated|shared|tested|debugged|installed|fabricated|performed|documented|earned|obtained|certified)\b/i;
+  /\b(?:briefed|presented|communicated|explained|reported|forecasted|compiled|advised|assessed|consulted|triaged|facilitated|supervised|assisted|negotiated|audited|coached|counseled|cleaned|cleansed|validated|deduplicated|transformed|queried|reconciled|trained|resolved|scheduled|coordinated|reviewed|handled|served|repaired|inspected|organized|taught|built|used?|using|implemented|developed|deployed|designed|delivered|managed|led|analy[sz]ed|automated|processed|prepared|produced|created|administered|maintained|released|improved|integrated|launched|reduced|lowered|raised|generated|configured|migrated|wrote|cut|supported|programmed|ran|optimized|operated|shared|tested|debugged|installed|fabricated|performed|documented|earned|obtained|certified)\b/i;
 
 function extractNeeds(
   job: string,
@@ -197,7 +198,10 @@ function extractNeeds(
     skip = false;
   function add(n: Need) {
     const prior = needs.get(n.term);
-    if (!prior || n.importance === 'required') needs.set(n.term, n);
+    if (!prior || n.importance === 'required') {
+      if (prior?.importance === n.importance && prior.task && !n.task) n.task = prior.task;
+      needs.set(n.term, n);
+    }
   }
   for (const raw of job.split(/\n|;\s*|[.!?]\s+(?=[A-Z])|(?=\b(?:preferred|required):)/i)) {
     let s = normalize(raw).replace(/^[-•*]\s*/, '');
@@ -267,7 +271,7 @@ function extractNeeds(
           review,
         });
       else if (minimum !== undefined) add({ kind: 'skill', term: skill, skill, importance, review: true });
-      else add({ kind: 'skill', term: skill, skill, importance, review });
+      else add({ kind: 'skill', term: skill, skill, importance, review, task: taskFor(s, skill, extra) });
     }
   }
   return [...needs.values()]
@@ -392,24 +396,38 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
     if (why) {
       uncertain.push(l.id);
       if (!reason) reason = why;
+    } else if (n.task && !n.task.pattern.test(s)) {
+      uncertain.push(l.id);
+      reason =
+        'There is evidence of using this tool, but the posting asks for ' +
+        n.task.label +
+        '. Confirm this task with a specific example.';
     } else good.push(l.id);
   }
   const result = (state: EvidenceState, rationale: string, spans: string[]): Evidence => ({
     requirementId: id,
     state,
     rationale,
-    spanIds: spans.slice(0, 8),
+    spanIds: [...new Set(spans)].slice(0, 8),
   });
   if (good.length && !denial)
     return result(
       'supported',
       n.kind === 'skill'
-        ? 'A resume line describes using this skill.'
+        ? n.task
+          ? 'A resume line links this skill to ' + n.task.label + '.'
+          : 'A resume line describes using this skill.'
         : 'An explicit statement matches this condition. Verify it before applying.',
       good,
     );
   if (good.length)
     return result('ambiguous', 'Conflicting evidence. Verify your experience before using this claim.', good);
+  if (denial && uncertain.length)
+    return result(
+      'ambiguous',
+      'The resume explicitly limits or denies this experience. Review the conflicting mention.',
+      uncertain,
+    );
   if (uncertain.length) return result('ambiguous', reason, uncertain);
   // Employment dates establish a possible time window only. Never add overlapping roles,
   // infer continuous work, or treat a job's duration as time spent using a tool.
@@ -478,8 +496,9 @@ export function matchJobEvidence(
     // A pair of years can look like a telephone number to the contact filter.
     const datedRole = section === 'experience' && /^(?:19|20)\d{2}\s*-\s*(?:19|20)\d{2}$/.test(text);
     if ((!datedRole && contact.test(text)) || text.length > 700) continue;
-    const skills = mentions(text, extra);
-    lines.push({ id: 'span-' + (i + 1), text, section, skills });
+    for (const part of evidenceUnits(text)) {
+      lines.push({ id: 'span-' + (i + 1), text: part, section, skills: mentions(part, extra) });
+    }
   }
   const requirements = needs.map(({ term, kind, importance }, i) => ({
     id: 'req-' + (i + 1),
@@ -488,4 +507,79 @@ export function matchJobEvidence(
     importance,
   }));
   return { requirements, evidence: needs.map((n, i) => decide(n, requirements[i].id, lines)) };
+}
+
+// Keep source spans stable, but don't borrow a verb or task from another sentence.
+function evidenceUnits(line: string) {
+  return line
+    .split(
+      /(?:[.!?]\s+|;\s*|,\s+(?=(?:used|cleaned|created|built|developed|analyzed)\b)|\s+(?:and|but|then)\s+(?=(?:used|cleaned|created|built|developed|analyzed|processed|designed|managed|maintained|validated|led|ran|prepared)\b))/i,
+    )
+    .filter(Boolean);
+}
+const tasks = [
+  {
+    label: 'data cleaning',
+    pattern:
+      /\b(?:clean(?:ed|ing|se|sed|sing)?|deduplicat(?:e|ed|ing|ion))\b.{0,55}\b(?:data(?:sets?)?|records?|files?|rows?)\b|\bdata\s+(?:cleaning|cleansing|cleanup|deduplication)\b/i,
+  },
+  { label: 'dashboard development', pattern: /\bdashboards?\b/i },
+  { label: 'forecasting', pattern: /\bforecasts?(?:ing|ed)?\b/i },
+  { label: 'test automation', pattern: /\b(?:automat(?:e|ed|ing) .{0,24}tests?|test automation)\b/i },
+  {
+    label: 'data visualization',
+    pattern: /\b(?:data visuali[sz]ation|visuali[sz](?:e|ed|ing) .{0,30}data)\b/i,
+  },
+  { label: 'deployment', pattern: /\bdeploy(?:ed|ing|ments?)?\b/i },
+  { label: 'account reconciliation', pattern: /\breconcil(?:e|ed|ing|iation)\b/i },
+];
+type Task = (typeof tasks)[number];
+function taskFor(text: string, skill: string, extra?: RegExp) {
+  for (const part of text.split(/,\s*|\s+and\s+/i)) {
+    const tools = mentions(part, extra);
+    if (tools.size !== 1 || !tools.has(skill)) continue;
+    const relevant = tasks.filter((t) => t.pattern.test(part));
+    if (relevant.length === 1) return relevant[0];
+  }
+}
+// Return dictionary keys and flags only. No source line or untrusted job term is saved.
+export function skillSignals(text: string) {
+  const applied = new Set<string>(),
+    listed = new Set<string>();
+  let section: string | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const head = sectionName(raw);
+    if (head) section = head;
+    if (
+      !['experience', 'projects', 'skills'].includes(section || '') ||
+      raw.length > 700 ||
+      contact.test(raw)
+    )
+      continue;
+    for (const s of evidenceUnits(normalize(raw))) {
+      for (const key of mentions(s)) {
+        if (section === 'skills') listed.add(key);
+        if (
+          section !== 'skills' &&
+          action.test(s) &&
+          !disputed.test(s) &&
+          !training.test(s) &&
+          !others.test(s)
+        )
+          applied.add(key);
+      }
+    }
+  }
+  return {
+    appliedSkills: [...applied].slice(0, 50),
+    listedOnly: [...listed].filter((x) => !applied.has(x)).slice(0, 50),
+  };
+}
+export function workAction(text: string) {
+  return (
+    (action.test(text) || /^forecast\b/i.test(text)) &&
+    !disputed.test(text) &&
+    !others.test(text) &&
+    !training.test(text)
+  );
 }

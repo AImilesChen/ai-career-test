@@ -2,10 +2,10 @@ import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, type ResumeTemplate, type Res
 import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
 export { buildDocx } from '../resume-docx';
 import { gunzipSync, unzipSync } from 'fflate';
-import { extractResumePdf, sectionName } from './ats-document';
+import { extractResumePdf } from './ats-document';
 import { matchJobEvidence, type Requirement, type Evidence } from './ats-evidence';
 export type { Requirement, Evidence, EvidenceState } from './ats-evidence';
-import { inspectWriting } from '../resume-writing';
+import { analyzeStructure } from './resume-quality';
 import { wordParagraphs } from './docx-text';
 import { env } from './env';
 import { SUPPORTED_RESUME_FONT_CHUNKS } from './resume-font-chunks';
@@ -16,9 +16,6 @@ export interface ActionableEvidenceGap { id: string; label: string; state: 'miss
 
 const MAX_PARSED_CHARS = 250_000;
 const normalize = (value: string) => value.replace(/\r/g, '').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-const words = (value: string): string[] => value.toLowerCase().match(/\bai\b|[a-z][a-z0-9+#.-]{2,}/g) || [];
-
-
 export async function extractPdfText(bytes: Uint8Array): Promise<{ text: string; pageCount: number }> {
   return extractResumePdf(bytes, MAX_PARSED_CHARS);
 }
@@ -34,20 +31,7 @@ export function extractDocxText(bytes: Uint8Array): string {
   return text;
 }
 
-export function buildDiagnostic(text: string) {
-  const lower = text.toLowerCase();
-  const sections = [...new Set(text.split('\n').map(sectionName).filter((key): key is string => !!key))];
-  const bullets = text.split('\n').filter((line) => /^\s*(?:[-•*]|\d+[.)])\s+/.test(line)).length;
-  const quantified = (text.match(/\b\d+(?:\.\d+)?%|\$[\d,.]+|\b\d+[xX]\b/g) || []).length;
-  const contact = { email: /\b[^\s@]+@[^\s@]+\.[^\s@]+\b/.test(text), phone: /(?:\+?\d[\d ()-]{7,}\d)/.test(text) };
-  const issues: Array<{ code: string; severity: 'info'|'warning'; message: string }> = [];
-  if (!sections.includes('experience')) issues.push({ code: 'missing_experience_heading', severity: 'warning', message: 'Add a clearly labeled Experience section if applicable.' });
-  if (!sections.includes('education')) issues.push({ code: 'missing_education_heading', severity: 'warning', message: 'Add a clearly labeled Education section if applicable.' });
-  if (!contact.email && !contact.phone) issues.push({ code: 'contact_not_detected', severity: 'warning', message: 'No email or phone number was detected.' });
-  if (lower.length < 300) issues.push({ code: 'limited_detail', severity: 'info', message: 'The resume contains limited extractable detail.' });
-  const score = Math.max(0, Math.min(100, 35 + sections.length * 8 + (contact.email ? 8 : 0) + Math.min(12, bullets * 2) + Math.min(12, quantified * 4)));
-  return { writing: inspectWriting(text), rulesVersion: 'ats-d-v3.0', scoreKind: 'structure', score, sections, metrics: { characters: text.length, words: words(text).length, bullets, quantifiedStatements: quantified }, contactDetected: contact, issues };
-}
+export const buildDiagnostic = analyzeStructure;
 
 export function mapEvidence(resume: string, jd: string): { requirements: Requirement[]; evidence: Evidence[] } {
   return matchJobEvidence(resume, jd);

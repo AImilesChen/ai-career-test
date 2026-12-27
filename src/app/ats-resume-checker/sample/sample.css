@@ -1,0 +1,179 @@
+.rvSample {
+  padding: 32px 0;
+}
+.rvShell {
+  width: min(1080px, 92%);
+  margin: auto;
+}
+.rvSample :is(h1, h2, h3) {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  color: var(--ink);
+  margin: 0;
+}
+.rvSample h1 {
+  font-size: clamp(38px, 4.1vw, 58px);
+  margin: 9px 0 18px;
+}
+.rvSample h1 span {
+  position: relative;
+}
+.rvSample h1 span:after {
+  content: '';
+  position: absolute;
+  bottom: -0.08em;
+  left: 0;
+  width: 100%;
+  height: 0.16em;
+  border-top: 5px solid #f47b2c;
+  border-radius: 50%;
+}
+.rvSample h3 {
+  font-size: 23px;
+}
+.rvSampleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  margin-bottom: 30px;
+}
+.rvSampleHead p {
+  font-size: 18px;
+  max-width: 690px;
+  color: var(--text);
+  margin: 0;
+}
+.rvSample svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.rvSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 16px;
+}
+.rvSample :is(.link, .primary) {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--g);
+}
+.rvSample .primary {
+  background: var(--g);
+  color: white;
+  border-radius: 30px;
+  min-height: 50px;
+  padding: 12px 24px;
+  font-size: 16px;
+  text-decoration: none;
+}
+.rvSample .primary:hover {
+  background: #004c36;
+}
+.rvSample .rvSection > p {
+  max-width: 770px;
+  margin-bottom: 20px;
+}
+.rvSample .rvSkills {
+  margin: 0;
+}
+.rvSample mark {
+  background: #ffdfaa;
+  color: #632e09;
+  border-radius: 3px;
+}
+.rvQuestions {
+  max-width: 860px;
+  margin: 60px auto;
+}
+.rvQuestions details {
+  border-bottom: 1px solid var(--line);
+}
+.rvQuestions summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  list-style: none;
+  padding: 20px 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+.rvQuestions details[open] svg {
+  transform: rotate(180deg);
+}
+.rvQuestions p {
+  padding: 0 20px 20px 0;
+}
+.rvSources dialog {
+  margin: auto;
+  width: min(92%, 540px);
+  max-height: 88dvh;
+  overflow: auto;
+  border: 0;
+  border-radius: 22px;
+  padding: 26px;
+  background: var(--white);
+  color: var(--ink);
+}
+.rvSources dialog::backdrop {
+  background: #0b302974;
+  backdrop-filter: blur(4px);
+}
+.rvSources dialog h2 {
+  font-size: 26px;
+}
+.rvSources dialog h3 {
+  font-size: 19px;
+  margin: 18px 0 6px;
+}
+.rvSources dialog p {
+  font-size: 16px;
+}
+.rvSources ul {
+  list-style: disc;
+  padding-left: 22px;
+}
+.rvSources dialog button {
+  cursor: pointer;
+  border-radius: 50%;
+  background: var(--mint);
+  padding: 10px;
+}
+@media (max-width: 700px) {
+  .rvSample {
+    padding: 24px 0;
+  }
+  .rvShell {
+    width: calc(100% - 32px);
+  }
+  .rvSampleHead img {
+    display: none;
+  }
+  .rvSampleHead p {
+    font-size: 16px;
+  }
+  .rvSampleHead h1 {
+    font-size: clamp(28px, 9vw, 42px);
+  }
+  .rvQuestions summary {
+    font-size: 17px;
+  }
+  .rvSources {
+    gap: 10px 14px;
+  }
+  .rvSources .link {
+    font-size: 14px;
+  }
+}

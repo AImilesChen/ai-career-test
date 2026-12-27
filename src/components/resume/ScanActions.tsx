@@ -30,6 +30,12 @@ export function ScanActions({
   const [job, setJob] = useState(''),
     [busy, setBusy] = useState<'' | 'job' | 'revision'>(''),
     [error, setError] = useState('');
+  const [saved, setSaved] = useState<{ id: string; message?: string }>();
+  const reuseNotice = saved && (
+    <p role="status">
+      {saved.message} <a href={scanPath(saved.id)}>View saved review</a>
+    </p>
+  );
   const [file, setFile] = useState<File>();
   const keys = useRef({ job: '', revision: '' }),
     lock = useRef(false);
@@ -46,6 +52,15 @@ export function ScanActions({
         window.location.replace(scanPath(originalId) + '?compared=1#resume-evidence-map');
       } else if (file) {
         const next = await resumeApi.createScan(file, '', key, originalId);
+        if (next.reused) {
+          setSaved(next);
+          setFile(undefined);
+          keys.current.revision = '';
+          lock.current = false;
+          setBusy('');
+          onWorking?.(false);
+          return;
+        }
         window.location.assign(scanPath(next.id));
       }
     } catch (e) {
@@ -67,6 +82,7 @@ export function ScanActions({
               attached={attached}
               onChange={(next, error) => {
                 keys.current.revision = '';
+                setSaved(undefined);
                 setFile(next || undefined);
                 setError(error);
               }}
@@ -115,6 +131,7 @@ export function ScanActions({
             </section>
           </>
         )}
+        {reuseNotice}
         {error && (
           <p className="entry-error" role="alert">
             {error}
@@ -172,6 +189,7 @@ export function ScanActions({
                 const f = e.target.files?.[0],
                   msg = f ? validateResumeFile(f) : '';
                 setError(msg || '');
+                setSaved(undefined);
                 setFile(msg ? undefined : f);
               }}
             />
@@ -183,6 +201,7 @@ export function ScanActions({
           )}
         </section>
       )}
+      {reuseNotice}
       {error && <p role="alert">{error}</p>}
     </>
   );

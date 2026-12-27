@@ -8,7 +8,7 @@ import { PATCH as attachJob } from '@/app/v1/resume/scans/[id]/route';
 import {getStripeClient,handleStripeWebhook} from './stripe';
 import { env } from './env';
 import { getSession } from './session';
-import { createScan, getScan, addJobDescription,claimAnonymousResumeResources,tailor } from './resume';
+import { rescanVersion, createScan, getScan, addJobDescription,claimAnonymousResumeResources,tailor } from './resume';
 import { getCoachState } from './coach';
 import { GET as workspaceAccess } from '@/app/api/v1/workspace/access/route';
 import { membership,phaseThree } from './career-access';
@@ -95,6 +95,13 @@ function req(data:object={},key=crypto.randomUUID() as string){
 }
 const readAccess=async()=>(await access(req())).json();
 const scan=(fields:object={},k?:string)=>createScan(req({documentId:'doc',...fields},k));
+// A new document and genuinely different text for each chargeable revision.
+function revised(original:unknown, extra='- Built a dashboard in Excel.'){
+ const id=crypto.randomUUID();
+ sql.prepare(`INSERT INTO resume_documents(id,owner_session_id,owner_user_id,r2_key,original_name,declared_mime,size_bytes,sha256,status,parsed_text,delete_at,created_at,updated_at)
+   SELECT ?,owner_session_id,owner_user_id,?,original_name,declared_mime,size_bytes,?,status,parsed_text||char(10)||?,delete_at,created_at,updated_at FROM resume_documents WHERE id='doc'`).run(id,id,id,extra);
+ return scan({documentId:id,recheckOf:original});
+}
 const activePrice={id:'price_test',livemode:false,currency:'usd',unit_amount:1999,type:'recurring',active:true,recurring:{interval:'month',interval_count:1,usage_type:'licensed'}};
 const ts=Math.floor(Date.now()/1000);
 const sub={id:'sub_xyz',cancel_at_period_end:false,livemode:false,status:'active',customer:'cus_test',metadata:{site,token:'abc'},items:{data:[{quantity:1,price:activePrice}]}} as unknown as Stripe.Subscription;
@@ -116,10 +123,10 @@ it('five free scans, idempotent replay and first job attachment without generati
  for(let n=0;n<4;n++)await scan();
  await expect(scan()).rejects.toMatchObject({code:'quota_exhausted'});
  expect(await readAccess()).toMatchObject({remaining:0,paid:false,free:false});
- const next=await scan({recheckOf:first.id});
+ const next=await revised(first.id);
  expect(next.status).toBe('jd_mapped_result');
  await expect(scan({recheckOf:next.id})).rejects.toMatchObject({code:'recheck_unavailable'});
- await expect(scan({recheckOf:first.id})).rejects.toMatchObject({code:'recheck_unavailable'});
+ await expect(revised(first.id,'Third example')).rejects.toMatchObject({code:'recheck_unavailable'});
  expect((await readAccess()).remaining).toBe(0);
  expect(fetch).not.toHaveBeenCalled();
 });
@@ -140,7 +147,7 @@ it('restores an authorized guest original after a recheck without exposing anoth
  const first=await scan();
  const parent={id:first.id,fileName:'example.docx',child:false,canCompare:true,rechecks:1};
  expect((await readAccess()).scans).toEqual([expect.objectContaining(parent)]);
- const revision=await scan({recheckOf:first.id});
+ const revision=await revised(first.id);
  const read=async()=> (await readAccess()).scans;
  expect(await read()).toEqual(expect.arrayContaining([
    expect.objectContaining({...parent,rechecks:0}),
@@ -162,7 +169,7 @@ it('restores an authorized guest original after a recheck without exposing anoth
 it('rechecks do not spend credits or permit a different job',async()=>{
  const original=await scan();
  await expect(scan({recheckOf:original.id,jobDescription:'SQL'})).rejects.toMatchObject({code:'target_locked'});
- await scan({recheckOf:original.id});expect((await readAccess()).remaining).toBe(4);
+ await revised(original.id);expect((await readAccess()).remaining).toBe(4);
 });
 it('blocks foreign, expired and deleted originals and invalid claim requests',async()=>{
  const original=await scan();
@@ -274,8 +281,8 @@ it('Pro opens the workspace and gives two same-target rechecks while free credit
  const tools=await (await workspaceAccess(req() as never)).json();
  expect(tools).toMatchObject({careerPro:true,capabilities:{resumeBuilder:{state:'available'}}});
  const first=await scan({jobDescription:'Required: SQL'});
- for(let i=0;i<2;i++)await scan({recheckOf:first.id});
- await expect(scan({recheckOf:first.id})).rejects.toMatchObject({code:'recheck_unavailable'});
+ for(let i=0;i<2;i++)await revised(first.id,'New example '+i);
+ await expect(revised(first.id,'Third example')).rejects.toMatchObject({code:'recheck_unavailable'});
  expect(await readAccess()).toMatchObject({remaining:59,edits:20});
  await syncSubscription({...sub,status:'canceled',ended_at:ts});
  expect(await readAccess()).toMatchObject({remaining:4,member:false});
@@ -384,4 +391,64 @@ it('isolates live recurring checkout, verifies inclusive USD and pays only the b
   await settlePeriod(liveSub,{...paid,livemode:true},'pi_live');
   expect((await membership('u'))?.paid).toBe(1999);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('same original and same revision do not spend checks, even with another uploaded document',async()=>{
+ const first=await scan();
+ const replay=await revised(first.id,'  ');
+ expect(replay).toMatchObject({id:first.id,reused:true});
+ expect((await readAccess()).scans).toMatchObject([{rechecks:1}]);
+ const child=await revised(first.id);
+ expect(child.diagnostic).toMatchObject({revision:{added:1,removed:0}});
+ expect(await revised(first.id)).toMatchObject({id:child.id,reused:true});
+ expect((await readAccess()).scans).toHaveLength(2);
+ expect((await readAccess()).remaining).toBe(4);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('two simultaneous identical uploads consume at most one of the two member rechecks',async()=>{
+ pending();await settlePeriod(sub,invoice(),'pi_pro');
+ const first=await scan();
+ const pair=await Promise.allSettled([revised(first.id),revised(first.id)]);
+ expect(pair.some(r=>r.status==='fulfilled')).toBe(true);
+ expect((await readAccess()).scans).toContainEqual(expect.objectContaining({id:first.id,rechecks:1}));
+ expect((await readAccess()).scans).toHaveLength(2);
+});
+it('a past score remains intact when a job is attached and a new revision cannot compare incompatible scores',async()=>{
+ const first=await scan();
+ const old={scoreKind:'structure',rulesVersion:'ats-d-v3.0',score:87,writing:[]};
+ sql.prepare("UPDATE analyses SET rules_version='ats-d-v3.0',diagnostic_json=? WHERE id=?").run(JSON.stringify(old),String(first.id));
+ await addJobDescription(req({jobDescription:'Required: SQL'}),String(first.id));
+ expect((await getScan(req(),String(first.id))).diagnostic).toMatchObject(old);
+ expect((await readAccess()).scans[0].score).toBe(87);
+ const child=await revised(first.id);
+ const saved=await getScan(req(),String(child.id));
+ expect(saved.recheck).toMatchObject({child:true,previous:undefined});
+ expect(saved.diagnostic).toMatchObject({rulesVersion:'ats-d-v4.0'});
+});
+it('the original text in the paid editor costs zero rechecks',async()=>{
+ pending();await settlePeriod(sub,invoice(),'pi_pro');
+ const original=await scan();
+ sql.prepare(`INSERT INTO versions(id,analysis_id,content_text,content_hash,accepted_count,status,created_at,updated_at)
+   SELECT 'sameversion',?,parsed_text,'hash',0,'version_ready',datetime('now'),datetime('now') FROM resume_documents WHERE id='doc'`).run(String(original.id));
+ expect(await rescanVersion(req(),'sameversion')).toMatchObject({reused:true});
+ expect((await readAccess()).scans[0].rechecks).toBe(2);
+});
+
+it('only sends selected review excerpts to their owner and leaves private files and quotas intact',async()=>{
+ sql.prepare("UPDATE resume_documents SET parsed_text=? WHERE id='doc'").run('Owner\nprivate@example.org\nExperience\n- Created Excel forecasts for seasonal demand.\nSkills\nPython, Excel');
+ const first=await scan({jobDescription:'Required: Python for data cleaning.'});
+ const text='Created Excel forecasts for seasonal demand.';
+ expect(JSON.stringify(first)).not.toContain(text);
+ const read=()=>getScan(new Request('http://localhost/v1/resume/scans/'+first.id+'?source=review'),String(first.id));
+ const before=await readAccess();
+ const payload=await read();
+ expect(payload).toMatchObject({notes:[{quote:text,rewrite:'Forecasted seasonal demand in Excel.'}],evidence:expect.arrayContaining([expect.objectContaining({quote:'Python, Excel'})])});
+ expect(JSON.stringify(payload)).not.toContain('private@example.org');
+ expect(JSON.stringify(sql.prepare('SELECT diagnostic_json FROM analyses WHERE id=?').get(String(first.id)))).not.toContain(text);
+ expect((await readAccess()).remaining).toBe(before.remaining);
+ session('other');await expect(read()).rejects.toMatchObject({status:403});
+ session();
+ sql.exec("UPDATE resume_documents SET status='deleted'");
+ await expect(read()).rejects.toMatchObject({status:410});
+ expect(fetch).not.toHaveBeenCalled();
 });

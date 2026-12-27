@@ -1,4 +1,5 @@
 'use client';
+import { onBuilderPurchase } from './builder/return';
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -72,6 +73,7 @@ export function CheckoutPreview({
       }
       trackCareerEvent('checkout_return', { plan: verified.plan, state: verified.status });
       if ((verified.plan === 'report' || verified.plan === 'resume') && verified.status === 'fulfilled' && verified.assessmentId) {
+        if (verified.plan === 'report' && verified.entitlement === 'active') onBuilderPurchase();
         const [eligibility, preview] = await Promise.all([
           verified.plan === 'report' ? api.getAddonEligibility(verified.assessmentId, verified.id).catch(() => ({ eligible: false })) : Promise.resolve({ eligible: false }),
           api.getAssessment(verified.assessmentId).catch(() => null),

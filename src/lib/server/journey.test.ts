@@ -20,8 +20,9 @@ describe('Career Journey server safety layer', () => {
     statement.bind.mockReturnValue(statement);
     const prepare = vi.fn((sql: string) => { void sql; return statement; });
     privateRetentionStatements({ prepare }, '2026-08-28T00:00:00.000Z');
-    expect(JOURNEY_PRIVATE_TABLES).toHaveLength(7);
-    expect(prepare).toHaveBeenCalledTimes(7);
+    expect(JOURNEY_PRIVATE_TABLES).toHaveLength(8);
+    expect(JOURNEY_PRIVATE_TABLES).toContain("builder_drafts");
+    expect(prepare).toHaveBeenCalledTimes(9);
     const sql = prepare.mock.calls.map(([value]) => value).join('\n');
     expect(sql).not.toMatch(/DELETE FROM growth_/);
     expect(sql).not.toMatch(/resume_scans|resume_usage_ledger/);

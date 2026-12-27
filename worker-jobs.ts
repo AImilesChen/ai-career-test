@@ -119,6 +119,13 @@ export async function cleanupResumeBuilderData(environment: ResumeBuilderEnviron
     environment.DB.prepare('DELETE FROM cover_letter_idempotency WHERE updated_at<=?').bind(coverIdempotencyCutoff),
     environment.DB.prepare('DELETE FROM resume_lease_fences WHERE delete_at<=?').bind(nowIso),
   ]);
+  // Keep the legacy cleanup transaction independent of the additive 0036 tables.
+  // Completed one-time report edits must keep their usage record after draft expiry.
+  await environment.DB.batch([
+    environment.DB.prepare('DELETE FROM builder_history WHERE delete_at<=?').bind(nowIso),
+    environment.DB.prepare('DELETE FROM builder_drafts WHERE delete_at<=?').bind(nowIso),
+    environment.DB.prepare("DELETE FROM builder_edits WHERE (complete=0 OR source LIKE 'pro:%') AND created<unixepoch(?)-86400").bind(nowIso),
+  ]);
   return { processedAt: nowIso, deletedObjects, failedObjects };
 }
 

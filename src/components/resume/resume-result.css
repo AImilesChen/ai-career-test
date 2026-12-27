@@ -1906,3 +1906,5 @@ body:has(.resumeP2) .feedback-trigger {
   .resumeP2 .evidence summary{flex-wrap:wrap}
 }
 @media print{.resumeP2 .reviewNote{break-inside:avoid}.resumeP2 .copyEdit,.resumeP2 .moreNotes,.resumeP2 .matchTop .link{display:none}}
+
+.rvItem .rvEditLink{display:inline-flex;gap:6px;align-items:center;min-height:44px;font-size:15px;font-weight:700}

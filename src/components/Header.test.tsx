@@ -21,7 +21,7 @@ const resourceGroups = [
     links: [
       ['Resume Templates', '/resume-templates', 'Compare 12 layouts built from 7 core templates.'],
       ['My scans','/workspace?tab=resume','Reopen a saved resume review.'],
-      ['Resume Builder', '/workspace/resumes/new', 'Create and export a private, evidence-based resume.'],
+      ['Resume Builder', '/resume-builder', 'Create and export a private, evidence-based resume.'],
       ['Cover Letter Builder', '/workspace/cover-letters/new', 'Draft a private cover letter for a specific role.'],
     ],
   },

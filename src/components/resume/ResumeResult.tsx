@@ -28,17 +28,8 @@ function highlight(text?: string, term?: string) {
   );
 }
 
-// Communication and analytical ability need context, not an exact keyword match.
-function competency(row: EvidenceItem) {
-  if (row.kind !== 'skill') return;
-  switch (row.label.toLowerCase()) {
-    case 'communication':
-      return { name: 'Communication', prompt: 'Which finding did you share, with whom, and what did they do with it?' };
-    case 'analytical':
-      return { name: 'Analytical skills', prompt: 'What data did you analyze, and how did your findings inform a decision?' };
-  }
-}
-
+import {competency} from '@/lib/resume-competency'
+import {passScan} from '@/components/builder/local'
 function JobMatch({
   rows,
   open,
@@ -301,6 +292,7 @@ export function ResumeResult({
                 <Icon name="DocumentText" />
                 View resume
               </button>
+              <Link href="/workspace/resumes/new?start=scan" prefetch={false} className="link" onNavigate={()=>passScan(scan.id,canRecheck,undefined,score,job)}>Edit this resume</Link>
               <Link href="/workspace?tab=resume" prefetch={false} className="link">My scans</Link>
               {job && (
                 <button onClick={() => open('job')}>

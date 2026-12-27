@@ -43,7 +43,7 @@ describe('product discoverability and offer contract', () => {
       expect(footer).toContain(route);
       expect(result).toContain(route);
     }
-    for (const route of ['/workspace/resumes/new', '/workspace/cover-letters/new', '/workspace/mock-interviews/new']) {
+    for (const route of ['/resume-builder', '/workspace/cover-letters/new', '/workspace/mock-interviews/new']) {
       expect(home).toContain(route);
     }
   });

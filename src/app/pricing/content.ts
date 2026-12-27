@@ -1,6 +1,6 @@
 export const plans=[
- {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','Unlimited ATS resume checks','Job description comparisons','Free rechecks after every edit']},
- {key:'report',name:'Full Career Report',goal:'Choose a career direction',price:'$9.99',term:'one time',button:'Get My Full Report',line:'Choose between your best matches.',fine:'One assessment · No renewal',features:['5 career profiles in one PDF','Skills to build and trade-offs','30-day career growth plan','5 career coaching sessions']},
+ {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','Unlimited ATS resume checks','Job description comparisons','3 resume templates & free PDF']},
+ {key:'report',name:'Full Career Report',goal:'Choose a career direction',price:'$9.99',term:'one time',button:'Get My Full Report',line:'Choose between your best matches.',fine:'One assessment · No renewal',features:['5 career profiles in one PDF','Skills to build and trade-offs','30-day career growth plan','5 career coaching sessions','12 templates, Word export & 3 AI edits']},
  {key:'pro',name:'Career Pro',goal:'Apply for jobs',price:'$19.99',term:'/ month',button:'Subscribe to Career Pro',line:'Tailor your resume for each job.',fine:'Renews monthly until canceled',features:['20 AI resume edits per month','Resume & cover letter builders','5 coaching sessions per month','1 full report per account']}];
 
 export const roles=[
@@ -20,14 +20,18 @@ export const rows=[
  ['Career coaching','—','5 sessions','5 / month'],
  ['ATS resume checks','Unlimited','Unlimited','Unlimited'],
  ['Job comparisons & rechecks','Unlimited','Unlimited','Unlimited'],
- ['AI resume edits','—','—','20 / month'],
- ['Resume & cover letter builders','—','—','Included'],
+ ['Resume templates','3','12','12'],
+ ['PDF downloads','Included','Included','Included'],
+ ['Saved resumes (30 days)','1 with sign-in','3','Unlimited'],
+ ['Word downloads','—','Included','Included'],
+ ['AI resume edits','—','3 total','20 / month'],
+ ['Cover letter builder','—','—','Included'],
  ['Interview practice','—','—','Included'],
  ['Billing','Free','$9.99 once','$19.99 / mo']
 ];
 
 export const faq=[
- ['Should I buy the report or subscribe to Career Pro?', 'Choose the one-time report if you have a list of matches and want to decide which role to explore. If you’re applying for several jobs, Career Pro adds AI rewrites, resume and cover letter builders, and interview practice. It includes one report per account. You can subscribe directly without buying a report first.'],
+ ['Should I buy the report or subscribe to Career Pro?', 'Choose the one-time report if you have a list of matches and want to decide which role to explore. If you’re applying for several jobs, Career Pro adds monthly AI edits, a cover letter builder and interview practice. It includes one report per account. You can subscribe directly without buying a report first.'],
  ['How many free resume checks can I run?', 'Run as many free scans as you need, even as a guest. Compare your resume with different jobs, edit it yourself and recheck it for free. Sign in to keep your scan history across devices.'],
  ['How much does a career test cost?', 'You can answer all 40 questions and see your five matches for free. If you want a detailed explanation of one result, the Full Career Report costs $9.99 once. You can read your free results before deciding whether to pay.'],
  ['When is a paid career report worth it?', 'If two roles look equally promising, compare their day-to-day tasks and the skills each would require. The paid report helps you weigh that choice. If you only need a shortlist of occupations to explore, start with the free results.'],

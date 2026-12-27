@@ -30,7 +30,7 @@ describe('private resume workspace', () => {
     const empty = await screen.findByRole('status', { name: /No private resumes yet/ });
     expect(within(empty).getByText(/start from scratch and add only facts you choose/i)).toBeInTheDocument();
     expect(within(empty).getByText(/edit every section, keep versions, and export a private PDF/i)).toBeInTheDocument();
-    expect(within(empty).getByRole('link', { name: 'Create my first resume' })).toHaveAttribute('href', '/workspace/resumes/new');
+    expect(within(empty).getByRole('link', { name: 'Create my first resume' })).toHaveAttribute('href', '/workspace/resumes/new?legacy=1');
   });
 
   it('makes the latest resume the primary task and shows only real workspace status', async () => {

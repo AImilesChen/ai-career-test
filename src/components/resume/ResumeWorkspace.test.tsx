@@ -42,9 +42,10 @@ describe('resume workspace access states', () => {
     expect(screen.getByRole('heading', { name: 'Your verified access' })).toBeInTheDocument();
     expect(screen.getByText(/valid until oct 30, 2026/i)).toBeInTheDocument();
     const toolkit = screen.getByRole('tabpanel', { name: 'Career Toolkit' });
-    expect(within(toolkit).getAllByText('Ready to use')).toHaveLength(2);
+    expect(within(toolkit).getAllByText('Ready to use')).toHaveLength(1);
     expect(within(toolkit).getAllByText('Ready — no saved items yet')).toHaveLength(2);
-    expect(within(toolkit).getByText('Free resource')).toBeInTheDocument();
+    expect(within(toolkit).getAllByText('Free resource')).toHaveLength(2);
+    expect(within(toolkit).getByRole('link',{name:'Open Resume Builder'})).toHaveAttribute('href','/workspace/resumes');
     expect(within(toolkit).getByText('Setup needed')).toBeInTheDocument();
     const coverCard = screen.getByRole('heading', { name: 'Cover Letter Builder' }).closest('article');
     expect(coverCard).not.toHaveTextContent('Resume required');

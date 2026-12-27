@@ -39,11 +39,11 @@ export default function ResumeTemplatesPage() {
       <p className="eyebrow">Career Toolkit</p>
       <h1 className="journey-title">Compare 12 ATS-friendly resume layouts.</h1>
       <p>Scan 12 selectable layouts built from 7 core ATS-safe templates, filter by style, then open a detailed preview. Presentation can change; your evidence, claims, and qualifications never do.</p>
-      <div className="template-access-intro"><AccessBadges free /><strong>Preview for free, then build privately</strong><span>Your current account access is checked when you create, save, or export.</span></div>
+      <div className="template-access-intro"><AccessBadges free /><strong>Preview for free, then build privately</strong><span>Download a free PDF with Classic, Modern or Minimal.</span></div>
     </div></section>
     <section className="section template-library"><div className="shell">
       <TemplateSelector />
-      <div className="journey-source-note"><strong>Access note:</strong> Comparing all 12 layouts is free. Creating, saving, and exporting private resumes requires Google sign-in, verified Resume Direction Pack access, and activation of its included 90-day Career Growth plan. Builder exports are private and retained for a limited period.</div>
+      <div className="journey-source-note">Preview all 12 layouts. The Full Career Report and Career Pro include all templates and Word export. Existing eligible packs keep their access.</div>
     </div></section>
   </main>;
 }

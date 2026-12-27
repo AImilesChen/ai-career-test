@@ -1,4 +1,5 @@
 'use client';
+import { onBuilderPurchase } from '../builder/return';
 
 import { useEffect,useState } from 'react';
 import Link from 'next/link';
@@ -66,6 +67,7 @@ export function Membership({scan,review=false,card=false,compact=false,onAccess}
         const update = await fetch(endpoint,{...options,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reconcile'})});
         if(update.ok)status=await load();
       }
+      if(!controller.signal.aborted && returned && status.active)onBuilderPurchase();
       if(!controller.signal.aborted){set(status);onAccess?.(status)}
     })().catch(()=>{if(!controller.signal.aborted)setError('Membership details are temporarily unavailable.')});
     return ()=>controller.abort();

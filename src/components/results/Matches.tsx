@@ -334,6 +334,7 @@ export function Matches({ model, completed }: { model: Model; completed: boolean
                 }
               </p>
             </div>
+            <Link className="plain" prefetch={false} href={'/workspace/resumes/new?role='+encodeURIComponent(r.title)}>Build a resume for this role <Icon name="ArrowRight"/></Link>
           </div>
         </article>
       </div>

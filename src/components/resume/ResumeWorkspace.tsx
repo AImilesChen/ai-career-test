@@ -124,7 +124,7 @@ const sectionDescriptions = {
  jobs: 'Browse openings related to your matches.',
 };
 const careerTools = [
-  ['Resume Builder', 'Create and version a resume from scratch.', '/workspace/resumes', 'resumeBuilder'],
+  ['Resume Builder', 'Edit, download a free PDF or reopen saved versions.', '/workspace/resumes', null],
   ['Resume Templates', 'Compare 12 ATS-friendly layouts built from seven core templates. Browsing is free; private building and export access is verified separately.', '/resume-templates', null],
   ['Cover Letter Builder', 'Draft role-specific letters from your own evidence.', '/workspace/cover-letters', 'coverLetterBuilder'],
   ['Interview Practice', 'Prepare evidence notes from reviewed interview guides.', '/workspace/interview-practice', 'interviewPractice'],
@@ -310,6 +310,7 @@ export function ResumeWorkspace() {
             {accessSummary.expiresAt && !accessSummary.careerPro && <p>Plan {accessSummary.capabilities.careerGrowth?.state === 'expired' || accessSummary.reasonCode === 'EXPIRED' ? 'ended' : 'ends'} {accessExpiry(accessSummary.expiresAt)} (UTC)</p>}
           </>}
           {loaded && !error && session?.user && tab === 'resume' && <div id={preview?'workspace-resume':undefined} role={preview?'tabpanel':undefined} aria-labelledby={preview?'workspace-tab-resume':undefined}>
+            <div className="workspace-tool-card"><div><h2>My resumes</h2><p>Continue a saved resume or start a new one.</p></div><Link className="btn btn-primary" href="/workspace/resumes">My resumes</Link><Link className="text-link" href="/workspace/resumes/new">New resume</Link></div>
             <ScanHistory access={scans}/>
             {scans?.v3 && !scans.review && <Membership compact={preview&&searchParams?.get('checkout')!=='return'}/>}</div>}
           {loaded && !error && session?.user && tab === 'jobs' && <Link className="text-link" href="/workspace/saved-jobs">View saved jobs</Link>}

@@ -28,7 +28,7 @@ describe('Home page', () => {
     const directory = screen.getByRole('region', { name: 'Career tools' });
     for (const path of [
       '/resume-templates',
-      '/workspace/resumes/new',
+      '/resume-builder',
       '/workspace/cover-letters/new',
       '/interview-prep',
       '/workspace/interview-practice/new',

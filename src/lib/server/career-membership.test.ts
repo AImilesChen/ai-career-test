@@ -16,7 +16,12 @@ import { settlePeriod,site,proEvent,syncSubscription,checkout } from './career-b
 import { GET as access } from '@/app/api/v1/workspace/resume/route';
 import { POST as change } from '@/app/api/v1/membership/route';
 vi.mock('./env',()=>({env:vi.fn()}));
-vi.mock('./session',()=>({getSession:vi.fn()}));
+import {getCoverLetterProject} from './journey-cover-letter';
+import {cleanupResumeBuilderData} from '../../../worker-jobs';
+import * as polish from './resume-polish';
+import { GET as builderRead, POST as builderWrite } from '@/app/api/v1/resume-builder/route';
+import { empty } from '../builder-model';
+vi.mock('./session',async(importOriginal)=>{const sessionReader=vi.fn();return {...await importOriginal<typeof import('./session')>(),getSession:sessionReader,requireSession:sessionReader}});
 const files = readdirSync('migrations')
   .filter((f) => f.endsWith('.sql'))
   .sort();
@@ -528,3 +533,127 @@ it('only sends selected review excerpts to their owner and leaves private files 
  await expect(read()).rejects.toMatchObject({status:410});
  expect(fetch).not.toHaveBeenCalled();
 });
+
+function setupBuilder(){
+ migrate(36,37);
+ Object.assign(env(),{RESUME_BUILDER_V2_ENABLED:'true'});
+ vi.mocked(getSession).mockResolvedValue({userId:'u',csrfToken:'test-token'} as never);
+}
+function postBuilder(data:object){
+ const r=req(data);
+ r.headers.set('cookie','__aict_csrf=test-token');r.headers.set('X-CSRF-Token','test-token');
+ return builderWrite(r);
+}
+const builderInfo=async(id='')=>builderRead(new Request('http://localhost/api/v1/resume-builder'+(id?'?id='+id:'')));
+const builderDraft=()=>({id:crypto.randomUUID(),action:'save',version:0,draft:{...empty(),name:'Test User'}});
+it('checks session, CSRF, free slots, versions, ownership and expiry on builder drafts', async()=>{
+ setupBuilder();
+ const item=builderDraft();
+ expect((await builderWrite(req(item))).status).toBe(403);
+ expect(await (await builderInfo()).json()).toMatchObject({limit:1,premium:false,edits:0});
+ expect((await postBuilder({...item,action:'word'})).status).toBe(403);
+ expect((await postBuilder({...item,draft:{...item.draft,theme:'executive'}})).status).toBe(403);
+ expect((await postBuilder(item)).status).toBe(200);
+ expect((await postBuilder(builderDraft())).status).toBe(409);
+ expect((await postBuilder({...item,version:1})).status).toBe(200);
+ expect((await postBuilder({...item,version:1})).status).toBe(409);
+ session('second');
+ expect((await builderInfo(item.id)).status).toBe(404);
+ session(null);
+ expect((await builderInfo()).status).toBe(401);
+ vi.mocked(getSession).mockResolvedValue({userId:'u',csrfToken:'test-token'} as never);
+ expect((await postBuilder({...item,version:2,action:'delete'})).status).toBe(200);
+ expect((await postBuilder(item)).status).toBe(200);
+ sql.exec("UPDATE builder_drafts SET delete_at='2020-01-01'");
+ expect((await builderInfo(item.id)).status).toBe(404);
+ expect((await postBuilder(builderDraft())).status).toBe(200);
+});
+const editRequest=(pool='report')=>({id:crypto.randomUUID(),action:'edit',confirm:true,pool,text:'Created sales forecasts.'});
+it('grants three report edits only once, blocks stale or revoked access and serves Word',async()=>{
+ setupBuilder();
+ sql.exec(`INSERT INTO orders(id,checkout_session_id,plan,user_id,assessment_id,amount,currency,status,entitlement,created_at,updated_at,fulfilled_at)
+ VALUES('paid_report','cs_test_report','report','u','a',999,'usd','fulfilled','active',datetime('now'),datetime('now'),datetime('now'));`);
+ expect(await (await builderInfo()).json()).toMatchObject({limit:3,edits:3,premium:true});
+ const word=await postBuilder({...builderDraft(),action:'word'});
+ expect(word.headers.get('Content-Type')).toContain('wordprocessingml');
+ for(let i=0;i<3;i++)expect((await postBuilder(builderDraft())).status).toBe(200);
+ expect((await postBuilder(builderDraft())).status).toBe(409);
+ const stub=vi.spyOn(polish,'generateResumePolish').mockResolvedValue([{evidenceId:'experience',suggestionText:'Forecasted sales.'}]);
+ try{
+  const first={...editRequest(),role:'Data Analyst'};
+  expect((await postBuilder({...first,confirm:false})).status).toBe(403);
+  expect((await postBuilder(first)).status).toBe(200);
+  expect((await postBuilder(first)).status).toBe(409);
+  for(let i=0;i<2;i++)expect((await postBuilder(editRequest())).status).toBe(200);
+  expect((await postBuilder(editRequest())).status).toBe(403);
+  expect(stub).toHaveBeenCalledTimes(3);
+  expect(stub.mock.calls[0][0][0]).toMatchObject({targetRole:'Data Analyst',factText:first.text});
+  sql.exec("UPDATE orders SET entitlement='revoked' WHERE id='paid_report'");
+  expect(await (await builderInfo()).json()).toMatchObject({limit:1,edits:0,premium:false});
+  expect((await postBuilder({...builderDraft(),action:'word'})).status).toBe(403);
+ }finally{stub.mockRestore()}
+});
+it('charges only successful builder edits to the shared Pro period',async()=>{
+ setupBuilder();pending();await settlePeriod(sub,invoice(),'pi_1');
+ expect(await (await builderInfo()).json()).toMatchObject({limit:null,premium:true,edits:20,editPool:'subscription'});
+ const stub=vi.spyOn(polish,'generateResumePolish').mockResolvedValueOnce([]).mockResolvedValue([{evidenceId:'experience',suggestionText:'Forecasted sales.'}]);
+ try{
+  expect((await postBuilder(editRequest('subscription'))).status).toBe(422);
+  expect((await postBuilder(editRequest('subscription'))).status).toBe(200);
+  expect(await (await builderInfo()).json()).toMatchObject({edits:19});
+  expect(sql.prepare("SELECT tailoring_used FROM resume_usage_ledger WHERE subject_key='pro:in_first'").get()?.tailoring_used).toBe(1);
+ }finally{stub.mockRestore()}
+});
+
+it('expires only stale builder data without replenishing consumed report edits',async()=>{
+ setupBuilder();
+ const first=builderDraft();
+ expect((await postBuilder(first)).status).toBe(200);
+ sql.exec(`UPDATE builder_drafts SET delete_at='2020-01-01';
+ INSERT INTO builder_edits(id,user_id,source,created,complete) VALUES
+ ('used','u','report:paid',1,1),('abandoned','u','report:paid',1,0),('recent','u','report:paid',unixepoch(),0);`);
+ const second=builderDraft();
+ expect((await postBuilder(second)).status).toBe(200);
+ await cleanupResumeBuilderData({DB:env().DB,RESUME_BUCKET:{delete:async()=>{}}} as never);
+ expect(sql.prepare('SELECT id FROM builder_drafts').all().map(row=>row.id)).toEqual([second.id]);
+ expect(sql.prepare('SELECT id FROM builder_edits ORDER BY id').all().map(row=>row.id)).toEqual(['recent','used']);
+});
+
+it('keeps immutable owner-only history through updates, conflicts, expiry and deletion', async()=>{
+ setupBuilder()
+ const entry=builderDraft()
+ const history=(version='')=>builderRead(new Request('http://localhost/api/v1/resume-builder?id='+entry.id+'&history='+version))
+ await postBuilder(entry)
+ for(let v=1;v<=11;v++)expect((await postBuilder({...entry,version:v,draft:{...entry.draft,name:'Version '+(v+1)}})).status).toBe(200)
+ expect((await postBuilder({...entry,version:4})).status).toBe(409)
+ expect((await (await history()).json()).versions).toHaveLength(10)
+ expect((await history('1')).status).toBe(404)
+ expect((await (await history('2')).json()).draft.name).toBe('Version 2')
+ session('foreign')
+ expect((await history('2')).status).toBe(404)
+ vi.mocked(getSession).mockResolvedValue({userId:'u',csrfToken:'test-token'} as never)
+ sql.exec("UPDATE builder_history SET delete_at='2020' WHERE version=2")
+ expect((await history('2')).status).toBe(404)
+ await postBuilder({...entry,version:12,action:'delete'})
+ expect(sql.prepare('SELECT count(*) AS n FROM builder_history').get()?.n).toBe(0)
+})
+it('creates one private cover letter with confirmed facts only and rejects free and inactive access',async()=>{
+ setupBuilder()
+ Object.assign(env(),{COVER_LETTER_BUILDER_ENABLED:'true'})
+ const input={action:'letter',confirm:true,id:crypto.randomUUID(),role:'Analyst',company:'Example',job:'Analyze weekly sales data.',facts:['I built dashboards.','I reduced reporting time by 25%.']}
+ expect((await postBuilder(input)).status).toBe(403)
+ pending();await settlePeriod(sub,invoice(),'pi_1')
+ expect((await postBuilder({...input,confirm:false})).status).toBe(422)
+ expect((await postBuilder({...input,facts:['One']})).status).toBe(422)
+ const response=await postBuilder(input)
+ expect(response.status).toBe(200)
+ const result=await response.json()
+ expect(await (await postBuilder(input)).json()).toEqual(result)
+ const details=await getCoverLetterProject(req(),result.id)
+ expect(details.sections).toHaveLength(2)
+ expect(details.evidence).toHaveLength(2)
+ expect(sql.prepare('SELECT count(*) AS n FROM cover_letter_projects').get()?.n).toBe(1)
+ expect(sql.prepare('SELECT count(*) AS n FROM cover_letter_sections').get()?.n).toBe(2)
+ expect(sql.prepare('SELECT count(*) AS n FROM resume_evidence_items').get()?.n).toBe(2)
+ expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0)
+})

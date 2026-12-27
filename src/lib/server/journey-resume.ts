@@ -833,6 +833,8 @@ function documentText(document: Row): string {
   return sections.map((section) => {
     const heading = String(section.sectionType || 'Section').replaceAll('_', ' ').toUpperCase();
     const lines = Array.isArray(section.evidenceIds) ? section.evidenceIds.map((value) => byId.get(String(value))).filter(Boolean) : [];
+    // A stored experience is a role, dates and achievements, not a single bullet.
+    if (['PROFILE','EXPERIENCE','SUMMARY','EDUCATION','SKILLS'].includes(heading)) return `${heading}\n${lines.join('\n')}`;
     return `${heading}\n${lines.map((line) => `• ${line}`).join('\n')}`;
   }).join('\n\n');
 }

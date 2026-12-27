@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AccessBadges } from '@/components/AccessBadges';
+import { basic } from '@/lib/builder-model';
 import { TrackedLink } from '@/components/TrackedLink';
 import type { ResumeTemplate } from '@/lib/resume-templates';
 
@@ -116,7 +116,7 @@ function TemplatePreview({ template, full = false }: { template: Template; full?
 }
 
 function TemplateCta({ template, placement }: { template: Template; placement: 'template_card' | 'template_preview' }) {
-  return <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'resume_template', destination: '/workspace/resumes/new', placement }} aria-label={`Use ${template.name}`} className="btn btn-primary" href={template.href}>{placement === 'template_card' ? 'Use template' : `Use ${template.name}`}</TrackedLink>;
+  return <TrackedLink analyticsEvent="content_cta_click" analyticsProperties={{ content_type: 'resume_template', destination: '/workspace/resumes/new', placement }} aria-label={`Use ${template.name}`} className="btn btn-primary" href={template.href}>{placement === 'template_card' ? basic.includes(template.id) ? 'Use free template' : 'Report or Pro' : `Use ${template.name}`}</TrackedLink>;
 }
 
 export function TemplateSelector() {
@@ -175,7 +175,7 @@ export function TemplateSelector() {
             <p>{selectedTemplate.fit}</p>
             <div className="template-traits"><span>ATS-friendly</span><span>{selectedTemplate.density}</span><span>{selectedTemplate.style}</span></div>
             <div className="template-structure"><h3>Best when you want</h3><ul>{selectedTemplate.structure.map((item) => <li key={item}>{item}</li>)}</ul></div>
-            <div className="template-context-cta"><AccessBadges signIn plan="Resume Direction Pack" /><TemplateCta template={selectedTemplate} placement="template_preview" /></div>
+            <div className="template-context-cta"><span>{basic.includes(selectedTemplate.id) ? "Free PDF" : "Report or Pro"}</span><TemplateCta template={selectedTemplate} placement="template_preview" /></div>
           </div>
         </div>
       </section>

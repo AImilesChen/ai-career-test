@@ -511,3 +511,50 @@ export async function downloadCoverLetterExport(request: Request, exportId: stri
   if (!object) fail('RESOURCE_NOT_FOUND', 404);
   return new Response(object.body, { status: 200, headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="cover-letter.pdf"', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' } });
 }
+
+// Called only after the builder route verifies the session, CSRF and Pro/legacy access.
+// Create a separate, explicitly approved evidence snapshot. Never copy a complete CV.
+export async function letterFromBuilder(user:string,key:string,data:Row){
+  requireFlag()
+  const role=requiredText(data.role,100),company=data.company?requiredText(data.company,100):null
+  const posting=requiredText(data.job,12000)
+  if(!Array.isArray(data.facts)||data.facts.length<2||data.facts.length>3)fail('JSON_REQUIRED',422)
+  const facts=data.facts.map(v=>requiredText(v,1500))
+  if(new Set(facts).size!==facts.length||facts.some(v=>/[\r\n]/.test(v)))fail('JSON_REQUIRED',422)
+  const replay=await claim(user,key,'builder-letter',{role,company,posting,facts})
+  if(replay.replay)return replay.replay
+  return withClaim(user,key,replay.hash,async()=>{
+    await rateLimit(user,'cover_letter_create',20)
+    const target=makeId('target'),project=makeId('resume_project'),version=makeId('resume_version'),letter=makeId('cover_project')
+    const at=now(),expiry=new Date(Date.now()+30*DAY).toISOString()
+    const title=role+' · Cover letter facts'
+    const evidence=facts.map(factText=>({id:makeId('resume_evidence'),factText,confirmed:true,evidenceType:'experience',sourceType:'manual',userAsserted:true,version:1}))
+    const ids=evidence.map(e=>e.id), refs=JSON.stringify(ids)
+    const section={id:makeId('resume_section'),sectionType:'experience',evidenceIds:ids,position:0,version:1}
+    const document={projectId:project,title,evidence,sections:[section],acceptedSuggestions:[]}
+    const response={id:letter}
+    const q=(sql:string,...args:unknown[])=>db().prepare(sql).bind(...args)
+    await batch([
+      q(`INSERT INTO journey_targets(target_id,user_id,target_type,role_title,company_name,jd_text,created_at,updated_at,delete_at)
+        VALUES(?,?,'job',?,?,?,?,?,?)`,target,user,role,company,posting,at,at,expiry),
+      q(`INSERT INTO resume_projects_v2(id,user_id,target_job_id,title,selected_template,status,created_at,updated_at,delete_at)
+        VALUES(?,?,?,?,'classic','active',?,?,?)`,project,user,target,title,at,at,expiry),
+      ...evidence.map(e=>q(`INSERT INTO resume_evidence_items(id,project_id,user_id,evidence_type,fact_text,source_type,user_asserted,confirmed,created_at,updated_at)
+          VALUES(?,?,?,'experience',?,'manual',1,1,?,?)`,e.id,project,user,e.factText,at,at)),
+      q(`INSERT INTO resume_sections_v2(id,project_id,user_id,section_type,content_json,position,created_at,updated_at)
+          VALUES(?,?,?,'experience',?,0,?,?)`,section.id,project,user,refs,at,at),
+      q(`INSERT INTO resume_versions_v2(id,project_id,user_id,document_json,version,created_at) VALUES(?,?,?,?,1,?)`,version,project,user,JSON.stringify(document),at),
+      q(`INSERT INTO cover_letter_projects(id,user_id,resume_version_id,target_id,title,tone,length_code,status,version,created_at,updated_at,delete_at,selected_evidence_ids_json)
+         VALUES(?,?,?,?,?,'professional','standard','draft',1,?,?,?,?)`,letter,user,version,target,role+' · Cover letter',at,at,expiry,refs),
+      ...evidence.map((e,i)=>{
+        const intro=i===0?'I am applying for the '+role+' role'+(company?' at '+company:'')+'. ':''
+        const end=i===evidence.length-1?' I would welcome the opportunity to discuss how I could contribute to your team.':''
+        const sentence=/[.!?]$/.test(e.factText)?e.factText:e.factText+'.'
+        return q(`INSERT INTO cover_letter_sections(id,project_id,user_id,position,section_text,evidence_ids_json,decision,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,'pending',?,?)`,sectionId(i),letter,user,i,intro+sentence+end,JSON.stringify([e.id]),at,at)
+      }),
+      completeStatement(user,key,replay.hash,response,at)
+    ])
+    return response
+  })
+}

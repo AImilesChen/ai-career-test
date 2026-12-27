@@ -1,4 +1,6 @@
 'use client';
+import Link from 'next/link';
+import {passScan} from '../builder/local';
 import { useEffect, useState } from 'react';
 import { resumeApi, type ResumeScan, type ReviewExcerpts, type ReviewNote } from '@/lib/resume-api';
 import { checks, differences, location } from './review-advice';
@@ -67,7 +69,7 @@ function Copy({ text }: { text: string }) {
     </button>
   );
 }
-function Note({ note, number }: { note: ReviewNote; number: number }) {
+function Note({ note, number,scan }: { note: ReviewNote; number: number;scan?:ResumeScan }) {
   if (note.kind === 'keep')
     return (
       <article className="rvItem reviewNote rvKeep">
@@ -114,6 +116,7 @@ function Note({ note, number }: { note: ReviewNote; number: number }) {
             ' Name the trend or issue you reported. Include a decision only if you know what happened next.'}
         </p>
       )}
+      {scan&&<Link className="link rvEditLink" prefetch={false} href="/workspace/resumes/new?start=scan" onNavigate={()=>passScan(scan.id,!scan.recheck?.child&&!!(scan.recheck?.unlimited||scan.recheck?.left),note,scan.diagnosticScore,scan.jobDescriptionStatus==='AVAILABLE')}>Edit this line <span aria-hidden="true">→</span></Link>}
     </article>
   );
 }
@@ -171,7 +174,7 @@ export function WritingReview({ scan, review }: { scan: ResumeScan; review: Revi
               ))}
             </div>
           ) : edits.length ? (
-            edits.map((note, i) => <Note note={note} key={note.span} number={i + 1} />)
+            edits.map((note, i) => <Note scan={scan} note={note} key={note.span} number={i + 1} />)
           ) : (
             !warnings.length && (
               <p className="rvItem">

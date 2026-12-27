@@ -294,7 +294,7 @@ function Tools() {
       </div>
       <div className="extra">
         <Link prefetch={false} href="/workspace/resumes/new">
-          Build a resume <span>{process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'?'Career Pro or existing pack':'Sign in · Resume Direction Pack'}</span>
+          Build a resume <span>Free PDF</span>
           <Icon name="ArrowUpRight" />
         </Link>
         <Link prefetch={false} href="/growth">

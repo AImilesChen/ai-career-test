@@ -39,7 +39,7 @@ const toolkitTasks = [
     links: [
       { title: 'ATS Resume Checker', detail: 'Check your resume and compare jobs for free.', href: '/ats-resume-checker', free: true },
       { title: 'Resume Templates', detail: 'Compare 12 ATS-friendly layouts built from 7 core templates.', href: '/resume-templates', free: true },
-      { title: 'Resume Builder', detail: 'Create, save, and export a private resume.', href: '/workspace/resumes/new', signIn: true, plan: 'Resume Direction Pack' as const },
+      { title: 'Resume Builder', detail: 'Import or write your resume and download a free PDF.', href: '/resume-builder', free: true },
       { title: 'Cover Letter Builder', detail: 'Draft a role-specific letter from your evidence.', href: '/workspace/cover-letters/new', signIn: true, plan: 'Resume Direction Pack' as const },
     ],
   },

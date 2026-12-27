@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
+import { onBuilderLanding } from './builder/return';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { ConsentBanner } from './ConsentBanner';
 import { Header } from './Header';
@@ -102,6 +103,9 @@ function WorkspaceMobileNavWithTab({ pathname }: { pathname: string }) {
 
 export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  useEffect(() => {
+    if (pathname === '/pricing' || pathname === '/workspace') onBuilderLanding();
+  }, [pathname]);
   const mode = routeMode(pathname);
   const content = <div id="route-content">{children}</div>;
   const scanReview = /^\/ats-resume-checker\/scan\/[^/]+\/?$/.test(pathname);
@@ -132,12 +136,12 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
           <Footer />
         </div>
       )}
-      {mode === 'workspace' && !(process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'&&pathname==='/workspace') && (
+      {mode === 'workspace' && pathname!=='/workspace/resumes/new' && !(process.env.NEXT_PUBLIC_PRO_PREVIEW==='1'&&pathname==='/workspace') && (
         <Suspense fallback={<WorkspaceMobileNav pathname={pathname} workspaceTab={null} />}>
           <WorkspaceMobileNavWithTab pathname={pathname} />
         </Suspense>
       )}
-      <ConsentBanner inline={pathname === '/' || pathname === '/ats-resume-checker' || pathname === '/ats-resume-checker/sample' || (process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && (pathname==='/pricing'||pathname==='/workspace'))} />
+      <ConsentBanner inline={pathname === '/resume-builder' || pathname === '/workspace/resumes/new' || pathname === '/' || pathname === '/ats-resume-checker' || pathname === '/ats-resume-checker/sample' || (process.env.NEXT_PUBLIC_PRO_PREVIEW==='1' && (pathname==='/pricing'||pathname==='/workspace'))} />
     </SessionProvider>
   );
 }

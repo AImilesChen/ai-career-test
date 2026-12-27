@@ -84,7 +84,7 @@ describe('personal results', () => {
       '/workspace?tab=tools#career-toolkit',
     ])
       expect(path.querySelector('a[href="' + href + '"]')).toBeTruthy();
-    expect(within(path).getByText(/Sign in · Resume Direction Pack/)).toBeInTheDocument();
+    expect(within(path).getByText(/Free PDF/)).toBeInTheDocument();
     expect(screen.getByText('View report options')).toHaveAttribute('href', '/pricing?assessment_id=saved-1');
   });
   it('never ranks, prints match scores or presents favorites for flat responses', async () => {

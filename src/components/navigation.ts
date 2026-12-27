@@ -68,11 +68,11 @@ export const resourceGroups: ResourceGroup[] = [
     symbol: 'ClipboardDocumentCheck',
     items: [
       {
-        label: 'My scans',
-        history: true,
-        href: '/workspace?tab=resume',
-        match: '/workspace?tab=resume',
-        icon: 'checker',
+        label: 'Resume Builder',
+        href: '/resume-builder',
+        match: '/resume-builder',
+        icon: 'resume',
+        analyticsPlacement: 'career_tools_menu',
       },
       {
         label: 'Resume Templates',
@@ -82,18 +82,18 @@ export const resourceGroups: ResourceGroup[] = [
         analyticsPlacement: 'career_tools_menu',
       },
       {
-        label: 'Resume Builder',
-        href: '/workspace/resumes/new',
-        match: '/workspace/resumes',
-        icon: 'resume',
-        analyticsPlacement: 'career_tools_menu',
-      },
-      {
         label: 'Cover Letter Builder',
         href: '/workspace/cover-letters/new',
         match: '/workspace/cover-letters',
         icon: 'letter',
         analyticsPlacement: 'career_tools_menu',
+      },
+      {
+        label: 'My scans',
+        history: true,
+        href: '/workspace?tab=resume',
+        match: '/workspace?tab=resume',
+        icon: 'checker',
       },
     ],
   },

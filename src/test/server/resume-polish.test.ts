@@ -108,3 +108,11 @@ describe('resume AI wording safety', () => {
     }
   });
 });
+
+it('treats a role as context and rejects reversed metrics or invented skills',()=>{
+ const source=[{id:'experience',evidenceType:'experience',factText:'Reduced costs from 30% to 20%.',targetRole:'Python Developer'}]
+ expect(buildResumePolishRequest('test',source).messages[0].content).toContain('audience label')
+ for(const suggestionText of ['Reduced costs from 20% to 30%.','Reduced costs from 30% to 20% with Python.']){
+  expect(()=>parseResumePolishResponse(JSON.stringify({suggestions:[{evidenceId:'experience',suggestionText}]}),source)).toThrow()
+ }
+})

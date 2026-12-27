@@ -104,9 +104,11 @@ export function RouteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const mode = routeMode(pathname);
   const content = <div id="route-content">{children}</div>;
-  if (pathname.startsWith('/results/') || /^\/ats-resume-checker\/scan\/[^/]+\/?$/.test(pathname)) {
+  const scanReview = /^\/ats-resume-checker\/scan\/[^/]+\/?$/.test(pathname);
+  if (pathname.startsWith('/results/') || scanReview) {
     return (
       <SessionProvider>
+        {scanReview && <Header />}
         {content}
         <ConsentBanner inline />
       </SessionProvider>

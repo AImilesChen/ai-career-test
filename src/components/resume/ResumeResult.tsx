@@ -13,7 +13,7 @@ import { WritingReview, RecheckSummary, useReview, QuoteControl } from './Review
 import { display, jobAdvice } from './review-advice';
 import './resume-result.css';
 
-type Panel = 'menu' | 'resume' | 'job' | 'compare' | 'revision' | 'pro' | EvidenceItem;
+type Panel = 'resume' | 'job' | 'compare' | 'revision' | 'pro' | EvidenceItem;
 function highlight(text?: string, term?: string) {
   if (!text || !term) return text;
   const start = text.toLowerCase().indexOf(term.toLowerCase());
@@ -26,6 +26,17 @@ function highlight(text?: string, term?: string) {
       {text.slice(start + term.length)}
     </>
   );
+}
+
+// Communication and analytical ability need context, not an exact keyword match.
+function competency(row: EvidenceItem) {
+  if (row.kind !== 'skill') return;
+  switch (row.label.toLowerCase()) {
+    case 'communication':
+      return { name: 'Communication', prompt: 'Which finding did you share, with whom, and what did they do with it?' };
+    case 'analytical':
+      return { name: 'Analytical skills', prompt: 'What data did you analyze, and how did your findings inform a decision?' };
+  }
 }
 
 function JobMatch({
@@ -41,13 +52,15 @@ function JobMatch({
     (r.importance === 'preferred' ? 10 : r.importance === 'required' ? 0 : 5) +
     (r.kind === 'skill' ? 0 : 2) +
     (r.state === 'ambiguous' ? 0 : 1);
-  const supported = rows.filter((r) => r.state === 'supported' && r.kind === 'skill');
+  const skills = rows.filter((r) => !competency(r));
+  const supported = skills.filter((r) => r.state === 'supported' && r.kind === 'skill');
   const gaps = rows.filter((r) => !supported.includes(r)).sort((a, b) => rank(a) - rank(b));
-  const primary = gaps.filter((r) => r.kind === 'skill' && r.importance !== 'preferred');
+  const primary = gaps.filter((r) => r.kind === 'skill' && !competency(r) && r.importance !== 'preferred');
   const rest = gaps.filter((r) => !primary.includes(r));
   const excerpt = (row: EvidenceItem) => review.data?.evidence.find((e) => e.id === row.jdRequirementId);
   function detail(row: EvidenceItem) {
-    const name = display(row),
+    const ability = competency(row);
+    const name = ability?.name || display(row),
       item = excerpt(row);
     const [advice, question] = jobAdvice(row, name);
     const prompt =
@@ -73,7 +86,7 @@ function JobMatch({
               : row.importance === 'required'
                 ? 'Required'
                 : 'Job posting'}{' '}
-            · {status}
+            · {ability && row.state !== 'supported' ? 'Check your examples' : status}
           </span>
           {!!row.resumeSpanIds?.length && (
             <button className="link" onClick={() => open(row)}>
@@ -82,7 +95,7 @@ function JobMatch({
           )}
         </div>
         <h3>
-          {question ? 'Show how you used ' : ''}
+          {!ability && question ? 'Show how you used ' : ''}
           {name}
         </h3>
         {(item?.need || item?.quote) && (
@@ -96,10 +109,10 @@ function JobMatch({
             after={highlight(item.quote, name)}
           />
         )}
-        {!prompt && row.state !== 'missing_evidence' && <p>{row.rationale}</p>}
+        {!ability && !prompt && row.state !== 'missing_evidence' && <p>{row.rationale}</p>}
         <p className="rvHint">
           <Icon name="LightBulb" />
-          {prompt || advice}
+          {ability?.prompt || prompt || advice}
         </p>
       </article>
     );
@@ -172,7 +185,7 @@ function Offer({ open, targeted }: { open: () => void; targeted: boolean }) {
   );
 }
 
-function summary(scan: ResumeScan, required: EvidenceItem[], count: number) {
+function summary(scan: ResumeScan, required: EvidenceItem[], count: number, separateAbilities: boolean) {
   const q = scan.quality;
   if (scan.recheck?.child) {
     const diff = scan.revision;
@@ -182,21 +195,15 @@ function summary(scan: ResumeScan, required: EvidenceItem[], count: number) {
     ];
   }
   if (required.length) {
+    const skillLabel = separateAbilities ? 'required technical skill' : 'required skill';
     const gap = required.find((r) => r.state !== 'supported');
     return [
       gap
         ? gap.rationale.startsWith('Mentioned,')
           ? display(gap) + ' needs a work example'
           : 'Check ' + display(gap)
-        : 'All required skills have support',
-      count +
-        ' of ' +
-        required.length +
-        (required.length === 1
-          ? count
-            ? ' required skill has a work example. '
-            : ' required skills have a work example. '
-          : ' required skills have a work example. ') +
+        : 'All ' + skillLabel + 's have support',
+      `${count} of ${required.length} ${skillLabel}${required.length === 1 ? ' has' : 's have'} a work example. ` +
         (gap
           ? gap.rationale.startsWith('Mentioned,')
             ? 'Explain where you used ' + display(gap) + ' if you have a real example.'
@@ -246,12 +253,13 @@ export function ResumeResult({
   const compare = !child && !job && scan.status === 'no_jd_result';
   const canRecheck = !child && !!(scan.recheck?.unlimited || scan.recheck?.left);
   const rows = scan.evidence || [];
-  const required = rows.filter((r) => r.kind === 'skill' && r.importance === 'required');
+  const required = rows.filter((r) => r.kind === 'skill' && !competency(r) && r.importance === 'required');
   const count = required.filter((r) => r.state === 'supported').length;
   const score = scan.diagnosticScore;
   const path = scanPath(scan.id);
   const paid = access.paid && !access.review;
-  const [headline, description] = summary(scan, required, count);
+  const separateAbilities = rows.some((r) => r.importance === 'required' && competency(r));
+  const [headline, description] = summary(scan, required, count, separateAbilities);
   const gapView = job && !child && required.length > 0;
   const showOffer = !access.review && !paid && !access.member;
   useEffect(() => {
@@ -273,36 +281,8 @@ export function ResumeResult({
   useEffect(() => {
     if (panel && !dialog.current?.open) dialog.current?.showModal();
   }, [panel]);
-  const links = (
-    <>
-      <Link href="/ats-resume-checker">Resume checker</Link>
-      <Link href="/workspace?tab=resume">My scans</Link>
-      <Link href={access.member ? '/workspace?tab=membership' : '/pricing#career-pro'}>Career Pro</Link>
-    </>
-  );
   return (
     <main id="main" className="resumeP2 rvPage" data-clarity-mask="true">
-      <header className="top">
-        <div>
-          <Link className="logo" href="/">
-            <Image unoptimized src="/home/mark.webp" width={37} height={32} alt="" />
-            AI Career Test
-          </Link>
-          <nav>{links}</nav>
-          <div className="acct">
-            {access.signedIn ? (
-              <Link href="/workspace?tab=resume">Workspace</Link>
-            ) : (
-              <a className="quiet" href={'/v1/auth/google/start?return_to=' + encodeURIComponent(path)}>
-                Sign in <Icon name="ArrowUpRight" />
-              </a>
-            )}
-            <button className="hamb" aria-label="Open menu" onClick={() => open('menu')}>
-              <Icon name="Bars3" />
-            </button>
-          </div>
-        </div>
-      </header>
       <div className="wrap result">
         <div className="titlebar">
           <div>
@@ -321,6 +301,7 @@ export function ResumeResult({
                 <Icon name="DocumentText" />
                 View resume
               </button>
+              <Link href="/workspace?tab=resume" prefetch={false} className="link">My scans</Link>
               {job && (
                 <button onClick={() => open('job')}>
                   Job description
@@ -334,7 +315,7 @@ export function ResumeResult({
         <Overview
           value={gapView ? count : score}
           total={gapView ? required.length : 100}
-          label={gapView ? 'Required skills' : 'Structure score'}
+          label={gapView ? (separateAbilities ? 'Required technical skills' : 'Required skills') : 'Structure score'}
           title={headline}
           description={description}
         >
@@ -422,7 +403,6 @@ export function ResumeResult({
             <Icon name="LockClosed" />
             Private scan
           </span>
-          <Link href="/workspace?tab=resume">My scans</Link>
           <Link href="/ats-resume-checker">
             {access.unlimited || access.remaining ? 'New scan' : 'Resume checker'} <Icon name="ArrowRight" />
           </Link>
@@ -430,6 +410,7 @@ export function ResumeResult({
       </div>
       <dialog
         ref={dialog}
+        className={panel === 'compare' ? 'jobCompareDialog' : undefined}
         aria-label={
           panel === 'revision'
             ? 'Recheck resume'
@@ -437,16 +418,13 @@ export function ResumeResult({
               ? 'Career Pro'
               : panel === 'compare'
                 ? 'Compare with a job'
-                : panel === 'menu'
-                  ? 'Review menu'
-                  : 'Source text'
+                : 'Source text'
         }
         onClose={() => open(undefined)}
       >
         <button className="x" aria-label="Close" onClick={() => dialog.current?.close()}>
           <Icon name="XMark" />
         </button>
-        {panel === 'menu' && <div className="menuLinks">{links}</div>}
         {panel === 'compare' && compare && (
           <ScanActions compare left={0} attached={false} originalId={scan.id} />
         )}

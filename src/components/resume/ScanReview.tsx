@@ -14,7 +14,7 @@ import { display } from './review-advice';
 import './scan-review.css';
 import './review-details.css';
 
-type View = 'menu' | 'score' | 'pack' | 'job' | 'resume' | 'excerpt';
+type View = 'score' | 'pack' | 'job' | 'resume' | 'excerpt';
 function advice(item: EvidenceItem) {
   const name = display(item);
   if (item.state === 'missing_evidence')
@@ -107,19 +107,6 @@ function SavedReview({ scan, access, actions, legacy, management }: Props) {
     if (view && el && !el.open) el.showModal();
   }, [view]);
 
-  const nav = (
-    <>
-      <a href="#overview" onClick={close}>
-        Overview
-      </a>
-      <a href={'#resume-evidence-map'} onClick={close}>
-        {job ? 'Job requirements' : 'Diagnostics'}
-      </a>
-      <a href="#sample" onClick={close}>
-        {'Sample edit'}
-      </a>
-    </>
-  );
   const purchase = access?.v3 ? (
     <Link className="cta" href="/pricing">
       Compare plans <Icon name="ArrowRight" />
@@ -134,31 +121,6 @@ function SavedReview({ scan, access, actions, legacy, management }: Props) {
   return (
     <main id="main" className={'atsReview'} data-clarity-mask="true">
       <div className="hero" id="overview">
-        <header className="wrap">
-          <Link className="logo" href="/">
-            <Image unoptimized src="/home/mark.webp" width="38" height="33" alt="" />
-            AI Career Test
-          </Link>
-          <nav>{nav}</nav>
-          {session && !session.user ? (
-            <a
-              className="plain"
-              href={
-                '/v1/auth/google/start?return_to=' +
-                encodeURIComponent('/ats-resume-checker/scan/' + encodeURIComponent(scan.id))
-              }
-            >
-              Sign in <Icon name="ArrowUpRight" />
-            </a>
-          ) : (
-            <Link className="plain" href="/workspace?tab=resume">
-              Workspace <Icon name="ArrowUpRight" />
-            </Link>
-          )}
-          <button className="ico" aria-label="Open menu" onClick={() => setView('menu')}>
-            <Icon name="Bars3" />
-          </button>
-        </header>
         <div className="wrap heroGrid">
           <div className="intro">
             <h1>
@@ -366,12 +328,6 @@ function SavedReview({ scan, access, actions, legacy, management }: Props) {
         <button className="ico" onClick={close} aria-label="Close">
           <Icon name="XMark" />
         </button>
-        {view === 'menu' && (
-          <>
-            <h2 id="scan-dialog">Resume review</h2>
-            <nav>{nav}</nav>
-          </>
-        )}
         {view === 'score' && (
           <>
             <h2 id="scan-dialog">{modern ? 'Resume structure' : 'Saved diagnostic'}</h2>

@@ -156,7 +156,7 @@ export function ScanActions({
             }}
             aria-label="Job description"
             placeholder="Paste responsibilities and qualifications here"
-            rows={5}
+            rows={14}
             disabled={!!busy}
           />
           <button

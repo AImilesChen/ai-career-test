@@ -59,6 +59,7 @@ const aliases: Record<string, string[]> = {
   'c#': ['c sharp'],
   '.net': ['dotnet'],
   'machine learning': ['ml'],
+  'a/b testing': ['a/b tests', 'a/b test', 'a-b testing'],
   'project management professional': ['pmp'],
   'certified public accountant': ['cpa'],
 };
@@ -462,6 +463,8 @@ export function matchJobEvidence(
   job: string,
 ): { requirements: Requirement[]; evidence: Evidence[] } {
   if (!job.trim()) return { requirements: [], evidence: [] };
+  // Preserve section and bullet boundaries, but keep wrapped degree names together.
+  job = job.replace(/\b(computer|data|information|political|environmental|social|health|applied)[ \t]*\r?\n[ \t]*(sciences?)\b/gi, '$1 $2');
   const { candidates, requirements: extracted } = readJob(resume.slice(0, 50_000), job.slice(0, 20_000));
   // The vendor engine can stem optional product terms into ordinary words.
   // Only allow literal, bounded candidates from the original JD, never generated text.

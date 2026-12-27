@@ -174,3 +174,16 @@ it('preserves the old score without claiming a gain across scoring versions', as
   expect(await screen.findByText(/scoring rules changed/)).toBeVisible();
   expect(screen.queryByText(/87 → 96/)).toBeNull();
 });
+
+it('keeps communication and analysis visible outside the technical skills count', () => {
+  const rows = [...scan.evidence!, ...['communication', 'analytical'].map(label => ({
+    id:label, kind:'skill' as const, label, state:'missing_evidence' as const,
+    importance:'required' as const, rationale:'No literal keyword.',
+  }))];
+  render(<ResumeResult {...props} scan={{...scan, evidence:rows}} />);
+  expect(screen.getByText(/1 of 2 required technical skills/)).toBeVisible();
+  expect(screen.getByText('Communication')).toBeVisible();
+  expect(screen.getByText('Analytical skills')).toBeVisible();
+  expect(screen.getByRole('link', {name:'My scans'})).toHaveAttribute('href','/workspace?tab=resume');
+  expect(screen.queryByRole('banner')).toBeNull();
+});

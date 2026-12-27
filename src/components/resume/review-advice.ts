@@ -154,6 +154,7 @@ export function differences(before: ResumeScan, after: ResumeScan) {
 }
 
 const terms: Record<string, string> = {
+  'a/b testing': 'A/B testing',
   sql: 'SQL',
   'power bi': 'Power BI',
   'amazon web services': 'Amazon Web Services',

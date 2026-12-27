@@ -7,6 +7,18 @@ function result(text: string, jd: string) {
   return Object.fromEntries(mapped.requirements.map((r, i) => [r.term, mapped.evidence[i].state]));
 }
 describe('versioned ATS diagnosis', () => {
+  it('keeps a wrapped field of study out of the skills and finds preferred A/B testing', () => {
+    const resume = 'Experience\nBuilt reports with SQL.\nEducation\nBachelor of Science';
+    const posting = "Required Qualifications\n- Bachelor's degree in Statistics, Mathematics, Computer Science, or a related field.\n- SQL\nPreferred Qualifications\n- Experience with A/B testing.";
+    const baseline = mapEvidence(resume, posting);
+    for (const split of ['\n', '\r\n  ']) {
+      const wrapped = mapEvidence(resume, posting.replace('Computer Science', 'Computer' + split + 'Science'));
+      expect(wrapped.requirements).toEqual(baseline.requirements);
+      expect(wrapped.requirements).not.toContainEqual(expect.objectContaining({ term: 'science' }));
+      expect(wrapped.requirements).toContainEqual(expect.objectContaining({ term: 'a/b testing', importance: 'preferred' }));
+    }
+  });
+
   it('maps headings without firing on ordinary prose', () => {
     const d = buildDiagnostic(
       'Professional Summary\nTeam lead\nWork Experience\nCreated reports.\nEducation\nUniversity\nTechnical Skills\nSQL',

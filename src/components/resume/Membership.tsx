@@ -4,6 +4,7 @@ import { useEffect,useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '../home/Icon';
 import './membership.css';
+import {ScanIcon} from './ScanIcon';
 
 export type MembershipAccess={enabled:boolean;signedIn:boolean;active:boolean;until:number;cancel:boolean;state?:string;
   scans:number;edits:number;canManage:boolean;assessment?:string;upgrade?:string;scan?:string;
@@ -44,7 +45,8 @@ export function Benefits({items}:{items:readonly string[]}) {
 
 const features=['60 resume scans per month','2 rechecks per original scan','20 AI edits per month','Resume & cover letter builders','1 report per account, 5 coaching sessions a month'];
 const managePath='/workspace?tab=membership';
-export function Membership({scan,card=false,compact=false,onAccess}:{scan?:string;card?:boolean;compact?:boolean;onAccess?:(value:MembershipAccess)=>void}){
+export function Membership({scan,review=false,card=false,compact=false,onAccess}:{scan?:string;review?:boolean;card?:boolean;compact?:boolean;onAccess?:(value:MembershipAccess)=>void}){
+  const [order,reviewOrder]=useState(false);
   const [attempt,retry]=useState(0);
   const [confirm,ask]=useState<'cancel'|'resume'>();
   const [data,set]=useState<MembershipAccess>(),[error,setError]=useState(''),[busy,start]=useState(false),[choice,choose]=useState('');
@@ -95,6 +97,26 @@ export function Membership({scan,card=false,compact=false,onAccess}:{scan?:strin
   const feedback=busy?<p role="status">Please wait…</p>:data&&error?problem:null;
   const price=<p className="plan-cost"><strong>{upgrade?'$10':'$19.99'}</strong> {upgrade?'first month':'/ month'}</p>;
   const terms=<p className="plan-terms">{upgrade?'Then $19.99/month. ':''}Renews monthly until canceled.</p>;
+  if(review){
+    if(!data)return checkout;
+    if(active||tools)return <section className="plan"><h2>{active?'Career Pro':'Check payment status'}</h2><Link className="primary" href={managePath}>Manage membership</Link></section>;
+    return <section className="plan">
+      {!order&&<PlanArt kind="pro"/>}
+      <h2>{order?'Review order':'Career Pro'}</h2>
+      {order?<div className="receipt">
+        <div>Career Pro · monthly <b>$19.99</b></div>
+        {upgrade&&<div>Report credit <b>−$9.99</b></div>}
+        <div>Total today <b>{upgrade?'$10':'$19.99'}</b></div>
+      </div>:<><div className="price">{upgrade?'$10':'$19.99'}<span>{upgrade?' first month':' / month'}</span></div>
+      {upgrade&&<p className="credit">$9.99 report credit applied</p>}</>}
+      <p>USD, tax included. Renews {upgrade?'at $19.99 ':''}monthly until canceled.</p>
+      {!order&&<><div className="figures"><div><b>60</b>scans / month</div><div><b>20</b>AI edits / month</div><div><b>2</b>rechecks / scan</div></div>
+      <details><summary>More benefits <ScanIcon name="ChevronDown"/></summary><p>Resume and cover letter builders, one career report per account and five coaching sessions per month.</p></details></>}
+      {order?<button className="primary" disabled={busy} onClick={()=>void run('subscribe')}>{busy?'Please wait…':'Continue to payment'} <Icon name="ArrowRight"/></button>:data.signedIn?<button className="primary" onClick={()=>reviewOrder(true)}>Review order <Icon name="ArrowRight"/></button>:<a className="primary" href={'/v1/auth/google/start?return_to='+encodeURIComponent(back)}>Sign in to continue <Icon name="ArrowRight"/></a>}
+      {error&&feedback}
+      <button className="quiet" disabled={busy} onClick={e=>order?reviewOrder(false):e.currentTarget.closest('dialog')?.close()}>{order?'Back':'Keep my free results'}</button>
+    </section>
+  }
   if(card)return <article id="career-pro" className="plan-card plan-pro proPanel">
     <PlanArt kind="pro"/>
     <h2>Career Pro</h2>

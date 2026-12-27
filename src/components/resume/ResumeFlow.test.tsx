@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SessionProvider } from '../SessionProvider';
 import { ResumeUpload } from './ResumeUpload';
 import { ResumeScanView } from './ResumeScanView';
 import { TailoringReview } from './TailoringReview';
@@ -28,7 +29,7 @@ beforeEach(() => {
 describe('resume frontend contract states', () => {
   it('validates and submits a private PDF without a client-side model call', async () => {
     mocked.createScan.mockResolvedValue({ id: 'scan-1', status: 'uploading' });
-    render(<ResumeUpload />);
+    render(<SessionProvider initialSession={{user:{id:'test-user',email:'test@example.invalid'}}}><ResumeUpload /></SessionProvider>);
     expect(screen.queryByText(/How we handle your data/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See a sample scan' })).toHaveAttribute('href', '#example');
     const file = new File(['resume'], 'resume.pdf', { type: 'application/pdf' });

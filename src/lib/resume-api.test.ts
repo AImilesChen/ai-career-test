@@ -16,6 +16,33 @@ describe('resume API contract', () => {
     expect(validateResumeFile(pdf(10 * 1024 * 1024 + 1))).toMatch(/10 MB/);
   });
 
+  it.each([['recover', 2, 1], ['unavailable', 2, 0], ['invalid', 1, 0], ['scan failure', 1, 1]] as const)(
+    'only retries transient upload confirmation once with the same key (%s)',
+    async (scenario, expectedCompletions, expectedScans) => {
+      const calls: string[] = [];
+      const completeKeys: (string | null)[] = [];
+      const client = createResumeApiClient('https://app.example', async (url, init) => {
+        const step = String(url).split('/').pop()!;
+        calls.push(step);
+        if (step === 'uploads') return Response.json({ id: 'doc', checksum: 'sum' });
+        if (step === 'complete') {
+          completeKeys.push(new Headers(init?.headers).get('Idempotency-Key'));
+          if (scenario === 'invalid') return Response.json({ code: 'parse_failed' }, { status: 422 });
+          if (scenario === 'unavailable' || (scenario === 'recover' && completeKeys.length === 1))
+            return new Response('Service Unavailable', { status: 503 });
+          return Response.json({ id: 'parse', status: 'ready' });
+        }
+        if (scenario === 'scan failure') return new Response('Service Unavailable', { status: 503 });
+        return Response.json({ id: 'scan', status: 'uploading' });
+      });
+      const run = client.createScan(pdf(), '', 'attempt', 'original');
+      if (scenario === 'recover') await expect(run).resolves.toMatchObject({ id: 'scan' });
+      else await expect(run).rejects.toMatchObject({ status: scenario === 'invalid' ? 422 : 503 });
+      expect(completeKeys).toEqual(Array(expectedCompletions).fill('attempt:complete'));
+      expect(calls).toEqual(['uploads', ...Array(expectedCompletions).fill('complete'), ...Array(expectedScans).fill('scans')]);
+    },
+  );
+
   it('uses the canonical staged upload, completion and scan workflow with idempotency', async () => {
     const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const text = String(url);

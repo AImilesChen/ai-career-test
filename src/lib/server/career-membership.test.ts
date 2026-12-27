@@ -134,6 +134,31 @@ it('restores guest history only to the owner, then merges one scan on login',asy
  await claimAnonymousResumeResources((await getSession(req()))!,'u');
  session();expect(await readAccess()).toMatchObject({remaining:4,scans:[{id:original.id}]});
 });
+it('restores an authorized guest original after a recheck without exposing another session or revoked source',async()=>{
+ sql.exec("UPDATE sessions SET user_id=NULL;UPDATE resume_documents SET owner_user_id=NULL");
+ session(null);
+ const first=await scan();
+ const parent={id:first.id,fileName:'example.docx',child:false,canCompare:true,rechecks:1};
+ expect((await readAccess()).scans).toEqual([expect.objectContaining(parent)]);
+ const revision=await scan({recheckOf:first.id});
+ const read=async()=> (await readAccess()).scans;
+ expect(await read()).toEqual(expect.arrayContaining([
+   expect.objectContaining({...parent,rechecks:0}),
+   expect.objectContaining({id:revision.id,originalId:first.id,child:true,canCompare:false,rechecks:0})
+ ]));
+ session(null,'different');
+ expect(await read()).toEqual([]);
+ session(null);
+ await addJobDescription(req({jobDescription:'Requirements: SQL'}),String(first.id));
+ expect(await read()).toContainEqual(expect.objectContaining({id:first.id,hasJob:true,canCompare:false,rechecks:0}));
+ sql.prepare("UPDATE analyses SET delete_at='2000-01-01' WHERE id=?").run(String(first.id));
+ const remaining=await read();
+ expect(remaining).toHaveLength(1);
+ expect(remaining[0]).not.toHaveProperty('originalId');
+ sql.exec("UPDATE resume_documents SET status='deleted'");
+ expect((await read())[0].fileName).toBeNull();
+ expect(fetch).not.toHaveBeenCalled();
+});
 it('rechecks do not spend credits or permit a different job',async()=>{
  const original=await scan();
  await expect(scan({recheckOf:original.id,jobDescription:'SQL'})).rejects.toMatchObject({code:'target_locked'});

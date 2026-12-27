@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useSessionState } from '../SessionProvider';
+import {ContinueScan} from './ContinueScan';
 import { scanCost, useScans } from './ScanAccess';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -11,7 +13,10 @@ import { ScanIcon as Icon } from './ScanIcon';
 
 export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
   const router = useRouter();
-  const access = useScans();
+  // Auth creates the guest cookie. Do not check allowance or submit ahead of it.
+  const {status} = useSessionState();
+  const allowance = useScans(status==='ready');
+  const access = status==='failed' ? null : status==='ready' ? allowance : undefined;
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
@@ -87,6 +92,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
       setBusy(false);
     }
   }
+  if (returnVisit && access) return <ContinueScan access={access}/>;
   return (
     <form
       id="resume-upload"
@@ -109,12 +115,6 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
                     ? scanCost(access)
                     : ''}
           </strong>
-          {returnVisit && latest && <>
-            <Link className="entry-latest recent-result" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
-              View my latest scan <Icon name="ArrowUpRight" />
-            </Link>
-            {latest.expires && <small>Available until {new Date(latest.expires).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</small>}
-          </>}
           {unknown ? (
             <button type="button" onClick={() => window.location.reload()}>
               Try again
@@ -123,7 +123,7 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
             <Link href="/support">Contact support</Link>
           ) : exhausted ? (
             access?.v3 && !access.signedIn ?
-            <Link prefetch={false} href="/v1/auth/google/start?return_to=%2Fats-resume-checker">{returnVisit ? 'Sign in to see your monthly free scans' : 'Sign in for up to 5 free scans a month'}</Link> :
+            <Link prefetch={false} href="/v1/auth/google/start?return_to=%2Fats-resume-checker">Sign in for up to 5 free scans a month</Link> :
             <Link href={access?.v3&&!access.paid?'/pricing':access?.member?'/workspace?tab=membership':'/workspace?tab=resume'}>{access?.v3&&!access.paid?'Compare options':access?.member?'Manage membership':'View my scans and access'}</Link>
           ) : null}
         </div>
@@ -252,12 +252,6 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
                   </label>
                 )}
               </div>
-              {file && (
-                <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
-                  {busy ? 'Starting private scan…' : 'Start private scan'}
-                  <Icon name="ArrowRight" />
-                </button>
-              )}
               {error && (
                 <p className="entry-error" role="alert">
                   {error}
@@ -293,20 +287,26 @@ export function ResumeUpload({ targetId = '' }: { targetId?: string }) {
               )}
             </div>
           </div>
+              {file && (
+                <button className="entry-cta" type="submit" disabled={busy || targetState === 'loading'}>
+                  {busy ? 'Starting private scan…' : 'Start private scan'}
+                  <Icon name="ArrowRight" />
+                </button>
+              )}
           <p role="status" className="entry-cost">
             <Icon name="Check" />
             {access && scanCost(access)}
           </p>
         </>
       )}
-      {latest && !returnVisit && (
+      {latest && (
         <Link className="entry-latest" href={'/ats-resume-checker/scan/' + encodeURIComponent(latest.id)}>
           View my latest scan {access?.v3 && latest.expires && '· Available until '+new Date(latest.expires).toLocaleDateString('en-US',{month:'short',day:'numeric'})} <Icon name="ArrowUpRight" />
         </Link>
       )}
-      <a className="entry-example-link" href="#example">
+      {!file&&<a className="entry-example-link" href="#example">
         See a sample scan <Icon name="ArrowDown" />
-      </a>
+      </a>}
     </form>
   );
 }

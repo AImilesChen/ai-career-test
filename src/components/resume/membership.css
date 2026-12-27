@@ -58,3 +58,10 @@
 .atsReview.compactReview .hero:before{max-height:150px;opacity:.66}.atsReview.compactReview .reading{margin-top:38px}
 .atsReview.compactReview .intro h1{font-size:clamp(38px,4vw,58px)}
 @media(max-width:660px){.atsReview .auditGrid{grid-template-columns:1fr}.atsReview.compactReview .heroGrid{padding-top:18px;padding-bottom:54px}.atsReview.compactReview .hero:before{max-height:80px}.atsReview .scanNext .cta,.atsReview .filePick{width:100%;text-align:center}.atsReview.compactReview .reading{margin-top:22px}}
+.atsReview .scan-continue{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}
+.atsReview .scan-continue a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:var(--pine);text-decoration:underline}
+.atsReview .filePick svg{width:20px;height:20px;vertical-align:middle;margin-right:8px}
+.atsReview #revision{scroll-margin-top:28px}
+
+.member-desk .resume-history .task-row .task-actions{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0}
+.resume-history .task-actions a{display:inline-flex;align-items:center;min-height:44px}

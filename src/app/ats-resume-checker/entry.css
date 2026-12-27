@@ -853,3 +853,76 @@ body:has(.ats-entry) .feedback-trigger {
 .entry-access:has(.recent-result) { padding-inline: 0; }
 .entry-access .recent-result + small { font-size: 14px; color: #465f54; }
 .entry-access .recent-result ~ a { margin-top: 10px; font-size: 15px; text-wrap: balance; }
+
+/* Keep the current resume actionable when no new-scan credit is available. */
+.resume-again { text-align:left; font-size:16px; line-height:1.5; }
+.resume-again :is(.resume-recent,.resume-tools,.resume-no-more) {grid-column:1/-1; min-width:0;}
+.resume-again .resume-recent {display:flex;gap:16px;align-items:center;padding-bottom:22px;flex-wrap:wrap}
+.resume-mark {background:var(--mint);border-radius:18px;display:flex;align-items:baseline;padding:15px;color:var(--pine)}
+.resume-mark strong {font-size:34px;letter-spacing:-.05em;line-height:1.3}
+.resume-mark svg {width:32px;height:32px}
+.resume-file-title {flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
+.resume-file-title small {font-weight:700;color:var(--pine);font-size:14px}
+.resume-again .resume-file-title h2 {margin:3px 0;font-size:22px}
+.resume-file-title span,.resume-next span {color:var(--body);font-size:14px}
+.resume-links,.resume-next {display:flex;align-items:center;gap:6px 20px;flex-wrap:wrap}
+.resume-again :is(.resume-links,.resume-next) a {min-height:44px;display:inline-flex;align-items:center;gap:4px;color:var(--pine);text-decoration:underline;text-underline-offset:4px;font-weight:700}
+.resume-again .resume-tools {display:grid;gap:20px;padding:22px 0;border-block:1px solid var(--hair);margin-bottom:6px}
+.resume-again .resume-tools.split {grid-template-columns:repeat(2,minmax(0,1fr))}
+.resume-tools section {min-width:0;display:flex;flex-direction:column;scroll-margin:20px}
+.resume-again .resume-tools h2,.resume-again .resume-no-more h2 {margin:0 0 6px}
+.resume-again :is(.resume-tools,.resume-no-more) p {color:var(--body);margin:0 0 14px;line-height:1.5;font-size:16px}
+.resume-again .resume-tools textarea {resize:vertical;font:inherit;padding:14px;min-height:120px;border:1px solid #9bbda9;border-radius:14px;flex:1;width:100%;background:white}
+.resume-again .filePick {flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;color:var(--pine);font-weight:750;text-align:center;overflow-wrap:anywhere;padding:20px;min-height:128px;border-radius:16px;border:2px dashed #8fb89a;background:#f3f8ee}
+.resume-again .filePick svg {width:36px;height:36px}
+.resume-again .filePick:hover {background:#e9f3e3}
+.resume-again .filePick:focus-within {outline:3px solid var(--pine);outline-offset:3px}
+.resume-again .resume-tools .entry-error {color:#922f19;grid-column:1/-1}
+.resume-again .resume-next {gap:0 12px;padding:4px 0}
+.resume-again .resume-no-more {background:var(--mint);padding:20px;border-radius:16px;margin-bottom:10px}
+.resume-again .entry-example-link {grid-column:2;grid-row:auto;align-self:center}
+.resume-again .resume-context {grid-column:1/-1;font-size:15px;color:var(--body);padding-bottom:12px}
+.ats-entry .resume-again button:disabled {cursor:default}
+.resume-again .resume-tools:not(.split) button.entry-cta {width:fit-content;align-self:flex-start}
+.resume-again .resume-tools.split section p {min-height:3em}
+@media(min-width:1050px){.resume-again .resume-tools.split section p {min-height:1.5em}}
+.ats-entry .resume-again .entry-cta {font-size:17px;min-height:50px}
+@media(max-width:780px){
+ .resume-again .resume-tools.split {grid-template-columns:1fr}
+ .resume-again .resume-tools.split section p {min-height:0}
+ .resume-again .resume-tools:not(.split) button.entry-cta {width:100%}
+ .resume-again .resume-recent {gap:6px 12px;padding-bottom:10px}
+ .resume-again .resume-mark {padding:10px;border-radius:14px}
+ .resume-again .resume-mark strong {font-size:26px}
+ .resume-again .resume-file-title {flex:1 1 150px}
+ .resume-again .resume-file-title h2 {font-size:17px}
+ .resume-again .resume-links {width:100%;gap:0 14px;font-size:14px}
+ .resume-again .resume-tools {padding:16px 0;gap:22px}
+ .resume-again .filePick {min-height:90px;padding:14px}
+ .resume-again .filePick svg {width:24px;height:24px}
+ .resume-again .resume-tools textarea {min-height:98px;height:98px;flex:auto}
+ .ats-entry .resume-again .entry-cta {width:100%;padding:12px 10px}
+}
+
+
+.entry-form>button.entry-cta[type=submit]{grid-column:2;grid-row:2;width:auto;min-width:210px;margin:6px 0;align-self:center}
+.entry-form>button[type=submit]~.entry-cost{grid-column:1;grid-row:2;align-self:center}
+.resume-options{display:flex;flex-wrap:wrap;gap:16px;grid-column:1/-1}
+.resume-again .resume-options button.entry-cta{flex:1;margin:0}
+.resume-again .resume-options button+button.entry-cta{background:#fffefa;color:#006848;border:1px solid #75a28a}
+.resume-again .resume-options button[aria-expanded=true]{outline:2px solid #006848;outline-offset:3px}
+.resume-again .resume-tools section{grid-column:1/-1}
+.resume-again .resume-mark{position:relative;isolation:isolate;border-radius:50%;width:78px;height:78px;display:grid;place-content:center;text-align:center;padding:0}
+.resume-again .resume-mark:before{content:'';inset:6px;background:#fffefa;border-radius:50%;z-index:-1;position:absolute}
+.resume-again .resume-mark strong{line-height:1;font-size:28px}
+.resume-again .resume-mark small{font-size:12px}
+@media(max-width:780px){
+.entry-form>button.entry-cta[type=submit],.entry-form>button[type=submit]~.entry-cost{grid-column:1/-1;grid-row:auto;width:100%}
+.resume-options{flex-direction:column}
+.resume-again .resume-file-title{flex-basis:140px}
+.resume-again .resume-links{width:100%}
+.resume-again .resume-links a:first-child{border:1px solid #75a28a;border-radius:44px;width:100%;justify-content:center;text-decoration:none}
+}
+.resume-again .resume-tools section[hidden]{display:none}
+
+@media(max-width:780px){.entry-form>button.entry-cta[type=submit]{margin-top:16px}}

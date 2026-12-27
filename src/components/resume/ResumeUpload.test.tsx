@@ -1,9 +1,11 @@
 import { beforeEach, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {useSessionState} from '../SessionProvider';
 import { useScans } from './ScanAccess';
 import { resumeApi } from '@/lib/resume-api';
 import { ResumeUpload } from './ResumeUpload';
 
+vi.mock('../SessionProvider',()=>({useSessionState:vi.fn()}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('./ScanAccess', async (source) => ({
   ...(await source<typeof import('./ScanAccess')>()),
@@ -18,6 +20,7 @@ const access = { free: false, paid: true, remaining: 6, scans: [{ id: 'old', cre
 const pdf = new File(['private'], 'sample.pdf', { type: 'application/pdf' });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(useSessionState).mockReturnValue({session:null,status:'ready',setSession:vi.fn()});
   vi.mocked(useScans).mockReturnValue(access);
 });
 it.each([
@@ -78,4 +81,54 @@ it('leaves manual input intact while the saved job is loading', async () => {
   } finally {
     get.mockRestore();
   }
+});
+
+const original={id:'original',fileName:'One.docx',score:87,created:'',expires:'',canCompare:true,rechecks:1};
+const child={...original,id:'revision',fileName:'Two.docx',originalId:original.id,child:true,canCompare:false,rechecks:0};
+const guest={v3:true,signedIn:false,paid:false,free:false,remaining:0,scans:[original]};
+it('retains actionable comparison and a recheck after the guest scan is used',async()=>{
+  vi.mocked(useScans).mockReturnValue(guest);
+  render(<ResumeUpload/>);
+  expect(screen.getByText('One.docx')).toBeInTheDocument();
+  expect(screen.getByLabelText('Job description')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Add a job'));
+  fireEvent.change(screen.getByLabelText('Job description'),{target:{value:'SQL role'}});
+  fireEvent.click(screen.getByText('Recheck for free'));
+  expect(screen.getByLabelText('Choose revised PDF or DOCX')).toBeVisible();
+  fireEvent.click(screen.getByText('Add a job'));
+  expect(screen.getByLabelText('Job description')).toHaveValue('SQL role');
+  fireEvent.click(screen.getByText('Recheck for free'));
+  expect(screen.getByLabelText('Job description')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Choose a PDF or DOCX')).toBeNull();
+  vi.mocked(resumeApi.createScan).mockRejectedValue(new Error('Retry'));
+  fireEvent.change(screen.getByLabelText('Choose revised PDF or DOCX'),{target:{files:[pdf]}});
+  fireEvent.click(screen.getByText('Recheck now'));
+  await screen.findByText('Retry');
+  expect(resumeApi.createScan).toHaveBeenCalledWith(pdf,'',expect.any(String),'original');
+});
+it('returns to the correct original from a guest revision and does not grant another recheck',()=>{
+  vi.mocked(useScans).mockReturnValue({...guest,scans:[child,{...original,rechecks:0}]});
+  render(<ResumeUpload/>);
+  expect(screen.getByText('View original')).toHaveAttribute('href','/ats-resume-checker/scan/original');
+  expect(screen.getByLabelText('Job description')).toBeInTheDocument();
+  expect(screen.queryByText('Recheck for free')).toBeNull();
+  expect(screen.queryByText('Choose revised PDF or DOCX')).toBeNull();
+});
+it('does not offer a stale original or a comparison on an orphaned recheck',()=>{
+  vi.mocked(useScans).mockReturnValue({...guest,scans:[{...child,originalId:undefined}]});
+  render(<ResumeUpload/>);
+  expect(screen.queryByText('View original')).toBeNull();
+  expect(screen.queryByLabelText('Job description')).toBeNull();
+  expect(screen.getByText('Sign in for a new scan')).toBeInTheDocument();
+});
+
+it('waits for the guest session before allowing an upload',()=>{
+  vi.mocked(useSessionState).mockReturnValue({status:'loading',session:null,setSession:vi.fn()});
+  const view=render(<ResumeUpload/>);
+  expect(useScans).toHaveBeenCalledWith(false);
+  expect(screen.queryByLabelText('Choose a PDF or DOCX')).toBeNull();
+  vi.mocked(useSessionState).mockReturnValue({status:'ready',session:null,setSession:vi.fn()});
+  view.rerender(<ResumeUpload/>);
+  expect(useScans).toHaveBeenCalledWith(true);
+  expect(screen.getByLabelText('Choose a PDF or DOCX')).toBeInTheDocument();
 });

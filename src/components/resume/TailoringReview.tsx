@@ -1,5 +1,6 @@
 'use client';
 
+import {ReviewEdits,includedExports} from './ReviewWorkspace';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@/lib/api';
@@ -140,6 +141,8 @@ export function TailoringReview({ scanId }: { scanId: string }) {
   </div></main>;
   if (set.status !== 'ready') { const revoked = set.status === 'entitlement_revoked'; return <main id="main" className="resume-v5-page"><section className="resume-v5-state is-locked"><span className="resume-v5-state-icon">{revoked ? '⊘' : '0'}</span><p className="resume-v5-overline">{revoked ? 'Access revoked' : 'Quota exhausted'}</p><h1>{revoked ? 'Resume Direction Pack access is unavailable' : 'No tailoring uses remain'}</h1><p>{revoked ? 'This entitlement may have been refunded or revoked. No suggestions or versions are available.' : 'The Pack includes 3 finite tailoring uses and usage does not automatically reset.'}</p><div className="resume-v5-actions"><Link className="btn btn-secondary" href={`/ats-resume-checker/scan/${encodeURIComponent(scanId)}`}>Back to evidence</Link><Link className="btn btn-quiet" href="/pricing">Review Pack access</Link></div></section></main>; }
 
+  if(set.usage?.exportLimit===includedExports && set.suggestions.length && set.scanId===scanId)
+    return <ReviewEdits key={set.id} data={set} busy={busy} decide={decide} feedback={error&&<p role="alert">{error.message}</p>}/>;
   return <main id="main" className="resume-v5-page"><div className="shell resume-v5-tailor">
     <header className="resume-v5-work-header"><div><p className="resume-v5-kicker">Resume tailoring</p><h1>Recommended rewrites</h1><p>Accept only claims supported by your source resume. This tool cannot add facts.</p>{set.generation?.provider === 'DeepSeek' && <p className="resume-v5-ai-badge">AI-generated · verified against your resume</p>}<p className="resume-v5-review-progress" role="status">{counts.reviewed} of {counts.total} reviewed · {counts.pending} pending</p></div>{set.versionId && <div className="resume-v5-version-action">{counts.pending === 0 ? <Link className="btn btn-primary" href={`/ats-resume-checker/scan/${encodeURIComponent(scanId)}/versions/${encodeURIComponent(set.versionId)}`}>Create tailored resume</Link> : <small>Review {counts.pending} pending {counts.pending === 1 ? 'suggestion' : 'suggestions'} to create your tailored resume.</small>}</div>}</header>
     {error && <div className="resume-v5-alert is-error" role="alert"><strong>{error.status === 409 ? 'Decision already recorded' : error.status === 403 ? 'Access revoked' : 'Decision not saved'}</strong><span>{error.message}</span></div>}

@@ -1,15 +1,21 @@
 'use client';
 
+import './scan-family.css';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+export type ScanSummary = {
+  id:string; created:string; expires:string; version?:string|null;
+  fileName?:string|null; score?:number; originalId?:string; child?:boolean;
+  canCompare?:boolean; hasJob?:boolean; rechecks?:number;
+};
 export type ScanAccess = {
   v3?:boolean;member?:boolean;signedIn?:boolean;resets?:string;
   paid: boolean; free: boolean; review?: boolean; remaining?: number; edits?: number;
-  scans: Array<{id: string; created: string; expires: string; version?: string}>;
+  scans: ScanSummary[];
 };
 const key = 'career:scan-return';
-const scanPath = (id: string) => '/ats-resume-checker/scan/' + encodeURIComponent(id);
+export const scanPath = (id: string) => '/ats-resume-checker/scan/' + encodeURIComponent(id);
 
 export function useScans(enabled = true) {
   const [access, setAccess] = useState<ScanAccess | null>();
@@ -28,17 +34,27 @@ export function useScans(enabled = true) {
 
 export function ScanHistory({access}: {access: ScanAccess | null | undefined}) {
   if (!access) return access === null ? <p role="alert">Scan history unavailable. Refresh to try again.</p> : null;
-  return <section className="task-list">
+  const roots=new Map(access.scans.filter(s=>!s.child).map(s=>[s.id,s]));
+  const grouped=new Map<string,ScanSummary[]>();
+  for(const scan of access.scans){
+    const parent=scan.child&&scan.originalId?roots.get(scan.originalId):undefined;
+    const root=parent||scan;
+    if(!grouped.has(root.id))grouped.set(root.id,[root]);
+    if(parent)grouped.get(parent.id)?.push(scan);
+  }
+  return <section className="task-list resume-history" data-clarity-mask="true">
     <div className="task-row"><div><strong>Resume checker</strong>
-      <small>{scanCost(access)}</small></div><Link className="btn btn-secondary" href="/ats-resume-checker">Check a resume</Link></div>
-    {access.scans.map((scan, index) => <div key={scan.id} className="task-row">
-      <div><strong>Scan · {new Date(scan.created).toLocaleString('en-US')}</strong>
+      <small>{scanCost(access)}</small></div><Link className="btn btn-secondary" href="/ats-resume-checker">{access.v3 && !access.remaining ? 'Resume checker tools' : 'Check a resume'}</Link></div>
+    {Array.from(grouped.values()).map(group=><div key={group[0].id} className="scanFamily">{group.map(scan => <div key={scan.id} className="task-row">
+      <div><strong style={{overflowWrap:'anywhere'}}>{scan.fileName || 'Resume'} · {scan.child?'Recheck':'Original'}{typeof scan.score==='number' && ` · ${scan.score}/100`}</strong>
+        <small>{new Date(scan.created).toLocaleString('en-US')}</small>
         <small>Available until {new Date(scan.expires).toLocaleDateString('en-US')}</small></div>
       <div className="task-actions">
-        <Link className="text-link" href={scanPath(scan.id)}>View diagnosis{index === 0 ? ' · latest' : ''}</Link>
+         {scan.child && scan.originalId && roots.has(scan.originalId) && <Link className="text-link" href={scanPath(scan.originalId)}>View original</Link>}
+        <Link className="text-link" href={scanPath(scan.id)}>{scan.child?'View recheck':'View diagnosis'}{scan.id===access.scans[0]?.id ? ' · latest' : ''}</Link>
         {scan.version && <Link className="text-link" href={scanPath(scan.id) + '/versions/' + encodeURIComponent(scan.version)}>Latest version</Link>}
       </div>
-    </div>)}
+    </div>)}</div>)}
   </section>;
 }
 
@@ -47,6 +63,7 @@ export function scanCost(access: ScanAccess) {
     const reset=access.resets?new Date(access.resets).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'';
     if(access.member)return `Career Pro · ${access.remaining} scans and ${access.edits} edits remaining · Period ends ${reset} UTC`;
     if(!access.paid && access.signedIn)return `${access.remaining} of 5 free scans left · Resets ${reset} UTC`;
+    if(!access.signedIn && access.free)return '1 free guest scan · Sign in for 5 per month, including this scan.';
     if(!access.signedIn&&!access.free)return access.scans.length ? 'Your free resume review is ready.' : 'You’ve used your guest scan.';
   }
   if (access.paid) return access.remaining ? 'This scan uses 1 credit · ' + access.remaining + ' remaining.' : 'No complete scan credits remaining.';

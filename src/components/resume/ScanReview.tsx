@@ -3,34 +3,18 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { resumeApi, type EvidenceItem, type ResumeScan } from '@/lib/resume-api';
+import { Source } from './ScanSource';
+import { type EvidenceItem, type ResumeScan } from '@/lib/resume-api';
 import { useSessionState } from '../SessionProvider';
 import { ScanIcon as Icon } from './ScanIcon';
-import { FreeReview } from './FreeReview';
+import { ResumeResult } from './ResumeResult';
 import { ScanPurchase } from './ScanPurchase';
-import type { ScanAccess } from './ScanAccess';
+import { type ScanAccess } from './ScanAccess';
+import { display } from './review-advice';
 import './scan-review.css';
+import './review-details.css';
 
 type View = 'menu' | 'score' | 'pack' | 'job' | 'resume' | 'excerpt';
-const terms: Record<string, string> = {
-  sql: 'SQL',
-  'power bi': 'Power BI',
-  'amazon web services': 'Amazon Web Services',
-  'sql server': 'SQL Server',
-  postgresql: 'PostgreSQL',
-  javascript: 'JavaScript',
-  'node.js': 'Node.js',
-  typescript: 'TypeScript',
-  'c++': 'C++',
-  'c#': 'C#',
-  sap: 'SAP',
-  quickbooks: 'QuickBooks',
-  autocad: 'AutoCAD',
-  'microsoft word': 'Microsoft Word',
-};
-function display(item: EvidenceItem) {
-  return terms[item.label] || item.label.replace(/^[a-z]/, (c) => c.toUpperCase());
-}
 function advice(item: EvidenceItem) {
   const name = display(item);
   if (item.state === 'missing_evidence')
@@ -41,50 +25,6 @@ function advice(item: EvidenceItem) {
     return 'If you’ve used ' + name + ' on a project, add one example of what you did.';
   return name + ' — ' + item.rationale;
 }
-function Source({ id, part, item }: { id: string; part: 'resume' | 'job'; item?: EvidenceItem }) {
-  const [text, setText] = useState<string | null>();
-  useEffect(() => {
-    let active = true;
-    resumeApi
-      .getScanSource(id, part)
-      .then((value) => {
-        if (!active) return;
-        if (!item) {
-          setText(value);
-          return;
-        }
-        const lines = value
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const excerpts = item.resumeSpanIds?.flatMap((span) => {
-          const index = /^span-(\d+)$/.exec(span);
-          return index && lines[Number(index[1]) - 1] ? [lines[Number(index[1]) - 1]] : [];
-        });
-        setText(excerpts?.join('\n\n') || null);
-      })
-      .catch(() => {
-        if (active) setText(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [id, item, part]);
-  return (
-    <>
-      <h2 id="scan-dialog">{item ? display(item) : part === 'job' ? 'Job description' : 'Resume text'}</h2>
-      {text ? (
-        <div data-clarity-mask="true" className="source">
-          {text}
-        </div>
-      ) : text === null ? (
-        <p role="alert">This source is unavailable. Your saved results are unchanged.</p>
-      ) : (
-        <p role="status">Loading…</p>
-      )}
-    </>
-  );
-}
 function requirementStatus(item: EvidenceItem) {
   if (item.state === 'supported') return 'Supported';
   if (item.state === 'ambiguous') return 'Needs detail';
@@ -92,25 +32,32 @@ function requirementStatus(item: EvidenceItem) {
   return 'Not found';
 }
 
-export function ScanReview({
-  scan,
-  access,
-  actions,
-  legacy,
-  management,
-}: {
+type Props = {
   scan: ResumeScan;
   access: ScanAccess | null | undefined;
   actions: ReactNode;
   legacy: ReactNode;
   management: ReactNode;
-}) {
+};
+export function ScanReview(props: Props) {
+  const { scan, access } = props;
+  if (scan.scoreKind === 'structure' && scan.recheck) {
+    if (access === undefined)
+      return (
+        <main id="main" role="status">
+          Loading review…
+        </main>
+      );
+    if (access?.v3) return <ResumeResult key={scan.id} {...props} access={access} />;
+  }
+  return <SavedReview {...props} />;
+}
+function SavedReview({ scan, access, actions, legacy, management }: Props) {
   const { session } = useSessionState();
   const [view, setView] = useState<View>();
   const [excerpt, setExcerpt] = useState<EvidenceItem>();
   const dialog = useRef<HTMLDialogElement>(null);
   const modern = scan.scoreKind === 'structure';
-  const enhanced=!!access?.v3 && modern && !!scan.recheck;
   const job = scan.jobDescriptionStatus === 'AVAILABLE';
   const rows = scan.evidence || [];
   const required = rows.filter((r) => r.importance === 'required' && r.kind === 'skill');
@@ -134,7 +81,7 @@ export function ScanReview({
   const description = !modern ? (
     'Your saved scan and its original findings.'
   ) : !job ? (
-    enhanced && scan.structure ? `We found ${scan.structure.sections.length} sections and ${scan.structure.bullets} bullet points. Your score measures resume structure only.` : 'A structure review without a target job.'
+    'A structure review without a target job.'
   ) : required.length ? (
     <>
       Your resume shows experience with{' '}
@@ -159,20 +106,25 @@ export function ScanReview({
     const el = dialog.current;
     if (view && el && !el.open) el.showModal();
   }, [view]);
+
   const nav = (
     <>
       <a href="#overview" onClick={close}>
         Overview
       </a>
-      <a href="#resume-evidence-map" onClick={close}>
+      <a href={'#resume-evidence-map'} onClick={close}>
         {job ? 'Job requirements' : 'Diagnostics'}
       </a>
       <a href="#sample" onClick={close}>
-        {enhanced?'Score details':'Sample edit'}
+        {'Sample edit'}
       </a>
     </>
   );
-  const purchase = access?.v3 ? <Link className="cta" href="/pricing">Compare plans <Icon name="ArrowRight"/></Link> : (
+  const purchase = access?.v3 ? (
+    <Link className="cta" href="/pricing">
+      Compare plans <Icon name="ArrowRight" />
+    </Link>
+  ) : (
     <button className="cta" onClick={() => setView('pack')}>
       Tailor my resume{session && !session.user ? ' · $19.99' : ''}
       <Icon name="ArrowRight" />
@@ -180,7 +132,7 @@ export function ScanReview({
   );
   const version = access?.scans.find((r) => r.id === scan.id)?.version;
   return (
-    <main id="main" className={enhanced?'atsReview compactReview':'atsReview'} data-clarity-mask="true">
+    <main id="main" className={'atsReview'} data-clarity-mask="true">
       <div className="hero" id="overview">
         <header className="wrap">
           <Link className="logo" href="/">
@@ -262,9 +214,7 @@ export function ScanReview({
             </div>
           </section>
           <div className="actions">
-            {enhanced && free ? <>
-              <a className="cta" href={!job && !scan.recheck?.child?'#compare-job':'#resume-evidence-map'}>{!job && !scan.recheck?.child?'Compare with a job':'Review findings'} <Icon name="ArrowDown"/></a>
-              <a href="#sample">See score details</a></> : free ? (
+            {free ? (
               purchase
             ) : access?.review ? (
               <p>
@@ -279,7 +229,7 @@ export function ScanReview({
             ) : (
               <p>Checking access…</p>
             )}
-            {free && !enhanced && (
+            {free && (
               <a href="#sample">
                 See a sample edit <Icon name="ArrowDown" />
               </a>
@@ -310,54 +260,59 @@ export function ScanReview({
             </div>
           ))}
           {modern
-            ? sorted.map((r, i) => (
-                <details key={r.id} open={i === 0}>
-                  <summary>
-                    <strong>{display(r)}</strong>
-                    <span
-                      className={
-                        'status ' + (r.state === 'supported' ? '' : r.importance === 'preferred' ? 's4' : 's0')
-                      }
-                    >
-                      <Icon
-                        name={r.state === 'supported' ? 'Check' : r.state === 'ambiguous' ? 'Pencil' : 'Minus'}
-                      />
-                      {requirementStatus(r)}
-                    </span>
-                    <Icon name="ChevronDown" />
-                  </summary>
-                  <div className="note">
-                    <p>
-                      <b>
-                        {r.importance === 'preferred'
-                          ? 'Preferred · '
-                          : r.importance === 'required'
-                            ? 'Required · '
-                            : ''}
-                      </b>
-                      {r.rationale}
-                    </p>
-                    {!!r.resumeSpanIds?.length && (
-                      <button
-                        className="text"
-                        onClick={() => {
-                          setExcerpt(r);
-                          setView('excerpt');
-                        }}
+            ? sorted.map((r, i) => {
+                return (
+                  <details key={r.id} open={i === 0}>
+                    <summary>
+                      <strong>{display(r)}</strong>
+                      <span
+                        className={
+                          'status ' +
+                          (r.state === 'supported' ? '' : r.importance === 'preferred' ? 's4' : 's0')
+                        }
                       >
-                        View source <Icon name="DocumentText" />
-                      </button>
-                    )}
-                  </div>
-                </details>
-              ))
+                        <Icon
+                          name={
+                            r.state === 'supported' ? 'Check' : r.state === 'ambiguous' ? 'Pencil' : 'Minus'
+                          }
+                        />
+                        {requirementStatus(r)}
+                      </span>
+                      <Icon name="ChevronDown" />
+                    </summary>
+                    <div className="note">
+                      <p>
+                        <b>
+                          {r.importance === 'preferred'
+                            ? 'Preferred · '
+                            : r.importance === 'required'
+                              ? 'Required · '
+                              : ''}
+                        </b>
+                        {r.rationale}
+                      </p>
+                      {!!r.resumeSpanIds?.length && (
+                        <button
+                          className="text"
+                          onClick={() => {
+                            setExcerpt(r);
+                            setView('excerpt');
+                          }}
+                        >
+                          View source <Icon name="DocumentText" />
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                );
+              })
             : legacy}
-          {enhanced && !job && !scan.issues?.length && <p>No missing-section or contact warnings. See the breakdown for ways to improve clarity.</p>}
-          {modern && (!enhanced||job) && !rows.length && !scan.issues?.length && (
+
+          {modern && !rows.length && !scan.issues?.length && (
             <p>{job ? 'No job requirements to display.' : 'No structural issues flagged.'}</p>
           )}
         </section>
-        {enhanced ? <FreeReview scan={scan} paid={!!paid}/> : <section id="sample">
+        <section id="sample">
           <h2>Sample edit</h2>
           <p>Example only. Keep your own facts and figures.</p>
           <div className="edits">
@@ -375,7 +330,7 @@ export function ScanReview({
               Back to my review
             </a>
           ) : null}
-        </section>}
+        </section>
         {management}
       </div>
       <footer className="wrap">
@@ -399,7 +354,7 @@ export function ScanReview({
           My scans
         </Link>
         <Link className="text" href="/ats-resume-checker">
-          New scan
+          {access?.v3 && !access.remaining ? 'Resume checker' : 'New scan'}
         </Link>
       </footer>
       <dialog
@@ -422,7 +377,7 @@ export function ScanReview({
             <h2 id="scan-dialog">{modern ? 'Resume structure' : 'Saved diagnostic'}</h2>
             <p>
               {modern
-                ? 'Based on detected sections, email, bullet points and measurable results.'
+                ? 'Based on detected sections, email, bullet points and selected number formats.'
                 : 'This scan retains its original score.'}{' '}
               This is not an employer’s ATS score or a prediction of interview chances.
             </p>

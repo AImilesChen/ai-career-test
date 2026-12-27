@@ -354,6 +354,9 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
       /\b(?:another team|other teams?|my colleagues?|partner teams?|their team|vendor)\b/i.test(s)
     )
       why = 'Confirm which work you personally performed.';
+    else if (n.kind === 'degree' && n.review && l.section === 'education')
+      why =
+        'The degree level appears in Education. Check the field of study, completion status and any accepted alternatives in the posting.';
     else if (n.review) why = 'Check the full condition, including alternatives and qualifications.';
     else if (n.kind === 'tenure') {
       const amount = years(s);
@@ -408,6 +411,25 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
   if (good.length)
     return result('ambiguous', 'Conflicting evidence. Verify your experience before using this claim.', good);
   if (uncertain.length) return result('ambiguous', reason, uncertain);
+  // Employment dates establish a possible time window only. Never add overlapping roles,
+  // infer continuous work, or treat a job's duration as time spent using a tool.
+  if (n.kind === 'tenure' && !denial) {
+    const dates = lines.filter(
+      (l) =>
+        l.section === 'experience' &&
+        /\b(?:19|20)\d{2}\s*(?:[-–—]|to)\s*(?:(?:[a-z]{3,9}\.?[ ,]+)?(?:19|20)\d{2}|present|current|now)\b/i.test(
+          l.text,
+        ) &&
+        !disputed.test(l.text) &&
+        !training.test(l.text),
+    );
+    if (dates.length)
+      return result(
+        'ambiguous',
+        'Employment dates were found, but they do not establish how long you did the required work.',
+        dates.map((l) => l.id),
+      );
+  }
   return result(
     'missing_evidence',
     denial
@@ -453,7 +475,9 @@ export function matchJobEvidence(
       section = head;
       if (!text.includes(':')) continue;
     }
-    if (contact.test(text) || text.length > 700) continue;
+    // A pair of years can look like a telephone number to the contact filter.
+    const datedRole = section === 'experience' && /^(?:19|20)\d{2}\s*-\s*(?:19|20)\d{2}$/.test(text);
+    if ((!datedRole && contact.test(text)) || text.length > 700) continue;
     const skills = mentions(text, extra);
     lines.push({ id: 'span-' + (i + 1), text, section, skills });
   }

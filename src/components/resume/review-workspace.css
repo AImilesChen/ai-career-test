@@ -1,0 +1,152 @@
+.workP2 .workGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(355px, 1fr);
+  align-items: start;
+  gap: 26px;
+  margin-bottom: 40px;
+}
+.workP2 .deskPaper,
+.workP2 .workPanel {
+  padding: 26px;
+}
+.workP2 .deskPaper blockquote {
+  border: none;
+  color: #43574a;
+  padding: 20px;
+  line-height: 1.7;
+}
+.workP2 .deskPaper blockquote.selected {
+  background: #e4f2df;
+  border-left: 3px solid var(--g);
+  color: var(--ink);
+}
+.workP2 .titlebar > div {
+  max-width: 100%;
+}
+.workP2 .workPanel p {
+  margin: 16px 0;
+}
+.workP2 .workPanel b {
+  display: block;
+  color: var(--g);
+  margin-bottom: 6px;
+}
+.workP2 .workPanel .pairChoice {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.workP2 .pairChoice button {
+  padding: 8px;
+  font-size: 15px;
+}
+.workP2 .workNav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  font-size: 15px;
+}
+.workP2 .workPanel label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workP2 select {
+  font: inherit;
+  color: inherit;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #abc5b5;
+  min-width: 0;
+}
+.workP2 .workFormat {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 12px;
+  cursor: pointer;
+  accent-color: var(--g);
+}
+.workP2 .workFormat:has(:checked) {
+  border-color: var(--g);
+  background: var(--mint);
+}
+.workP2 .workFormat span {
+  margin-left: auto;
+  font-size: 14px;
+}
+.workP2 .resume-v5-preview-pages svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  stroke: none;
+  fill: initial;
+}
+.workP2 .resume-v5-final-preview {
+  padding: 0;
+  box-shadow: none;
+  border: none;
+}
+.workP2 .source {
+  white-space: pre-wrap;
+}
+.workP2 .workPreview {
+  width: min(96%, 820px);
+  padding-top: 48px;
+}
+.workP2 .workPanel details {
+  margin-top: 18px;
+}
+@media (max-width: 760px) {
+  .workP2 .workGrid {
+    display: block;
+  }
+  .workP2 .deskPaper {
+    display: none;
+  }
+  .workP2 .workPanel {
+    padding: 18px;
+  }
+  .workP2 .mobileOnly {
+    margin-bottom: 12px;
+  }
+  .workP2 .workPanel .pairChoice button {
+    font-size: 14px;
+  }
+  .workP2 .top a:not(.logo) {
+    font-size: 14px;
+  }
+}
+body:has(.workP2) :is(.workspace-mobile-nav, .site-nav5) {
+  display: none;
+}
+.workP2 .workPanel .wide {
+  margin-top: 18px;
+}
+.workP2 .workPanel .workFormat {
+  margin-top: 12px;
+}
+.workP2 .workPanel .workNav {
+  margin-bottom: 14px;
+}
+.workP2 .workPanel .outline {
+  padding: 8px 14px;
+}
+.workP2 .workPanel summary:after {
+  content: '+';
+  margin-left: auto;
+}
+.workP2 .workPanel details[open] summary:after {
+  content: '−';
+}
+@media (max-width: 370px) {
+  .workP2 .top a:not(.logo) {
+    font-size: 12px;
+  }
+  .workP2 .top > div {
+    gap: 6px;
+  }
+}

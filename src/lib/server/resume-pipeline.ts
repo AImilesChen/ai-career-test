@@ -1,9 +1,11 @@
 import { RESUME_PAGE_SIZE, RESUME_TEMPLATE_THEMES, type ResumeTemplate, type ResumeTemplateTheme } from '@/lib/resume-templates';
 import { PDFDocument, PDFHexString, PDFName, StandardFonts, beginText, endText, moveText, setFontAndSize, showText, type PDFFont, type PDFPage, rgb } from 'pdf-lib';
-import { gunzipSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { gunzipSync, strToU8, unzipSync, zipSync } from 'fflate';
 import { extractResumePdf, sectionName } from './ats-document';
 import { matchJobEvidence, type Requirement, type Evidence } from './ats-evidence';
 export type { Requirement, Evidence, EvidenceState } from './ats-evidence';
+import { inspectWriting } from '../resume-writing';
+import { wordParagraphs } from './docx-text';
 import { env } from './env';
 import { SUPPORTED_RESUME_FONT_CHUNKS } from './resume-font-chunks';
 
@@ -25,12 +27,7 @@ export function extractDocxText(bytes: Uint8Array): string {
   try { files = unzipSync(bytes); } catch { throw new Error('docx_archive_invalid'); }
   const document = files['word/document.xml'];
   if (!document) throw new Error('docx_document_missing');
-  const xml = strFromU8(document);
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('docx_unsafe_xml');
-  const text = normalize(xml
-    .replace(/<w:tab\s*\/>/g, '\t').replace(/<w:br\s*\/>/g, '\n')
-    .replace(/<\/w:(?:p|tr)>/g, '\n').replace(/<\/w:tc>/g, ' ').replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
+  const text = normalize(wordParagraphs(files));
   if (!text) throw new Error('resume_has_no_extractable_text');
   if (text.length > MAX_PARSED_CHARS) throw new Error('resume_text_too_large');
   return text;
@@ -48,7 +45,7 @@ export function buildDiagnostic(text: string) {
   if (!contact.email && !contact.phone) issues.push({ code: 'contact_not_detected', severity: 'warning', message: 'No email or phone number was detected.' });
   if (lower.length < 300) issues.push({ code: 'limited_detail', severity: 'info', message: 'The resume contains limited extractable detail.' });
   const score = Math.max(0, Math.min(100, 35 + sections.length * 8 + (contact.email ? 8 : 0) + Math.min(12, bullets * 2) + Math.min(12, quantified * 4)));
-  return { rulesVersion: 'ats-d-v3.0', scoreKind: 'structure', score, sections, metrics: { characters: text.length, words: words(text).length, bullets, quantifiedStatements: quantified }, contactDetected: contact, issues };
+  return { writing: inspectWriting(text), rulesVersion: 'ats-d-v3.0', scoreKind: 'structure', score, sections, metrics: { characters: text.length, words: words(text).length, bullets, quantifiedStatements: quantified }, contactDetected: contact, issues };
 }
 
 export function mapEvidence(resume: string, jd: string): { requirements: Requirement[]; evidence: Evidence[] } {
@@ -123,7 +120,7 @@ export function buildDocx(text: string, template: ExportTemplate): Uint8Array {
   return zipSync({
     '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
-    'word/document.xml': strToU8(`${templateMarker}${docxXml(text)}`),
+    'word/document.xml': strToU8(`${docxXml(text)}${templateMarker}`),
   }, { level: 6 });
 }
 

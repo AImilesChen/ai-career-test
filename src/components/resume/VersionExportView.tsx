@@ -1,5 +1,6 @@
 'use client';
 
+import {ReviewWorkspace,includedExports} from './ReviewWorkspace';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
@@ -36,6 +37,8 @@ function ExportState({ result }: { result: ResumeExport }) {
 export function VersionExportView({ scanId, versionId }: { scanId: string; versionId: string }) {
   const [version, setVersion] = useState<ResumeVersion | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [checkedScore,showScore]=useState<number>();
+  const [format,pickFormat]=useState<ExportFormat>('pdf');
   const [template, setTemplate] = useState<ResumeTemplate>('modern');
   const [templateBrowserOpen, setTemplateBrowserOpen] = useState(false);
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('professional');
@@ -66,7 +69,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
     requestAnimationFrame(() => templateTriggerRef.current?.focus());
   }
   function openTemplateBrowser(trigger: HTMLButtonElement) { templateTriggerRef.current = trigger; setTemplateBrowserOpen(true); }
-  async function rescan() { setBusy('rescan'); try { const result = await resumeApi.rescanVersion(versionId, requestKey()); setVersion((current) => current ? { ...current, ...result, sourceText: result.sourceText ?? current.sourceText, acceptedText: result.acceptedText ?? current.acceptedText } : result); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Re-scan failed.', 0, 'network_error')); } finally { setBusy(''); } }
+  async function rescan() { setBusy('rescan'); try { const result = await resumeApi.rescanVersion(versionId, requestKey()); showScore(result.reviewScore); setVersion((current) => current ? { ...current, ...result, sourceText: result.sourceText ?? current.sourceText, acceptedText: result.acceptedText ?? current.acceptedText } : result); setError(null); } catch (caught) { setError(caught instanceof ApiError ? caught : new ApiError('Re-scan failed.', 0, 'network_error')); } finally { setBusy(''); } }
   async function recoverExport(format: ExportFormat, idempotencyKey: string, originalError?: ApiError) {
     setCheckingFormat(format);
     try {
@@ -123,6 +126,43 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
   const selectedTemplate = templates.find((item) => item.key === template) ?? templates[0];
   const visibleTemplates = templateFilter === 'all' ? templates : templates.filter((item) => templateCategories[item.key] === templateFilter);
 
+  const failures=<>          {(['pdf', 'docx'] as const).map((format) => {
+            const exportError = exportErrors[format];
+            if (!exportError) return null;
+            const recovery = exportRecoveries[format];
+            const requestId = exportRequestIds[format] || 'Unavailable';
+            const message = recovery?.message || (confirmsNoExportDeduction(exportError) ? `No export use was deducted. ${exportError.message}` : exportNeedsSupport(exportError) ? `Export status could not be confirmed. Do not start another export. ${exportError.message}` : exportCanResume(exportError) ? `Export status could not be confirmed. Do not retry until status can be confirmed. ${exportError.message}` : `The export request was rejected. ${exportError.message}`);
+            const canRetry = recovery ? recovery.retryAllowed : confirmsNoExportDeduction(exportError);
+            return <div className="resume-v5-export-error" role="alert" key={`${format}-error`}>
+              <strong>{format.toUpperCase()} download failed</strong>
+              <span>{message}</span>
+              <span>Error category: {recovery?.errorCode || exportError.code}</span>
+              <span>Request ID: {requestId}</span>
+              {recovery && <><span>File: {recovery.fileGenerated ? 'generated' : 'not generated'}</span><span>Quota: {recovery.quotaDeducted ? 'deducted' : 'not deducted'}</span><span>Safe retry: {recovery.retryAllowed ? 'allowed' : recovery.state === 'processing' ? 'not yet allowed' : 'requires support'}</span></>}
+              {exportNeedsSupport(exportError) || recovery?.state === 'needs_support' ? <a className="btn btn-secondary" href="mailto:support@aicareertest.work">Contact support</a> : canRetry ? <button className="btn btn-secondary" type="button" disabled={busy !== '' || checkingFormat !== null} onClick={() => void create(format)}>Retry {format.toUpperCase()}</button> : null}
+              {(recovery?.state === 'processing' || (!recovery && exportCanResume(exportError))) && <button className="btn btn-secondary" type="button" disabled={checkingFormat !== null} onClick={() => void recoverExport(format, requestId)}>{checkingFormat === format ? `Checking ${format.toUpperCase()} status…` : `Check ${format.toUpperCase()} status`}</button>}
+            </div>;
+          })}
+</>;
+  if(version.usage?.exportLimit===includedExports && scanId===version.scanId){
+    const result=exportResults[format];
+    return <ReviewWorkspace id={scanId} preview={<ResumeTemplatePreview text={version.acceptedText || ''} template={template}/>}>
+    <h2>Export resume</h2>
+    <p>{version.acceptedCount??0} {version.acceptedCount===1?'edit':'edits'} accepted. Your original is unchanged.</p>
+    <label>Template <select value={template} disabled={!!busy} onChange={e=>selectTemplate(e.target.value as ResumeTemplate)}>{templates.map(t=><option key={t.key} value={t.key}>{t.name}</option>)}</select></label>
+    {(['pdf','docx'] as const).map(f=><label className="workFormat" key={f}><input type="radio" name="format" checked={format===f} disabled={!!busy} onChange={()=>pickFormat(f)}/><strong>{f.toUpperCase()}</strong><span>{f==='pdf'?'Ready to share':'Continue editing'}</span></label>)}
+    {result?.status==='ready'&&result.url?<a className="primary wide" href={result.url} rel="noopener noreferrer">Download {format.toUpperCase()}</a>:!exportErrors[format]&&<button className="primary wide" disabled={!!busy||!!checkingFormat||result?.status==='queued'} onClick={()=>void create(format)}>{busy?'Preparing…':'Prepare download'}</button>}
+    {result&&result.status!=='ready'&&<ExportState result={result}/>}
+    {failures}
+    <div className="workNav"><Link className="link" href={'/ats-resume-checker/scan/'+encodeURIComponent(scanId)+'/tailor'}>Back to edits</Link></div>
+    <details><summary>Recheck this version</summary>
+    {typeof checkedScore==='number'?<p role="status">Structure score · {checkedScore}/100</p>:<>
+    <p>Uses one of the original scan’s rechecks.</p>
+    <button className="outline" disabled={!!busy} onClick={()=>void rescan()}>{busy==='rescan'?'Checking…':'Recheck version'}</button>
+    {error&&<p role="alert">{error.message}</p>}</>}</details>
+    <details><summary>Original text</summary><div className="source">{version.sourceText}</div></details>
+    </ReviewWorkspace>;
+  }
   return <main id="main" className="resume-v5-page"><div className="shell resume-v5-version">
     <header className="resume-v5-work-header"><div><p className="resume-v5-kicker">Version &amp; export</p><h1>Review accepted changes</h1><p>Only explicit, traceable decisions appear in this version.</p></div><span className="resume-v5-status">{version.acceptedCount ?? 0} accepted edits</span></header>
     {error && <div className="resume-v5-alert is-error" role="alert"><strong>{error.status === 403 ? 'Access revoked' : error.status === 409 ? 'Usage conflict' : 'Action failed'}</strong><span>{error.message}</span></div>}
@@ -144,23 +184,7 @@ export function VersionExportView({ scanId, versionId }: { scanId: string; versi
         <section className="resume-v5-export-bar" aria-label="Export actions">
           <div className="resume-v5-export-summary"><span aria-hidden="true">{selectedTemplate.icon}</span><div><small>Current template</small><strong>{selectedTemplate.name}</strong><span>{version.usage?.exportLimit === 2147483647 ? 'Exports included' : <>{version.usage?.exports ?? '—'} / {version.usage?.exportLimit ?? 5} exports used</>}</span></div></div>
           <div className="resume-v5-export-buttons"><button className="btn btn-primary" disabled={busy !== ''} onClick={() => void create('pdf')}>{busy === 'pdf' ? 'Creating PDF…' : 'Download PDF'}</button><button className="btn btn-secondary" disabled={busy !== ''} onClick={() => void create('docx')}>{busy === 'docx' ? 'Creating DOCX…' : 'Download DOCX'}</button><button className="btn btn-quiet" type="button" onClick={(event) => openTemplateBrowser(event.currentTarget)}>Choose template</button></div>
-          {(['pdf', 'docx'] as const).map((format) => {
-            const exportError = exportErrors[format];
-            if (!exportError) return null;
-            const recovery = exportRecoveries[format];
-            const requestId = exportRequestIds[format] || 'Unavailable';
-            const message = recovery?.message || (confirmsNoExportDeduction(exportError) ? `No export use was deducted. ${exportError.message}` : exportNeedsSupport(exportError) ? `Export status could not be confirmed. Do not start another export. ${exportError.message}` : exportCanResume(exportError) ? `Export status could not be confirmed. Do not retry until status can be confirmed. ${exportError.message}` : `The export request was rejected. ${exportError.message}`);
-            const canRetry = recovery ? recovery.retryAllowed : confirmsNoExportDeduction(exportError);
-            return <div className="resume-v5-export-error" role="alert" key={`${format}-error`}>
-              <strong>{format.toUpperCase()} download failed</strong>
-              <span>{message}</span>
-              <span>Error category: {recovery?.errorCode || exportError.code}</span>
-              <span>Request ID: {requestId}</span>
-              {recovery && <><span>File: {recovery.fileGenerated ? 'generated' : 'not generated'}</span><span>Quota: {recovery.quotaDeducted ? 'deducted' : 'not deducted'}</span><span>Safe retry: {recovery.retryAllowed ? 'allowed' : recovery.state === 'processing' ? 'not yet allowed' : 'requires support'}</span></>}
-              {exportNeedsSupport(exportError) || recovery?.state === 'needs_support' ? <a className="btn btn-secondary" href="mailto:support@aicareertest.work">Contact support</a> : canRetry ? <button className="btn btn-secondary" type="button" disabled={busy !== '' || checkingFormat !== null} onClick={() => void create(format)}>Retry {format.toUpperCase()}</button> : null}
-              {(recovery?.state === 'processing' || (!recovery && exportCanResume(exportError))) && <button className="btn btn-secondary" type="button" disabled={checkingFormat !== null} onClick={() => void recoverExport(format, requestId)}>{checkingFormat === format ? `Checking ${format.toUpperCase()} status…` : `Check ${format.toUpperCase()} status`}</button>}
-            </div>;
-          })}
+          {failures}
         </section>
         {(['pdf', 'docx'] as const).map((format) => exportResults[format] && <div key={`${format}-result`} aria-label={`${format.toUpperCase()} export result`}><ExportState result={exportResults[format]!} /></div>)}
         <ResumeTemplatePreview text={version.acceptedText || ''} template={template} />

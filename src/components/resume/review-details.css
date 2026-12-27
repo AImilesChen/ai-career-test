@@ -1,0 +1,224 @@
+.atsReview.compactReview .reading {
+  width: min(92%, 920px);
+  overflow-wrap: anywhere;
+}
+.compactReview :is(#resume-evidence-map, #sample, #writing-guide, #changes) {
+  scroll-margin-top: 24px;
+}
+.atsReview.compactReview .top h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.atsReview.compactReview .intro p {
+  font-size: clamp(17px, 1.4vw, 22px);
+  margin-top: 20px;
+  max-width: 100%;
+}
+.atsReview.compactReview .actions {
+  gap: 14px 22px;
+  margin-top: 25px;
+}
+.atsReview.compactReview .actions .cta {
+  min-height: 54px;
+}
+.atsReview.compactReview .reading .row {
+  margin-bottom: 16px;
+}
+.atsReview.compactReview .row .text {
+  flex-shrink: 0;
+  min-height: 42px;
+}
+.atsReview.compactReview .status {
+  flex-shrink: 0;
+}
+.atsReview.compactReview .reading summary strong {
+  min-width: 0;
+}
+.atsReview.compactReview .reading summary > svg {
+  margin-left: auto;
+}
+.atsReview.compactReview .reading summary .status + svg {
+  margin-left: 0;
+}
+.atsReview .proofGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+}
+.atsReview .proof,
+.atsReview .revisionDiff {
+  padding: 24px;
+  background: var(--paper);
+  border-radius: 19px;
+  border: 1px solid #e8dece;
+}
+.atsReview .positive,
+.atsReview .revisionDiff {
+  background: var(--mint);
+  border-color: var(--line);
+}
+.atsReview .proofTag,
+.atsReview .pattern small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #914109;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  font-weight: 800;
+}
+.atsReview .positive .proofTag {
+  color: var(--pine);
+}
+.atsReview .proof h3 {
+  font-size: 23px;
+  line-height: 1.2;
+  margin: 10px 0;
+}
+.atsReview .proof blockquote {
+  border-left: 3px solid var(--orange);
+  padding-left: 13px;
+  margin: 15px 0;
+  font-weight: 650;
+}
+.atsReview .positive blockquote {
+  border-color: var(--pine);
+}
+.atsReview .proof p,
+.atsReview .pattern,
+.atsReview .revisionDiff p {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.atsReview .pattern {
+  background: var(--white);
+  margin-top: 16px;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.atsReview .note .pattern {
+  background: var(--mint);
+  margin: 12px 0;
+}
+.atsReview .pattern small {
+  color: var(--pine);
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+.atsReview .writingGuide details {
+  margin-top: 17px;
+}
+.atsReview .writingGuide .finding,
+.atsReview .writingGuide [role='alert'] {
+  margin: 0 0 16px;
+}
+.atsReview .writingGuide,
+.atsReview .revisionDiff {
+  margin-bottom: 34px;
+}
+.atsReview #resume-evidence-map:not(:empty) {
+  margin-bottom: 28px;
+}
+.atsReview .revisionDiff > strong {
+  color: var(--pine);
+  display: block;
+  margin: 12px 0;
+}
+.atsReview .revisionDiff dl {
+  margin: 10px 0 0;
+}
+.atsReview .revisionDiff dl div {
+  border-top: 1px solid #bdd6c6;
+  padding: 9px 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+.atsReview .revisionDiff dd {
+  font-weight: 750;
+  margin: 0;
+  text-align: right;
+}
+.atsReview .note .jobNext {
+  margin: 9px 0;
+  color: var(--ink);
+  font-weight: 550;
+}
+@media (max-width: 850px) {
+  .atsReview.compactReview .actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px 18px;
+    margin-top: 16px;
+  }
+  .atsReview.compactReview .actions a:not(.cta) {
+    min-height: 40px;
+  }
+  .atsReview.compactReview .heroGrid {
+    padding-top: 18px;
+    padding-bottom: 55px;
+  }
+  .atsReview.compactReview .intro p {
+    font-size: 16px;
+    margin: 12px auto 0;
+  }
+  .atsReview.compactReview .report {
+    margin-top: 18px;
+  }
+  .atsReview.compactReview .reading {
+    width: 90%;
+  }
+}
+@media (max-width: 600px) {
+  .atsReview .proof,
+  .atsReview .revisionDiff {
+    padding: 18px;
+  }
+  .atsReview .proof h3 {
+    font-size: 21px;
+  }
+  .atsReview.compactReview .reading .row {
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .atsReview.compactReview .reading h2 {
+    font-size: 24px;
+  }
+  .atsReview.compactReview .reading .row .text {
+    font-size: 14px;
+  }
+  .atsReview.compactReview .reading summary .status {
+    max-width: 38%;
+    gap: 3px;
+  }
+  .atsReview .revisionDiff dl div {
+    display: block;
+  }
+  .atsReview .revisionDiff dd {
+    text-align: left;
+  }
+  .atsReview.compactReview .actions a:not(.cta) {
+    font-size: 14px;
+  }
+  .atsReview.compactReview .actions {
+    column-gap: 12px;
+  }
+  .atsReview.compactReview .intro h1 {
+    font-size: clamp(29px, 8.7vw, 38px);
+  }
+}
+.atsReview .pattern mark {
+  background: #ffebcf;
+  color: #71380f;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.atsReview .proof h3 {
+  font-weight: 750;
+}
+.atsReview.compactReview .actions a {
+  overflow-wrap: anywhere;
+}

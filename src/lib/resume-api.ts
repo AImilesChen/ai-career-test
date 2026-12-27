@@ -1,3 +1,4 @@
+import { readWriting, type WritingLine } from './resume-writing';
 import { ApiConfigurationError, ApiError } from './api';
 import type { ResumeTemplate } from './resume-templates';
 
@@ -10,6 +11,7 @@ export type EvidenceItem = { kind?: string; importance?: string; id: string; lab
 export type ResumeIssue = { id: string; priority: 'high' | 'medium' | 'low'; title: string; detail: string };
 export type ResumeUsage = { anonymousScans: number; anonymousScanLimit: 1; atsScans: number; atsScanLimit: number; /** @deprecated Use atsScans. */ roleSlots?: number; /** @deprecated Use atsScanLimit. */ roleSlotLimit?: 1; tailoring: number; tailoringLimit: number; /** @deprecated Use atsScans. */ rescans?: number; /** @deprecated Use atsScanLimit. */ rescanLimit?: 3; exports: number; exportLimit: number };
 export type ResumeScan = {
+  writing?: WritingLine[];
   recheck?:{child:boolean;previous?:number;left:number};
   structure?:{sections:string[];email:boolean;bullets:number;numbers:number;words:number};
   id: string; status: ResumeScanStatus; fileName?: string; jobDescriptionStatus?: 'NOT_AVAILABLE_NO_JD' | 'AVAILABLE'; jobTitle?: string; diagnosticScore?: number; scoreKind?: 'structure'; issues?: ResumeIssue[]; evidence?: EvidenceItem[]; usage?: Partial<ResumeUsage>; message?: string; updatedAt?: string };
@@ -20,7 +22,7 @@ export type TailoringMatchedRequirement = { id: string; label: string; rationale
 export type TailoringSet = { id: string; scanId: string; status: 'not_started' | 'ready' | 'quota_exhausted' | 'entitlement_revoked'; targetChanged?: boolean; outcome?: 'needs_more_detail' | 'already_matched'; suggestions: TailoringSuggestion[]; matchedRequirements?: TailoringMatchedRequirement[]; evidenceGaps?: TailoringEvidenceGap[]; versionId?: string; generation?: TailoringGeneration; inputs?: { resume: 'ready' | 'missing'; jobDescription: 'ready' | 'missing' }; context?: { fileName?: string }; usage?: Partial<ResumeUsage> };
 export type SuggestionDecision = { id: string; decision: 'accepted' | 'rejected'; versionId: string; acceptedCount: number };
 export type ResumeDeletion = { id: string; scanId: string; status: 'queued' | 'completed' };
-export type ResumeVersion = { id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
+export type ResumeVersion = { reviewScore?: number; id: string; scanId: string; status: 'version_ready' | 'rescanned' | 'exported' | 'entitlement_revoked'; sourceText?: string; acceptedText?: string; acceptedCount?: number; usage?: Partial<ResumeUsage> };
 export type ResumeExport = { id: string; status: 'queued' | 'ready' | 'failed' | 'expired' | 'revoked'; url?: string; expiresAt?: string; message?: string };
 export type ResumeExportStatus = {
   requestId: string;
@@ -128,7 +130,7 @@ function mapScan(value: unknown): ResumeScan {
     {sections:diagnostic.sections.filter((s):s is string=>typeof s==='string'),email:(diagnostic.contactDetected as JsonRecord)?.email===true,
     bullets:Number(info.bullets),numbers:Number(info.quantifiedStatements),words:Number(info.words)}:undefined;
   const recheck=checks&&typeof checks.left==='number'?{left:checks.left,child:!!checks.child,previous:typeof checks.previous==='number'?checks.previous:undefined}:undefined;
-  return { id: value.id, status,structure,recheck, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
+  return { id: value.id, status,structure,recheck,writing:structure ? readWriting(diagnostic?.writing) : undefined, fileName: optionalString(value.fileName), jobTitle: optionalString(value.jobTitle) || optionalString(diagnostic?.jobTitle), jobDescriptionStatus: status === 'jd_mapped_result' ? 'AVAILABLE' : status === 'no_jd_result' ? 'NOT_AVAILABLE_NO_JD' : undefined, scoreKind: diagnostic?.scoreKind === 'structure' ? 'structure' : undefined, diagnosticScore: typeof diagnostic?.score === 'number' ? diagnostic.score : undefined, issues, evidence, usage: mapUsage(value.usage), message: optionalString(value.message), updatedAt: optionalString(value.updatedAt) };
 }
 function mapTailoring(value: unknown): TailoringSet {
   assertId(value);
@@ -169,7 +171,8 @@ function mapVersion(value: unknown, requireContent = false): ResumeVersion {
   if (typeof value.scanId !== 'string' || !['version_ready', 'rescanned', 'exported', 'entitlement_revoked'].includes(String(value.status))) throw new ApiError('The service returned an invalid resume version.', 502, 'invalid_response');
   const sourceText = optionalString(value.sourceText), acceptedText = optionalString(value.acceptedText);
   if (requireContent && (sourceText === undefined || acceptedText === undefined)) throw new ApiError('The service response is missing version content.', 502, 'invalid_response');
-  return { id: value.id, scanId: value.scanId, status: value.status as ResumeVersion['status'], sourceText, acceptedText, acceptedCount: typeof value.acceptedCount === 'number' ? value.acceptedCount : undefined, usage: mapUsage(value.usage) };
+  const score = (value.diagnostic as JsonRecord | undefined)?.score;
+  return { ...(typeof score==='number' && Number.isFinite(score) && {reviewScore:score}), id: value.id, scanId: value.scanId, status: value.status as ResumeVersion['status'], sourceText, acceptedText, acceptedCount: typeof value.acceptedCount === 'number' ? value.acceptedCount : undefined, usage: mapUsage(value.usage) };
 }
 
 export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '', fetcher: Fetch = fetch) {
@@ -195,7 +198,17 @@ export function createResumeApiClient(baseUrl = process.env.NEXT_PUBLIC_API_BASE
       const upload = new FormData(); upload.append('resume', file);
       const uploadValue = await request('/v1/resume/uploads', { method: 'POST', body: upload, headers: idempotencyHeaders(`${idempotencyKey}:upload`) });
       assertId(uploadValue); if (typeof uploadValue.checksum !== 'string') throw new ApiError('The service response is missing an upload checksum.', 502, 'invalid_response');
-      const completeValue = await request(`/v1/resume/uploads/${encodeURIComponent(uploadValue.id)}/complete`, { method: 'POST', body: JSON.stringify({ checksum: uploadValue.checksum }), headers: idempotencyHeaders(`${idempotencyKey}:complete`) });
+      // Complete is idempotent. Do not replay the file or the scan / quota operation.
+      const complete = () => request(`/v1/resume/uploads/${encodeURIComponent(uploadValue.id)}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ checksum: uploadValue.checksum }),
+        headers: idempotencyHeaders(`${idempotencyKey}:complete`),
+      });
+      const completeValue = await complete().catch(async (error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 503 || error.code !== 'request_failed') throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return complete();
+      });
       assertId(completeValue); if (completeValue.status !== 'ready') throw new ApiError('The private document parser is unavailable; no scan was created.', 503, String(completeValue.code || 'parse_failed'));
       return mapScan(await request('/v1/resume/scans', { method: 'POST', body: JSON.stringify({ documentId: uploadValue.id,...(recheckOf?{recheckOf}:{}), ...(jobDescription.trim() ? { jobDescription: jobDescription.trim() } : {}) }), headers: idempotencyHeaders(idempotencyKey) }));
     },

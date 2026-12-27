@@ -179,7 +179,8 @@ export function ResumeWorkspace() {
   const [tab, setTab] = useState<Tab>(initialTab);
   const oauthReturn = returnTo ? `/workspace?tab=${tab}&returnTo=${encodeURIComponent(returnTo)}` : tab === 'reports' ? '/workspace' : '/workspace?tab=' + tab + (searchParams?.get('open') === '1' ? '&open=1' : '');
   const history = useResultHistory(Boolean(session?.user));
-  const scans = useScans(Boolean(session?.user) && (tab === 'resume' || (preview && tab === 'membership')));
+  const scans = useScans(loaded && !error && (tab === 'resume' || (Boolean(session?.user) && preview && tab === 'membership')));
+  const guestScans = tab==='resume' && scans?.v3 && scans.scans.length>0;
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   useEffect(() => {
@@ -335,7 +336,12 @@ export function ResumeWorkspace() {
 
           {!loaded && <div className="workspace-status-card" aria-live="polite"><div className="resume-spinner"/><h2>Verifying your workspace…</h2><p>Checking the current server session. No resources are shown until verification completes.</p></div>}
           {loaded && error && <div className="resume-alert resume-alert-error" role="alert"><strong>Workspace access could not be verified</strong><span>{error.message}</span><Link prefetch={false} className="btn btn-secondary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link></div>}
-          {loaded && !error && !session?.user && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Sign in to find your reports, saved resumes and remaining credits. Anonymous scans remain accessible only through their scan-owner key until linked to your account. You can also start with a free test or resume check.</p><Link prefetch={false} className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link><div className="task-actions"><Link className="text-link" href="/test">Free career test</Link><Link className="text-link" href="/ats-resume-checker">Free resume check</Link></div></div>}
+          {loaded && !error && !session?.user && guestScans && <div id="workspace-resume">
+            <ScanHistory access={scans}/>
+            <Link prefetch={false} className="text-link" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in to save these scans to your account</Link>
+          </div>}
+          {loaded && !error && !session?.user && tab==='resume' && scans===undefined && <p role="status">Finding your scans…</p>}
+          {loaded && !error && !session?.user && !guestScans && (tab!=='resume' || scans!==undefined) && <div className="workspace-status-card"><h2>Sign in to restore owned resources</h2><p>Sign in to find your reports, saved resumes and remaining credits. Anonymous scans remain accessible only through their scan-owner key until linked to your account. You can also start with a free test or resume check.</p><Link prefetch={false} className="btn btn-primary" href={`/v1/auth/google/start?return_to=${encodeURIComponent(oauthReturn)}`}>Sign in with Google</Link><div className="task-actions"><Link className="text-link" href="/test">Free career test</Link><Link className="text-link" href="/ats-resume-checker">Free resume check</Link></div></div>}
 
           {loaded && !error && session?.user && !preview && <section className="workspace-account-strip" aria-label="Verified account"><div><span>Signed in</span><h2>Welcome back{session.user.name ? `, ${session.user.name}` : ''}</h2></div><div><span>Career Coach</span><strong>{statusModel.coach.state === 'available' ? 'Available' : 'Requires active report'}</strong></div><div><span>Job Feed</span><strong>{statusModel.jobFeed.state === 'available' ? 'Available' : 'Requires eligible access'}</strong></div></section>}
           {loaded && !error && session?.user && tab === 'reports' && (

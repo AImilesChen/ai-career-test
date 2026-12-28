@@ -91,7 +91,13 @@ it('lets users pick a title, skills and degree without overwriting typed details
   fireEvent.click(screen.getByText('+ SQL'));
   expect(screen.getByLabelText('Skills')).toHaveValue('Custom skill, SQL');
   expect(screen.queryByText('+ SQL')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Education'), { target: { value: 'West College' } });
+  const education = screen.getByLabelText('Education');
+  fireEvent.change(education, { target: { value: 'Shandong' } });
+  const hint = screen.getByText(/add the school name/i);
+  fireEvent.blur(education);
+  expect(screen.getByText(/add the school name/i)).toBe(hint);
+  fireEvent.change(education, { target: { value: 'West College' } });
+  expect(screen.queryByText(/add the school name/i)).toBeNull();
   fireEvent.change(screen.getByLabelText('Add degree'), { target: { value: 'MBA' } });
   expect(screen.getByLabelText('Education')).toHaveValue('West College\nMBA');
 });

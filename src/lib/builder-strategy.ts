@@ -1,9 +1,11 @@
+import { analyzePosting, demonstratedAction } from './builder-evidence';
 import type { Draft } from './builder-model';
 import type { Signals } from './builder-guide';
 
 export type Occupation = { code: string; title: string; summary: string };
 export const stages = {
   student: 'Student or first job',
+  graduate: 'Recent graduate',
   professional: 'Professional',
   transition: 'Career change',
   lead: 'Team leader',
@@ -17,6 +19,7 @@ export type Plan = {
   evidence: string[];
   priorities: string[];
   postingFocus?: string[];
+  needs?: ReturnType<typeof analyzePosting>['needs'];
 };
 const aliases: Record<string, string> = {
   'software engineer': '15-1252.00',
@@ -83,6 +86,8 @@ export function supportedFocus(d: Draft, posting: string, verified: string[]) {
   const evidence = d.jobs
     .map((j) => j.lines)
     .concat(d.projects)
+    .flatMap(text=>text.split('\n'))
+    .filter(demonstratedAction)
     .join('\n');
   const actual = new Set(tokens(evidence));
   const terms = tokens(posting).filter((t) => actual.has(t));
@@ -152,6 +157,7 @@ export function strategy(
   ];
   return {
     stage: stage || detectStage(d),
+    needs: analyzePosting(posting).needs,
     occupation,
     focus,
     evidence,
@@ -173,6 +179,7 @@ export function postingWeight(text: string, plan: Plan) {
   }, 0);
 }
 export const stageAdvice: Record<Stage, string> = {
+  graduate: 'Show what you delivered in an internship or a class project.',
   student: 'Start with projects, coursework and evidence of what you made.',
   professional: 'Show a result and the work behind it.',
   transition: 'Use examples of work that carries over to the new role.',
@@ -303,6 +310,7 @@ export function guidedPrompt(plan: Plan, line: string, measured: boolean, projec
   };
 }
 export function sectionFocus(d: Draft, plan: Plan) {
+  if (plan.stage === 'graduate') return d.jobs.some(j=>j.lines.trim())?'experience':d.projects?'projects':'education';
   if (plan.stage === 'student') return d.projects ? 'projects' : d.education ? 'education' : 'experience';
   if (plan.stage === 'transition' && d.projects && plan.focus.some((k) => tokens(d.projects).includes(k)))
     return 'projects';

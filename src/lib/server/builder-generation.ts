@@ -14,6 +14,12 @@ export function generationRequest(input: GenerationInput, model: string) {
   const brief = input.whole ? editorialBrief(input) : undefined;
   const guidance = brief && {
     priority: brief.focusRefs,
+    track: brief.track,
+    strengths: brief.strengthsBySource,
+    sections: brief.groups.map(({ id, ranked }) => ({
+      id,
+      leadWith: ranked.slice(0, 4).map((r) => ({ ref: r.ref, emphasis: r.emphasis, evidence: r.proofTypes })),
+    })),
     themes: brief.themes,
     profile: brief.profile,
     edits: brief.groups
@@ -35,6 +41,12 @@ export function generationRequest(input: GenerationInput, model: string) {
           instructions[input.mode],
           ...(input.whole
             ? [
+                brief!.instruction,
+                'When the original profile names an existing occupation, keep that title if relevant. Prefer a supported, complementary result pair over a vague profile. Use anchors to prioritize required evidence, core responsibilities, then preferred evidence. Topic labels are routing hints, never resume text or proof. Start each role with a relevant accomplishment when changing the order is safe. Ignore missing requirements.',
+                'PROFILE: Synthesize demonstrated capabilities from guidance.strengths with their own refs. Choose complementary profile suggestions, never alternate phrasings of the same fact. Use a second sentence for verified scale or a result when available. Preserve unique qualifications in an existing profile. Omit a weak generic introduction.',
+                'EXPERIENCE: Start with a specific action and its object. Bring tools, users and scale into that bullet only where stated. For quantified results keep what changed, baseline and unit together. Keep a shared result attributed. A target or intended purpose is not a result.',
+                'PROJECTS: Distinguish the problem, delivered artifact, your part and the validation observed. Keep academic and personal work distinct. Retain dates, titles, skills, education and other headings outside the generated text. These are handled locally.',
+                'Do not substitute synonyms just to appear different. Rework duty-heavy phrases and use the cited edits when accurate. Preserve dependent sentences next to their antecedents. If there is no substantive improvement, return an empty sections array.',
                 'Use guidance as editing suggestions only. Verify every claim against blocks. Prioritize specific, relevant work over unrelated large numbers. Keep the same job and project boundaries and all qualifiers. Each revised line must use its own source vocabulary or the supplied edit for that ref. Use short parallel bullets rather than generic adjectives. If a line is already strong, return it unchanged.',
                 'When a profile is useful, write one or two complementary sentences with cited support. Do not erase a qualification unique to an existing profile or repeat a bullet as the entire profile. A project and employment must remain distinct even in the profile.',
                 'Edit the complete application as one document. First identify the strongest demonstrated skill, a deliverable and a verified result relevant to the target. Use these to decide what to foreground, not to invent a match.',
@@ -44,6 +56,7 @@ export function generationRequest(input: GenerationInput, model: string) {
               ]
             : []),
           {
+            graduate: 'Prioritize internship deliverables and distinguish them from coursework.',
             student: 'Lead with project deliverables and evaluation. Never relabel coursework as a job.',
             transition:
               'Connect transferable methods to relevant outcomes. Never claim the candidate already held the target role.',
@@ -109,6 +122,21 @@ const groups = [
   'designed design designing',
   'student students',
   'finding findings',
+  'reconciled reconciling reconciliation',
+  'standardized standardizing standardization',
+  'cleaned cleaning',
+  'validated validating validation',
+  'automated automating automation',
+  'implemented implementing implementation',
+  'evaluated evaluating evaluation',
+  'resolved resolving resolution',
+  'audited auditing audit',
+  'coordinated coordinating coordination',
+  'interviewed interviewing',
+  'mentored mentoring',
+  'verified verifying verification',
+  'monitored monitoring',
+  'deployed deploying deployment',
 ].map((x) => x.split(' '));
 function grounded(source: string, text: string, summary: boolean) {
   if (
@@ -130,7 +158,11 @@ function grounded(source: string, text: string, summary: boolean) {
     ].map((m) => m[1] + ' ' + m[2].toLowerCase());
   const originalUnits = measures(source);
   const newUnits = measures(text);
-  if (summary ? newUnits.some((unit) => !originalUnits.includes(unit)) : originalUnits.join('|') !== newUnits.join('|'))
+  if (
+    summary
+      ? newUnits.some((unit) => !originalUnits.includes(unit))
+      : originalUnits.join('|') !== newUnits.join('|')
+  )
     return false;
   const qualifiers =
     /\b(?:never|not|no|without|might|could|would|expected|estimated|aimed|aiming|planned|proposed|targeted|goal|aim|assisted|supported|helped|team|up to|approximately|nearly|only|training|learning|coursework|potential|projected)\b/gi;
@@ -146,6 +178,7 @@ function grounded(source: string, text: string, summary: boolean) {
       /reduced|cut|decreased|lowered/i.test(v) ? 'down' : v.toLowerCase(),
     );
   if (!summary && direction(source).join() !== direction(text).join()) return false;
+  if (summary && direction(text).some((v) => !direction(source).includes(v))) return false;
   if (!tokens(text).length) return false;
   const words = new Set(tokens(source));
   const known = (t: string) =>
@@ -162,6 +195,42 @@ function grounded(source: string, text: string, summary: boolean) {
   }
   return true;
 }
+// Compare each edit to its cited line, independently of ordering and common synonyms.
+function canonical(text: string) {
+  return tokens(text)
+    .filter((t) => t !== 'and')
+    .map((t) => groups.find((g) => g.includes(t))?.[0] || t)
+    .join(' ');
+}
+function consistentClaims(source: string, after: string, summary: boolean) {
+  const qualifiers = (s: string) =>
+    (
+      s.match(
+        /\b(?:over|under|almost|more than|less than|at least|at most|roughly|around|about|greater than|fewer than)\s+(?=\d|[$£€])/gi,
+      ) || []
+    ).map((v) => v.toLowerCase().trim());
+  const from = qualifiers(source),
+    to = qualifiers(after);
+  if ((!summary || numbers(after).length) && from.join() !== to.join()) return false;
+  // Preserve the association between each amount and its metric. In particular
+  // a baseline cannot be removed, nor can two percentages exchange subjects.
+  const metrics = (s: string) =>
+    s
+      .toLowerCase()
+      .match(
+        /\b(?:accuracy|errors?|latency|costs?|revenue|sales|time|hours?|rates?|users?|visitors?|records?|tickets?|throughput|retention|conversion|profit|orders?|leads?|defects?|uptime|downloads?|response|requests?|returns?|engagement)\b/g,
+      ) || [];
+  if (numbers(after).length) {
+    if (numbers(after).join('|') !== numbers(source).join('|')) return false;
+    if (metrics(source).join('|') !== metrics(after).join('|')) return false;
+  }
+  if (
+    /\b(?:resulting in|led to|thereby|caused|as a result|due to|by \w+ing)\b/i.test(after) &&
+    !/\b(?:resulting in|led to|thereby|caused|as a result|due to|by \w+ing)\b/i.test(source)
+  )
+    return false;
+  return true;
+}
 export function parseGeneration(input: GenerationInput, content: string): Revision[] {
   const sections = JSON.parse(content).sections;
   if (!Array.isArray(sections) || sections.length > input.blocks.length + 1) return [];
@@ -170,6 +239,7 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
   const variants = new Map(brief?.groups.flatMap((g) => g.ranked.map((r) => [r.ref, r.text] as const)));
   const seen = new Set<string>(),
     result: Revision[] = [];
+  let substantive = false;
   for (const section of sections) {
     const { id, lines, reason } = section;
     const summary = id === 'summary';
@@ -184,7 +254,11 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
     for (const row of lines) {
       if (!row || !Array.isArray(row.refs) || !row.refs.length || row.refs.length > sources.size) return [];
       for (const ref of row.refs) {
-        if (typeof ref !== 'string' || !sources.has(ref) || (!summary && (used.has(ref) || !ref.startsWith(id + ':'))))
+        if (
+          typeof ref !== 'string' ||
+          !sources.has(ref) ||
+          (!summary && (used.has(ref) || !ref.startsWith(id + ':')))
+        )
           return [];
         if (!summary && input.mode === 'Conservative' && (row.refs.length !== 1 || ref !== id + ':' + used.size))
           return [];
@@ -195,10 +269,15 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
       const exactProfile =
         summary && brief?.profile.some((s) => s.text === row.text && s.refs.join('|') === row.refs.join('|'));
       const exactLine = !summary && row.refs.length === 1 && variants.get(row.refs[0]) === row.text;
-      if (typeof row.text !== 'string' || !row.text.trim() || /[\r\n@<>•[\]{}]|https?:|www\.|^\s*[-*]/i.test(row.text))
+      if (
+        typeof row.text !== 'string' ||
+        !row.text.trim() ||
+        /[\r\n@<>•[\]{}]|https?:|www\.|^\s*[-*]/i.test(row.text)
+      )
         return [];
       if (!exactProfile && !exactLine && !grounded(evidence, row.text, summary)) return [];
       if (input.whole && !summary && !preservesFacts(evidence, row.text)) return [];
+      if (input.whole && !exactProfile && !exactLine && !consistentClaims(evidence, row.text, summary)) return [];
       if (input.whole && summary && !exactProfile) {
         const ids = new Set(row.refs.map((ref: string) => ref.split(':')[0]));
         if (ids.size > 1) return [];
@@ -208,9 +287,36 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
         )
           return [];
       }
+      if (input.whole && !substantive) {
+        const source = summary ? block?.lines.join(' ') || '' : evidence;
+        const rawCopy =
+          summary &&
+          (canonical(source).includes(canonical(row.text)) ||
+            [...sources.values()].some((v) => canonical(v) === canonical(row.text)));
+        if (
+          !rawCopy &&
+          canonical(source) !== canonical(row.text) &&
+          (!summary || exactProfile || new Set(tokens(row.text)).size >= 6)
+        )
+          substantive = true;
+      }
       out.push(row.text.trim());
     }
     if (!summary && block && used.size !== block.lines.length) return [];
+    if (summary && input.whole && block) {
+      const remaining = input.blocks
+        .filter((b) => b.id !== 'summary')
+        .flatMap((b) => b.lines)
+        .concat(out)
+        .join(' ');
+      // Preserve unique credentials, tenure and other quantified claims in an existing profile.
+      const protectedClaims = (s: string) => [
+        ...numbers(s),
+        ...(s.match(/\b(?:[A-Z][A-Z0-9+#.-]{1,}|[A-Za-z]+-certified|certified \w+|licensed \w+)\b/g) || []),
+      ];
+      const keptClaims = new Set(protectedClaims(remaining));
+      if (protectedClaims(block.lines.join(' ')).some((t) => !keptClaims.has(t))) return [];
+    }
     if (out.join(' ') !== block?.lines.join(' '))
       result.push({ id, lines: out, reason: reasons.get(reason)!, refs: [...citations] });
   }
@@ -231,7 +337,7 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
       if (r.id === 'summary' && r.lines.every((line) => all.has(key(line)))) return false;
       return r.lines.some((l) => !all.has(key(l)));
     });
-    if (!changed) return [];
+    if (!changed || !substantive) return [];
   }
   return result;
 }

@@ -2600,3 +2600,39 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
   .resumeStudio .readyView .finishCard.polishEntry { padding: 12px }
   .resumeStudio .readyView .polishEntry .outline { margin-top: 4px }
 }
+
+.resumeStudio .writingPlan h3 { font-size: 19px; margin: 4px 0 8px }
+.resumeStudio .writingPlan ul { padding: 0; margin: 0; display: grid; gap: 7px; list-style: none }
+.resumeStudio .writingPlan li { display: flex; align-items: flex-start; gap: 9px; font-size: 15px; line-height: 1.5 }
+.resumeStudio .writingPlan li svg { width: 17px; height: 17px; margin-top: 3px; flex: none; color: var(--green) }
+.resumeStudio .polish .extraFacts label { margin-top: 10px }
+.resumeStudio .polish .extraFacts textarea { font-size: 16px; min-height: 76px }
+.resumeStudio .revisionSummary {
+  margin-top: 20px; padding: 19px 20px 10px; background: var(--soft);
+  border-radius: 16px; overflow-wrap: anywhere;
+}
+.resumeStudio .revisionSummary h2 { display: flex; align-items: center; gap: 8px; font-size: 21px }
+.resumeStudio .revisionSummary h2 svg { width: 21px; height: 21px; color: var(--green) }
+.resumeStudio .revisionSummary p { font-size: 15px; line-height: 1.55; margin: 6px 0 14px; color: var(--muted) }
+.resumeStudio .revisionSummary .outline { width: 100%; min-height: 46px }
+.resumeStudio .revisionLinks { display: flex; align-items: center; justify-content: space-between; margin-top: 3px; gap: 0 10px; flex-wrap: wrap }
+.resumeStudio .revisionLinks .text { font-size: 14px; min-height: 42px }
+.resumeStudio .versionDiff { display: grid; gap: 22px; overflow-wrap: anywhere }
+.resumeStudio .versionDiff h3 { margin: 0 0 9px; font-size: 18px }
+.resumeStudio .versionDiff section > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.resumeStudio .versionDiff section > div > div { background: #f6f3ee; border-radius: 12px; padding: 16px }
+.resumeStudio .versionDiff section > div > div + div { background: var(--soft) }
+.resumeStudio .versionDiff b { font-size: 14px; color: var(--muted) }
+.resumeStudio .versionDiff section > div > div + div b { color: var(--green) }
+.resumeStudio .versionDiff p { margin: 6px 0 0; font-size: 15px; white-space: pre-wrap; line-height: 1.55 }
+.resumeStudio .versionDiff + .finishLinks { gap: 8px; flex-wrap: wrap; margin-top: 20px }
+.resumeStudio .readyView .polishEntry { overflow-wrap: anywhere }
+@media(max-width: 700px) {
+  .resumeStudio .versionDiff section > div { grid-template-columns: minmax(0,1fr); gap: 6px }
+  .resumeStudio .versionDiff section > div > div { padding: 13px }
+  .resumeStudio .versionSwitch { gap: 2px }
+  .resumeStudio .versionSwitch button { padding: 6px 2px; min-width: 0; font-size: 14px; min-height: 46px; line-height: 1.25; white-space: normal }
+  .resumeStudio .revisionSummary { margin-top: 14px; padding: 16px 14px 6px }
+  .resumeStudio .versionDiff + .finishLinks .primary { width: 100% }
+}
+

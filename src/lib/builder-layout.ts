@@ -131,7 +131,11 @@ export async function renderLayout(
       ...nameFont,
       fill: portfolio ? '#ffffff' : pine,
     });
-    const role = wrap(d.role, portfolio ? 365 : width, { size: 14, bold: true, fill: portfolio ? '#e4f5ee' : accent });
+    const role = wrap(d.role, portfolio ? 365 : width, {
+      size: 14,
+      bold: true,
+      fill: portfolio ? '#e4f5ee' : accent,
+    });
     let headY = portfolio ? 57 : 59;
     const tall = name.length > 3 || role.length > 3;
     const h = portfolio
@@ -142,7 +146,8 @@ export async function renderLayout(
     if (portfolio) {
       rect(0, 0, 0, 612, h, pine);
       if (!tall) {
-        const art = (path: string, fill: string, stroke = false) => sheet(0).push({ x: 0, y: 792, path, fill, stroke });
+        const art = (path: string, fill: string, stroke = false) =>
+          sheet(0).push({ x: 0, y: 792, path, fill, stroke });
         art('M 522 49 C 522 15 574 15 574 49 C 574 83 522 83 522 49 Z', '#f8ac66');
         for (let i = 0; i < 16; i++) {
           const left = 394 + i * 4;
@@ -199,16 +204,20 @@ export async function renderLayout(
       }
       function write(text: string, opts: Partial<Style> = {}, spacing = step, indent = 0) {
         const rows = wrap(text, w - indent, { size: fs, ...opts });
-        if (rows.length > 1 && rows.length < 5) room((rows.length - 1) * spacing);
+        if (rows.length > 1) room((rows.length <= 5 ? rows.length - 1 : 1) * spacing);
         for (let i = 0; i < rows.length; i++) {
           room(i === rows.length - 2 ? spacing : 0);
           renderRow(page, x + (i === 0 ? 0 : indent), y, rows[i]);
           y += spacing;
         }
       }
-      function heading(title: string, keep = 2) {
+      function firstLineHeight(text: string) {
+        const rows = wrap(text.trim().split('\n')[0], w - 11, { size: fs, highlight: true }).length;
+        return Math.max(0, rows <= 5 ? rows - 1 : 1) * step;
+      }
+      function heading(title: string, keep = 2, firstHeight = 0) {
         if (y > top || page > 0) y += gap;
-        room((keep + 1) * step);
+        room(Math.min(bottom - 48, Math.max((keep + 1) * step, step + 5 + firstHeight)));
         const rows = wrap(title.toUpperCase(), w, { size: side ? 9.7 : 10.7, bold: true, fill: accent });
         for (const row of rows) {
           renderRow(page, x, y, row);
@@ -269,7 +278,7 @@ export async function renderLayout(
       }
       function section(title: string, text: string) {
         if (!text) return;
-        heading(title);
+        heading(title, 2, firstLineHeight(text));
         details(text);
       }
       if (side) {
@@ -295,31 +304,36 @@ export async function renderLayout(
         section('Summary', d.summary);
         function projects() {
           if (!d.projects.trim()) return;
-          heading('Projects', 3);
-          for (const block of d.projects.split(/\n\s*\n/)) {
+          for (const [index, block] of d.projects
+            .trim()
+            .split(/\n\s*\n/)
+            .entries()) {
             const lines = block.split('\n');
-            if (lines.length > 1 && !/^[•*-]/.test(lines[0]) && lines[0].length < 120) {
-              room(step * 3);
+            const header = lines.length > 1 && !/^[•*-]/.test(lines[0]) && lines[0].length < 120;
+            const lead = header ? wrap(lines[0], w, { size: fs + 0.8, bold: true }).length * (step + 3) : 0;
+            const keep = lead + firstLineHeight(lines[header ? 1 : 0]);
+            if (index === 0) heading('Projects', 3, keep);
+            if (header) {
+              room(keep);
               write(lines.shift()!, { bold: true, fill: ink, size: fs + 0.8 }, step + 3);
             }
             details(lines.join('\n'));
           }
         }
         if (d.emphasis === 'education' && !hasSide) education();
+        if (d.emphasis === 'skills' && !hasSide) skills();
         if (d.emphasis === 'projects') projects();
         const jobs = d.jobs.filter((j) => Object.values(j).some((s) => s.trim()));
-        if (jobs.length) heading('Work experience', 4);
-        for (const j of jobs) {
+        for (const [index, j] of jobs.entries()) {
           const label = [j.title, j.company].filter(Boolean).join(' | ');
           const titleRows = wrap(label, w, { size: fs + 1.4, bold: true }).length;
           const dateRows = wrap(j.dates, w, { size: fs - 0.6 }).length;
-          const firstRows = wrap(j.lines.trim().split('\n')[0], w - 11, { size: fs, highlight: true }).length;
-          room(
-            Math.min(
-              bottom - 48,
-              titleRows * (step + 3) + dateRows * (step + 2) + Math.max(0, Math.min(firstRows, 4) - 1) * step,
-            ),
+          const keep = Math.min(
+            bottom - 48,
+            titleRows * (step + 3) + dateRows * (step + 2) + firstLineHeight(j.lines),
           );
+          if (index === 0) heading('Work experience', 4, keep);
+          room(keep);
           write(label, { bold: true, size: fs + 1.4, fill: ink }, step + 3);
           write(j.dates, { size: fs - 0.6, fill: muted }, step + 2);
           details(j.lines);
@@ -327,7 +341,7 @@ export async function renderLayout(
         }
         if (d.emphasis !== 'projects') projects();
         if (!hasSide) {
-          skills();
+          if (d.emphasis !== 'skills') skills();
           if (d.emphasis !== 'education') education();
           section('Certifications', d.certifications);
         }

@@ -11,7 +11,7 @@ export class Engine {
   run(payload: RequestData) {
     return new Promise<ResultData>((resolve, reject) => {
       if (!this.worker) {
-        this.worker = new Worker('/resume-engine.js?v=12');
+        this.worker = new Worker('/resume-engine.js?v=14');
         this.worker.onmessage = ({ data }) => {
           const task = this.tasks.get(data.id);
           if (!task) return;

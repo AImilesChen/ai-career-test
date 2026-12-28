@@ -1,3 +1,4 @@
+import { readAnchors, type Anchor } from './builder-evidence';
 import { stages, type Stage } from './builder-strategy';
 import type { Draft } from './builder-model';
 import { projectBlocks, type Level } from './builder-path';
@@ -5,6 +6,7 @@ import type { Signals } from './builder-guide';
 export type Block = { id: string; lines: string[] };
 export type GenerationInput = {
   whole?: true;
+  anchors?: Anchor[];
   omitSummary?: true;
   stage?: Stage;
   mode: Level;
@@ -47,6 +49,7 @@ export function cleanInput(raw: unknown): GenerationInput {
     return { id: b.id, lines: b.lines };
   });
   const input = {
+    ...(v.whole && v.anchors !== undefined ? { anchors:readAnchors(v.anchors,blocks) } : {}),
     ...(v.whole === true ? { whole: true as const } : {}),
     ...(v.omitSummary === true ? { omitSummary: true as const } : {}),
     ...(v.stage ? { stage: v.stage } : {}),

@@ -17,7 +17,9 @@ describe('Resume presentation', () => {
     expect(first.skills).not.toContain('React');
     expect(finishOptions(d, 'student', [], true)[0]).toMatchObject({ theme: 'graduate', emphasis: 'projects' });
     expect(finishOptions(d, 'transition', [], true)[0].theme).toBe('career-switcher');
-    expect(finishOptions({ ...d, role: 'Product Designer' }, 'professional', [], true)[0].layout).toBe('portfolio');
+    expect(finishOptions({ ...d, role: 'Product Designer' }, 'professional', [], true)[0].layout).toBe(
+      'portfolio',
+    );
     expect(d).toEqual(original);
   });
   it('respects a selected premium template and keeps free fallback templates available', () => {
@@ -63,14 +65,28 @@ describe('Paid full resume revisions', () => {
   }
   it('requires a substantive change even if bullets were reordered', () => {
     expect(input.whole).toBe(true);
-    expect(parseGeneration(input, response('Reduced reporting time by 20%.', 'Built reports using SQL.'))).toEqual([]);
-    expect(parseGeneration(input, response('Reduced reporting time by 20%!', 'BUILT reports using SQL'))).toEqual([]);
-    expect(parseGeneration(input, response('Cut reporting time by 20%.', 'Developed reports using SQL.'))).toHaveLength(
-      1,
+    expect(parseGeneration(input, response('Reduced reporting time by 20%.', 'Built reports using SQL.'))).toEqual(
+      [],
     );
+    expect(parseGeneration(input, response('Reduced reporting time by 20%!', 'BUILT reports using SQL'))).toEqual(
+      [],
+    );
+    // A pair of synonym swaps no longer qualifies for a paid full rewrite.
+    expect(parseGeneration(input, response('Cut reporting time by 20%.', 'Developed reports using SQL.'))).toEqual(
+      [],
+    );
+    const source = {
+      ...input,
+      blocks: [{ id: 'job0', lines: ['Used SQL to build reports.', 'Reduced reporting time by 20%.'] }],
+    };
+    expect(
+      parseGeneration(source, response('Reduced reporting time by 20%.', 'Built reports using SQL.')),
+    ).toHaveLength(1);
   });
   it('rejects inflated achievements, unit substitutions and goals restated as results', () => {
-    expect(parseGeneration(input, response('Cut reporting time by 50%.', 'Developed reports using SQL.'))).toEqual([]);
+    expect(parseGeneration(input, response('Cut reporting time by 50%.', 'Developed reports using SQL.'))).toEqual(
+      [],
+    );
     for (const [source, output] of [
       ['Reduced reporting time by 4 hours.', 'Cut reporting time by 4 days.'],
       ['Aiming to reduce reporting time by 20%.', 'Cut reporting time by 20%.'],

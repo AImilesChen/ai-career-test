@@ -1,3 +1,4 @@
+import { topicsFor, cautious } from './builder-evidence';
 import { findings, note, followUp, type Finding, type Notes } from './builder-coach';
 import type { Draft } from './builder-model';
 import { occupationFor, type Occupation, type Plan } from './builder-strategy';
@@ -260,6 +261,26 @@ function questions(f: Finding, plan: Plan): Prompt[] {
       'Describe one decision or task you handled yourself.',
     );
   }
+  if (!cautious.test(line)) {
+    const topics = topicsFor(line);
+    if (plan.stage === 'lead' && /\b(?:coached|mentored|supervised|trained|managed|led|directed)\b[^.!?]*\b(?:team|employees|people|engineers|agents|staff|hires|analysts|developers|reps)\b/i.test(line)) {
+      technique.ask = 'Which decision did you make, and what did the team deliver?';
+      impact.ask = 'How did you check the team’s results?';
+    } else if (plan.stage === 'graduate' && f.area === 'work') {
+      technique.ask = 'Which part did you handle independently, and how did you check it?';
+      impact.ask = 'Who used your work after you handed it over?';
+    } else if (topics.includes('quality')) {
+      technique.ask = 'How did you find and fix data errors?';
+      impact.ask = 'What changed in data accuracy or reporting time?';
+    } else if (topics.includes('reliability')) {
+      technique.ask = 'What was the bottleneck and how did you test your fix?';
+      impact.ask = 'How did performance compare under the same workload?';
+    } else if (topics.includes('marketing')) {
+      impact.ask = 'Which audience responded, and how did you measure that response?';
+    } else if (topics.includes('acquisition')) {
+      impact.ask = 'What happened to the accounts or deals you handled?';
+    }
+  }
   if (f.next && !hasResult && first.ask === f.question && f.next !== first.ask && f.label !== 'Work delivered')
     impact.ask = followUp(f);
   if (hasResult)
@@ -278,6 +299,11 @@ function questions(f: Finding, plan: Plan): Prompt[] {
 }
 export function interview(d: Draft, s: Signals, plan: Plan, manual = false) {
   const entries = findings(d, { ...s, priority: plan.priorities }, plan);
+  const weight = (f: Finding) => Math.max(0, ...topicsFor(f.text).map(topic => {
+    const need = plan.needs?.get(topic);
+    return need === 'required' ? 3 : need === 'responsibility' ? 2 : need === 'preferred' ? 1 : 0;
+  }));
+  entries.sort((a,b)=>weight(b)-weight(a));
   const cues: Prompt[][] = manual ? entries
     .filter((f) => f.area === 'work' && taskCue(f.text))
     .map((entry) => {

@@ -77,6 +77,9 @@ export function ResumeChoices({ field, value, role, change, editing, error }: Pr
         onChange={(e) => change(e.target.value)}
       />
       {error && <span id={id + '-error'} role="alert" className="error">{error}</span>}
+      {education && !error && /^\S+$/.test(value.trim()) && (
+        <small>For a complete entry, add the school name, degree and field of study if applicable.</small>
+      )}
       {!education && (
         <div id={id + '-list'}>
           {open && (

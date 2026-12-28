@@ -2007,6 +2007,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               window.scrollTo(0, 0);
             }}
             pdf={pdf}
+            word={paidWord}
             pro={!!cloud?.premium}
             premium={choose}
             status={

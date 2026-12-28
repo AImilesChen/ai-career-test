@@ -295,6 +295,12 @@ export function professionalLine(original: string, proposed: string) {
 
 // Convert only explicitly reported work into a professional focus, never an occupation lookup.
 const fields: [RegExp, string][] = [
+  [/^negotiated\b.*\bcontracts?\b/i,'contract negotiation'],
+  [/^(?:managed|tracked|qualified)\b.*\b(?:sales leads|sales pipeline|prospects)\b/i,'sales pipeline work'],
+  [/^validated\b.*\b(?:data|records?|datasets?)\b/i,'data validation'],
+  [/^managed\b.*\bcampaigns?\b/i,'campaign management'],
+  [/^(?:measured|analyzed|compared)\b.*\b(?:engagement|conversion|campaign results)\b/i,'campaign analysis'],
+  [/^(?:tracked|monitored)\b.*\b(?:latency|uptime|response time)\b/i,'performance monitoring'],
   [/^(?:cleaned|standardized|deduplicated)\b.*\b(?:data|datasets?|records?)\b/i, 'data cleaning'],
   [
     /^(?:automated\b.*\breport(?:ing|s)?|(?:built|developed|created)\b.*\bautomated reporting)\b/i,
@@ -522,7 +528,7 @@ export function contributionLines(text: string) {
 // Rebuild the lead from one position only. The job description can select
 // evidence but can never supply a title, tool, or accomplishment here.
 export function contributionProfile(title: string, work: string, plan: Plan) {
-  if (plan.stage === 'student' || !title || qualified(title)) return '';
+  if (plan.stage === 'student' || plan.stage === 'graduate' || !title || qualified(title)) return '';
   const lines = work
     .split('\n')
     .map(strip)

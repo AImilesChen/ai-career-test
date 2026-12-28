@@ -22,6 +22,7 @@ import {
   look,
   themes,
 } from './StudioControls';
+import { versionChanges } from '@/lib/builder-versions';
 import { Polish, type PolishTools, type Scope } from './Polish';
 import { PostingField } from './PostingField';
 import { ResumeChoices } from './ResumeChoices';
@@ -56,6 +57,7 @@ type Props = {
   continueLetter?: () => void;
   home: () => void;
   pdf: () => void;
+  word?: () => void;
   pro: boolean;
   premium: (k: ResumeTemplate) => void;
   status: string;
@@ -124,6 +126,7 @@ export function Studio({
   continueLetter,
   home,
   pdf,
+  word,
   pro,
   premium,
   status,
@@ -151,7 +154,7 @@ export function Studio({
     [chosenTheme, setChosenTheme] = useState(''),
     [tailoring, start] = useState(false);
 
-  const [seeEarlier, viewEarlier] = useState(true);
+  const [comparison, setComparison] = useState<'changes' | 'earlier' | 'current'>('changes');
   const [scope, setScope] = useState<Scope>();
   const launch = (scope: Scope) => {
     setModal('');
@@ -511,6 +514,7 @@ export function Studio({
         put={(v) => update('emphasis', v as Draft['emphasis'])}
         opts={{
           experience: 'Work experience',
+          ...(d.skills ? { skills: 'Skills' } : {}),
           ...(d.projects ? { projects: 'Projects' } : {}),
           ...(d.education ? { education: 'Education' } : {}),
         }}
@@ -542,6 +546,20 @@ export function Studio({
   const beforeAI = records.get(d)?.beforeAI;
   const finished = tab === 4;
   const canWrite = !!(d.summary.trim() || d.projects.trim() || d.jobs.some((j) => j.lines.trim()));
+  const differences = beforeAI ? versionChanges(beforeAI, d) : [];
+  const designOf = (item: Draft) => {
+    const parts = [themes.find((t) => t.key === look(item))?.name || look(item), item.spacing + ' spacing'];
+    const first = {
+      education: 'Education',
+      projects: 'Projects',
+      experience: 'Work experience',
+      skills: 'Skills',
+    }[item.emphasis];
+    if (item.emphasis !== beforeAI?.emphasis || d.emphasis !== beforeAI?.emphasis) parts.push(first + ' first');
+    return parts.join(' · ');
+  };
+  if (beforeAI && designOf(beforeAI) !== designOf(d))
+    differences.push({ label: 'Layout', before: designOf(beforeAI), after: designOf(d) });
   const layoutName = themes.find((t) => t.key === active)?.name;
   const highlight = finished && report && !detached && !beforeAI ? draftHighlight(d, report) : undefined;
   const matchCount = doc.skills?.filter((skill) => skill.state === 'supported').length;
@@ -555,7 +573,12 @@ export function Studio({
           : !doc.skills
             ? 'Checking…'
             : doc.skills.length
-              ? matchCount + ' of ' + doc.skills.length + ' required skill' + (doc.skills.length === 1 ? '' : 's') + ' supported'
+              ? matchCount +
+                ' of ' +
+                doc.skills.length +
+                ' required skill' +
+                (doc.skills.length === 1 ? '' : 's') +
+                ' supported'
               : 'No specific skills detected';
   const restoreEarlier = () => {
     if (!beforeAI) return;
@@ -588,7 +611,7 @@ export function Studio({
       {changes.length > 0 && !beforeAI && (
         <div className="appliedChanges">
           <div className="row between">
-              <b>{highlight?.label || (changes.length === 1 ? '1 suggestion' : changes.length + ' suggestions')}</b>
+            <b>{highlight?.label || (changes.length === 1 ? '1 suggestion' : changes.length + ' suggestions')}</b>
             <Action
               c="text"
               onClick={() => {
@@ -601,6 +624,35 @@ export function Studio({
             </Action>
           </div>
           {highlight && <p>{highlight.text}</p>}
+        </div>
+      )}
+      {beforeAI && (
+        <div className="revisionSummary">
+          <h2>
+            <StudioIcon n="check" />
+            {differences.length ? 'What changed' : 'Review your versions'}
+          </h2>
+          <p>{differences.map((change) => change.label).join(' · ') || 'Both versions have the same content.'}</p>
+          <Action
+            c="outline"
+            n="eye"
+            onClick={() => {
+              setComparison('changes');
+              setModal('versions');
+            }}
+          >
+            Compare versions
+          </Action>
+          <div className="revisionLinks">
+            <Action c="text" onClick={restoreEarlier}>
+              Restore previous draft
+            </Action>
+            {pro && word && (
+              <Action n="doc" c="text" onClick={word}>
+                Export Word
+              </Action>
+            )}
+          </div>
         </div>
       )}
       <div className="draftChecks">
@@ -623,53 +675,34 @@ export function Studio({
           </span>
         </Action>
       </div>
-      {beforeAI ? (
-        <div className="finishCard complete">
+      {!beforeAI && canWrite && (
+        <div className="finishCard polishEntry">
           <h2>
-            <StudioIcon n="check" />
-            Review your new version
+            <StudioIcon n="spark" />
+            AI resume
           </h2>
-          <p>Check the details before you send it.</p>
-          <Action
-            c="primary"
-            n="eye"
-            onClick={() => {
-              viewEarlier(true);
-              setModal('versions');
-            }}
-          >
-            Compare versions
+          <p>
+            {d.role.trim() ? (
+              <>
+                Tailor your summary, experience and layout for <strong>{d.role.trim()}</strong>.
+              </>
+            ) : (
+              'Highlight achievements and format your resume around your experience.'
+            )}
+          </p>
+          <Action c="outline" disabled={polish.loading} onClick={() => launch('all')}>
+            {polish.loading ? 'Checking access…' : 'Generate with AI'}
           </Action>
-          <Action c="text" onClick={restoreEarlier}>
-            Restore previous draft
-          </Action>
+          <span>
+            {polish.writer
+              ? polish.writer.remaining + ' AI edit' + (polish.writer.remaining === 1 ? '' : 's') + ' left'
+              : polish.access?.pro
+                ? 'Check membership'
+                : polish.signedIn && !polish.access
+                  ? 'Check access'
+                  : 'Optional · Paid feature'}
+          </span>
         </div>
-      ) : (
-        canWrite && (
-          <div className="finishCard polishEntry">
-            <h2>
-              <StudioIcon n="spark" />
-              AI rewrite
-            </h2>
-            <p>
-              {d.role.trim()
-                ? 'Get a second version tailored to your target role.'
-                : 'Get a second version with revised wording and layout.'}
-            </p>
-            <Action c="outline" disabled={polish.loading} onClick={() => launch('all')}>
-              {polish.loading ? 'Checking access…' : 'Generate with AI'}
-            </Action>
-            <span>
-              {polish.writer
-                ? polish.writer.remaining + ' AI edit' + (polish.writer.remaining === 1 ? '' : 's') + ' left'
-                : polish.access?.pro
-                  ? 'Check membership'
-                  : polish.signedIn && !polish.access
-                    ? 'Check access'
-                    : 'Optional · Paid feature'}
-            </span>
-          </div>
-        )
       )}
       {beforeAI && (
         <div className="finishLinks">
@@ -992,6 +1025,7 @@ export function Studio({
           d={d}
           engine={engine}
           tools={polish}
+          posting={job}
           scope={scope}
           stage={report?.stage || detectStage(d)}
           focus={
@@ -1059,23 +1093,42 @@ export function Studio({
         >
           {modal === 'versions' && beforeAI && (
             <>
-              <div className="switch">
-                <Action
-                  aria-pressed={seeEarlier}
-                  c={seeEarlier ? 'selected' : ''}
-                  onClick={() => viewEarlier(true)}
-                >
-                  Previous draft
-                </Action>
-                <Action
-                  aria-pressed={!seeEarlier}
-                  c={!seeEarlier ? 'selected' : ''}
-                  onClick={() => viewEarlier(false)}
-                >
-                  Current resume
-                </Action>
+              <div className="switch versionSwitch">
+                {(['changes', 'earlier', 'current'] as const).map((mode, i) => (
+                  <Action
+                    key={mode}
+                    aria-pressed={comparison === mode}
+                    c={comparison === mode ? 'selected' : ''}
+                    onClick={() => setComparison(mode)}
+                  >
+                    {['Changes', 'Previous draft', 'Current resume'][i]}
+                  </Action>
+                ))}
               </div>
-              {seeEarlier ? <Earlier draft={beforeAI} engine={engine} /> : <Preview mini doc={doc} />}
+              {comparison === 'changes' ? (
+                <div className="versionDiff">
+                  {!differences.length && <p>No text changes to show. Use the previews to compare the layout.</p>}
+                  {differences.map((item) => (
+                    <section key={item.label}>
+                      <h3>{item.label}</h3>
+                      <div>
+                        <div>
+                          <b>Previous draft</b>
+                          <p>{item.before || 'Not included'}</p>
+                        </div>
+                        <div>
+                          <b>Current resume</b>
+                          <p>{item.after || 'Not included'}</p>
+                        </div>
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : comparison === 'earlier' ? (
+                <Earlier draft={beforeAI} engine={engine} />
+              ) : (
+                <Preview mini doc={doc} />
+              )}
               <div className="row between finishLinks">
                 <Action c="text" onClick={restoreEarlier}>
                   Restore previous draft

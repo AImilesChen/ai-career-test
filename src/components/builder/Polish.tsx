@@ -1,7 +1,9 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
+import { organizeSections, writingEvidence } from '@/lib/builder-evidence';
+import { cleanInput, outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
 import { noSignals } from '@/lib/builder-guide';
-import { readDraft, type Access, type Draft } from '@/lib/builder-model';
+import { plain, readDraft, type Access, type Draft } from '@/lib/builder-model';
+import { detailPrompt, withDetails } from '@/lib/builder-versions';
 import { fitResume } from '@/lib/builder-finish';
 import type { Engine } from './local';
 import type { Stage } from '@/lib/builder-strategy';
@@ -21,15 +23,21 @@ type Props = {
   engine: Engine;
   d: Draft;
   stage: Stage;
+  posting?: string;
   focus: string[];
   scope: Scope;
   tools: PolishTools;
   apply: (d: Draft) => void;
   close: () => void;
 };
-export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: Props) {
+export function Polish({ engine, d, stage, posting = '', focus, scope, tools, apply, close }: Props) {
   const { access, writer, signedIn, loading } = tools;
-  const { blocks, projects } = writingBlocks(d);
+  const whole = scope === 'all';
+  const [original] = useState(d);
+  const [prompt] = useState(() => (whole ? detailPrompt(d) : undefined));
+  const [answers, setAnswers] = useState(['', '']);
+  const prepared = withDetails(original, prompt, answers);
+  const { blocks, projects } = writingBlocks(prepared);
   const names = new Map(
     blocks.map(({ id }) => {
       if (id.startsWith('job')) {
@@ -55,7 +63,6 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
         ),
       ),
   );
-  const whole = scope === 'all';
   const mode = whole ? 'Advanced' : 'Balanced';
   const [target, setTarget] = useState(d.role.slice(0, 100));
   const [busy, setBusy] = useState(false),
@@ -64,7 +71,6 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
   const [changes, setChanges] = useState<Revision[]>([]);
   const [kept, keep] = useState<Set<string>>(new Set());
   const [texts, setTexts] = useState<Record<string, string>>({});
-  const [original] = useState(d);
   const [safeFocus] = useState(() => [...new Set(focus)].slice(0, 32));
   const [discard, confirmDiscard] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -80,24 +86,54 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
 
   const source = blocks.filter((b) => selected.has(b.id));
   const label = (id: string) => names.get(id) || id;
-  const plan = () => outline(original, mode, target.trim(), { ...noSignals, priority: safeFocus }, stage, selected);
+  const plan = () =>
+    outline(prepared, mode, target.trim(), { ...noSignals, priority: safeFocus }, stage, selected);
   const send = async () => {
     if (lock.current || !writer || !source.length) return;
     lock.current = true;
     setBusy(true);
     setError('');
     try {
+      if (original !== d) throw Error('Your draft changed. Reopen this window to use the latest version.');
+      readDraft(prepared);
       const task = plan();
-      const result = await writer.generate(whole ? { ...task.input, whole: true } : task.input);
+      // Re-check the current draft, including manual edits and the last confirmed job.
+      // The worker sees the job locally. Only validated priorities leave the browser.
+      const analysis =
+        whole && posting.trim()
+          ? await engine.run({ type: 'guide', text: plain(prepared), job: posting })
+          : undefined;
+      const evidence = writingEvidence(
+        task.input.blocks,
+        posting,
+        analysis && 'signals' in analysis ? analysis.signals : noSignals,
+      );
+      const result = await writer.generate(
+        whole
+          ? cleanInput({
+              ...task.input,
+              whole: true,
+              ...(evidence.anchors.length ? { anchors: evidence.anchors } : {}),
+            })
+          : task.input,
+      );
       if (!result?.length) throw Error('No changes available.');
       if (whole) {
         try {
-          const rewritten = readDraft(task.merge(original, result).version);
-          const ready = await fitResume(rewritten, stage, safeFocus, !!access?.premium, async (draft) => {
-            const output = await engine.run({ type: 'render', draft });
-            if (!('pages' in output)) throw Error('render');
-            return output.pages;
-          });
+          const rewritten = readDraft(task.merge(prepared, result).version);
+          const organized = organizeSections(rewritten, stage, evidence.anchors, task.input.blocks);
+          const styled = plain(organized).length <= 24000 ? organized : rewritten;
+          const ready = await fitResume(
+            styled,
+            stage,
+            [...new Set([...evidence.skills, ...safeFocus])],
+            !!access?.premium,
+            async (draft) => {
+              const output = await engine.run({ type: 'render', draft });
+              if (!('pages' in output)) throw Error('render');
+              return output.pages;
+            },
+          );
           apply(readDraft(ready));
           return;
         } catch {
@@ -132,7 +168,7 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
         }));
       if (!picked.length || picked.some((r) => !r.lines.length))
         return setError('Enter text or deselect the empty suggestion.');
-      const next = plan().merge(original, picked).version;
+      const next = plan().merge(prepared, picked).version;
       readDraft(next);
       apply(next);
     } catch {
@@ -231,8 +267,8 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
             ) : access?.pro ? (
               <>
                 <p>
-                  All shared AI edits have been used this period. You can still edit, compare jobs and download your
-                  resume.
+                  All shared AI edits have been used this period. You can still edit, compare jobs and download
+                  your resume.
                 </p>
                 <a
                   className="primary wide"
@@ -250,7 +286,7 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
                   {access?.reports
                     ? 'Your report edits are used. Keep your templates and Word downloads.'
                     : whole
-                      ? 'Choose a plan for AI writing and automatic formatting.'
+                      ? 'Get a second version with a tailored summary, stronger bullets and automatic formatting. Your free PDF stays available.'
                       : 'Improve your wording and review the changes before applying them.'}
                 </p>
                 {!access?.reports && (
@@ -314,10 +350,46 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
                 : 'Full Career Report · ' + access.edits + ' one-time edits left'}
             </div>
             {whole ? (
-              <p>
-                DeepSeek will rewrite your profile, work and projects. You can restore your current draft in this
-                session.
-              </p>
+              <>
+                <div className="writingPlan">
+                  <h3>{target.trim() || 'Your resume'}</h3>
+                  <ul>
+                    <li>
+                      <StudioIcon n="check" />
+                      {posting.trim()
+                        ? 'Prioritize experience that matches the job.'
+                        : 'Highlight your most relevant experience.'}
+                    </li>
+                    <li>
+                      <StudioIcon n="check" />
+                      Rewrite your summary and achievements.
+                    </li>
+                    <li>
+                      <StudioIcon n="check" />
+                      Choose a template and adjust page breaks.
+                    </li>
+                  </ul>
+                </div>
+                {prompt && (
+                  <details className="extraFacts">
+                    <summary>Add detail to {prompt.context} (optional)</summary>
+                    <p>{prompt.line}</p>
+                    {prompt.prompts.map((q, i) => (
+                      <Field
+                        key={q}
+                        title={q}
+                        v={answers[i]}
+                        rows={2}
+                        maxLength={450}
+                        put={(value) => {
+                          setAnswers(answers.map((a, j) => (j === i ? value : a)));
+                          setError('');
+                        }}
+                      />
+                    ))}
+                  </details>
+                )}
+              </>
             ) : (
               <>
                 <h3>Choose sections</h3>
@@ -340,6 +412,12 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
             {source.length ? (
               <details>
                 <summary>Preview what goes to DeepSeek</summary>
+                {whole && posting.trim() && (
+                  <p>
+                    Only matching priorities and your selected content are shared. The full job posting stays on
+                    this device.
+                  </p>
+                )}
                 <p>{[target.trim(), stage, mode, ...safeFocus].filter(Boolean).join(' · ')}</p>
                 {source.map((b) => (
                   <p key={b.id}>{b.lines.join('\n')}</p>
@@ -350,7 +428,7 @@ export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: 
             )}
             <p>
               {whole
-                ? 'A successful rewrite uses 1 edit, even if you restore your draft.'
+                ? 'You can restore this draft during this session. Restoring won’t refund the edit.'
                 : 'Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.'}
             </p>
             <Action n="spark" c="primary wide" onClick={send} disabled={!source.length || original !== d}>

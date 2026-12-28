@@ -18,7 +18,7 @@ export type Position = ReturnType<typeof position>;
 export function empty(theme: ResumeTemplate = 'classic') {
   return {
     title: 'Untitled resume',
-    emphasis: 'experience' as 'experience' | 'projects' | 'education',
+    emphasis: 'experience' as 'experience' | 'projects' | 'education' | 'skills',
     layout: 'standard' as 'standard' | 'application' | 'portfolio',
     spacing: 'standard' as 'standard' | 'compact' | 'roomy',
     theme,
@@ -61,7 +61,7 @@ export function readDraft(input: unknown): Draft {
     if (k === 'theme' || k === 'jobs') continue;
     if (k === 'emphasis') {
       if (d.emphasis === undefined) continue;
-      if (!['experience', 'projects', 'education'].includes(d.emphasis)) throw Error('emphasis');
+      if (!['experience', 'projects', 'education', 'skills'].includes(d.emphasis)) throw Error('emphasis');
       out.emphasis = d.emphasis;
       continue;
     }

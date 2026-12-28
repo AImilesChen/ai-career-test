@@ -219,7 +219,7 @@ export function Review({
                     : ''))}
         </p>
         {final && final.emphasis !== 'experience' && (
-          <p>Leading section · {final.emphasis === 'projects' ? 'Projects' : 'Education'}</p>
+          <p>Leading section · {final.emphasis === 'projects' ? 'Projects' : final.emphasis === 'skills' ? 'Skills' : 'Education'}</p>
         )}
         {quality.length > 0 && (
           <details className="gfChecks">

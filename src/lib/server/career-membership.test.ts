@@ -20,6 +20,7 @@ import {getCoverLetterProject} from './journey-cover-letter';
 import {cleanupResumeBuilderData} from '../../../worker-jobs';
 import * as polish from './resume-polish';
 import * as writer from './builder-generation';
+import { comparison } from '../builder-improvement';
 import { GET as builderRead, POST as builderWrite } from '@/app/api/v1/resume-builder/route';
 import { empty } from '../builder-model';
 vi.mock('./session',async(importOriginal)=>{const sessionReader=vi.fn();return {...await importOriginal<typeof import('./session')>(),getSession:sessionReader,requireSession:sessionReader}});
@@ -684,6 +685,35 @@ it('preserves layout on save and applies the same confirmed, single-line quota t
   } finally {stub.mockRestore()}
 });
 
+it.each(['subscription','report'])('requires a meaningful rewrite before charging the %s pool', async pool=>{
+ setupBuilder();
+ if(pool==='subscription'){
+   pending();await settlePeriod(sub,invoice(),'pi_1');
+ }else{
+   sql.exec("INSERT INTO orders(id,checkout_session_id,plan,user_id,assessment_id,amount,currency,status,entitlement,created_at,updated_at,fulfilled_at) VALUES('paid_report','cs_test_report','report','u','a',999,'usd','fulfilled','active',datetime('now'),datetime('now'),datetime('now'))")
+ }
+ const edits=async()=> (await (await builderInfo()).json()).edits;
+ const start=await edits();
+ const before=[{id:'job0',lines:['Reconciled vendor invoices in Excel and flagged duplicate entries.']}];
+ const input={mode:'Advanced',whole:true,target:'Accountant',focus:[],blocks:[{id:'job0',lines:['Checked invoices.','Used Excel to identify duplicate vendor charges.']}]};
+ const req={...editRequest(pool),action:'generate',account:'u',input,baseline:comparison(before)};
+ const stub=vi.spyOn(writer,'generateSections').mockResolvedValue([{...before[0],reason:'clarity'}]);
+ try{
+   expect((await postBuilder({...req,baseline:[{id:'invalid'}]})).status).toBe(422);
+   expect(stub).not.toHaveBeenCalled();
+   const response=await postBuilder(req);
+   expect(response.status).toBe(422);
+   expect(await response.json()).toMatchObject({error:{code:'TOO_SIMILAR'}});
+   expect(stub.mock.calls[0][0]).not.toHaveProperty('baseline');
+   expect(await edits()).toBe(start);
+   expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0);
+   stub.mockResolvedValue([{id:'job0',reason:'clarity',lines:['Screened vendor invoices for duplicate charges through spreadsheet checks in Excel.']}]);
+   expect((await postBuilder(req)).status).toBe(200);
+   expect((await postBuilder(req)).status).toBe(409);
+   expect(await edits()).toBe(start-1);
+   expect(stub).toHaveBeenCalledTimes(2);
+ }finally{stub.mockRestore()}
+})
 it('protects a full resume rewrite with the existing reservation, consent and replay checks',async()=>{
  setupBuilder();
  const input={mode:'Balanced',target:'Analyst',focus:['SQL'],blocks:[{id:'job0',lines:['Created reports using SQL.']}]};

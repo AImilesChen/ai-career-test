@@ -162,6 +162,12 @@ export function editorialBrief(input: GenerationInput) {
         'coordinator',
       ].includes(w),
   );
+  const roleTopics = new Set(topicsFor(input.target));
+  if (/\b(?:developer|programmer|frontend|backend|devops|full.stack)\b/i.test(input.target))
+    roleTopics.add('engineering');
+  if (/\b(?:accountant|bookkeeper|auditor)\b/i.test(input.target)) roleTopics.add('finance');
+  if (/\b(?:nurse|physician|medical)\b/i.test(input.target)) roleTopics.add('care');
+  if (/\bcustomer service\b/i.test(input.target)) roleTopics.add('service');
   const groups = input.blocks
     .filter((b) => b.id !== 'summary')
     .map(({ id, lines }) => {
@@ -177,6 +183,7 @@ export function editorialBrief(input: GenerationInput) {
           /\b(?:the team|jointly|co-led|assisting|supporting|helping)\b/i.test(line);
         const anchor = anchors.get(id + ':' + i);
         const topics = topicsFor(line);
+        const roleEvidence = topics.some((t) => roleTopics.has(t));
         const proofTypes = [
           /\b(?:using|with|via|through|by \w+ing)\b/i.test(line) && 'method',
           /\b(?:across|over|more than|\d[\d,]*\s+(?:records?|teams?|customers?|users?|agents?|sites?|orders?))\b/i.test(
@@ -190,7 +197,7 @@ export function editorialBrief(input: GenerationInput) {
             line,
           ) && 'problem',
         ].filter(Boolean);
-        const relevant = !!anchor || matches > 0 || title;
+        const relevant = !!anchor || matches > 0 || title || roleEvidence;
         const detail = /\b(?:using|with|through|by \w+ing|across|for the)\b/i.test(text);
         const proof = topics.includes('validation') || topics.includes('reliability');
         const signal =
@@ -206,6 +213,7 @@ export function editorialBrief(input: GenerationInput) {
         const rank =
           (constrained ? -30 : 0) +
           signal +
+          (roleEvidence && !constrained ? 94 : 0) +
           Number(detail) * 2 +
           (anchor ? { required: 65, responsibility: 31, preferred: 2 }[anchor.priority] : 0) +
           Math.min(matches, 3) * 6 +
@@ -223,6 +231,7 @@ export function editorialBrief(input: GenerationInput) {
           constrained,
           outcome,
           management,
+          roleEvidence: roleEvidence && !constrained,
           matched: relevant,
           emphasis: constrained
             ? 'respect attribution'
@@ -249,7 +258,7 @@ export function editorialBrief(input: GenerationInput) {
     .filter(
       (r) =>
         !r.constrained &&
-        r.text.length <= 320 &&
+        r.text.length <= 3000 &&
         !/^(?:this|that|it|these|as a result|the team|they)\b/i.test(r.text),
     );
   const score = (r: (typeof pool)[number]) =>

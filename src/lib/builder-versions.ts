@@ -1,31 +1,121 @@
+import { analyzePosting, demonstratedAction, topicsFor } from './builder-evidence';
 import { labels, sectionOrder, type Draft } from './builder-model';
 import { writingBlocks } from './builder-generation';
 import { projectBlocks } from './builder-path';
 
-export function detailPrompt(d: Draft) {
+// The user can supply one missing detail, or generate straight away. Inspect
+// individual contributions, including short ones inside otherwise rich roles.
+export function detailPrompt(d: Draft, posting = '', followUps: string[][] = []) {
   const { blocks, projects } = writingBlocks(d);
-  const entry = blocks.find(
-    (b) =>
-      b.id !== 'summary' && b.lines.length <= 2 && b.lines.join(' ').length < 145 && !/\d/.test(b.lines.join(' ')),
-  );
-  if (!entry) return;
-  const project = entry.id.startsWith('project');
-  const index = Number(entry.id.replace(/^\D+/, ''));
+  const needs = analyzePosting(posting).needs;
+  const target = topicsFor(d.role);
+  const candidate = blocks
+    .filter((b) => b.id !== 'summary')
+    .flatMap((b) =>
+      b.lines.map((line, i) => {
+        const topics = topicsFor(line);
+        const ref = b.id + ':' + i;
+        const programming = /\b(?:bugs?|defects?|debug\w*)\b/i.test(line);
+        const specific =
+          programming && /\b(?:software|developer|programmer|frontend|backend|devops)\b/i.test(d.role);
+        const relevant = specific || topics.some((t) => target.includes(t));
+        const jobMatch = topics.some((t) => needs.has(t));
+        const answered = followUps.some(
+          (group) =>
+            group.slice(1).includes(ref) ||
+            (group[0] === ref &&
+              group.slice(1).some((key) => {
+                const detail = b.lines[Number(key.split(':')[1])];
+                if (!detail) return false;
+                // An answer about an unrelated task should not hide a missing technical example.
+                const related = topicsFor(detail);
+                return (
+                  !programming ||
+                  related.some((t) => t === 'engineering' || t === 'validation' || t === 'reliability') ||
+                  !related.some(
+                    (t) => t === 'reporting' || t === 'marketing' || t === 'acquisition' || t === 'finance',
+                  )
+                );
+              })),
+        );
+        if (
+          answered ||
+          !demonstratedAction(line) ||
+          line.length > 125 ||
+          /\d+\s*(?:%|\+|x\b)|\b(?:increased|decreased|saved|cut|reduced|improved|grew|resulting in|so that)\b/i.test(
+            line,
+          ) ||
+          (line.length > 63 && /\b(?:using|through|with|for|by|across)\b/i.test(line))
+        )
+          return;
+        if (b.lines.length > 1 && !relevant && !jobMatch && line.length > 54) return;
+        return {
+          ref,
+          line,
+          id: b.id,
+          programming,
+          score:
+            Number(relevant) * 8 +
+            Number(jobMatch) * 4 +
+            Number(line.length < 42) * 2 +
+            Number(b.id.startsWith('project') && !d.jobs.some((j) => j.lines.trim())),
+        };
+      }),
+    )
+    .filter((c) => !!c)
+    .sort((a, b) => b.score - a.score)[0];
+  if (!candidate) return;
+  const { id, line, programming, ref } = candidate;
+  const project = id.startsWith('project');
+  const index = Number(id.replace(/^\D+/, ''));
   const context = project
     ? projects[index].header[0]
     : [d.jobs[index].title, d.jobs[index].company].filter(Boolean).join(' · ');
+  const [question, hint] = programming
+    ? ['What did you fix, and how did you check it?', 'Name the feature, the problem and how you tested the fix.']
+    : /\b(?:cleaned|validated|standardized|deduplicated|datasets?)\b/i.test(line)
+      ? [
+          'What data did you work on, and what improved?',
+          'Mention a tool, an error you fixed or who used the data.',
+        ]
+      : /\b(?:reports?|dashboards?|forecast\w*)\b/i.test(line)
+        ? [
+            'Who used your work, and what decision did it help them make?',
+            'Describe one report and how someone used it.',
+          ]
+        : /\b(?:clients?|customers?|tickets?|sales)\b/i.test(line)
+          ? ['What did you help a customer do?', 'Describe one need, your action and the outcome.']
+          : project
+            ? ['What did you build or test yourself?', 'Describe your part and what you learned from testing.']
+            : ['How did you do this work, and what changed?', 'One example is enough. Numbers are optional.'];
   return {
     project,
     index,
+    id,
+    ref,
+    line,
+    question,
+    hint,
     context: context || (project ? 'Project ' : 'Role ') + (index + 1),
-    line: entry.lines[0],
-    prompts: [
-      project ? 'What did you build or contribute?' : 'How did you do this work?',
-      'Who used it or what changed?',
-    ],
   };
 }
 
+// withDetails appends only new lines. Link those lines to the selected action,
+// including when an earlier answer already belongs to a different bullet.
+export function linkDetail(
+  groups: string[][],
+  prompt: ReturnType<typeof detailPrompt>,
+  before: Draft,
+  after: Draft,
+) {
+  if (!prompt || before === after) return groups;
+  const size = (d: Draft) => writingBlocks(d).blocks.find((b) => b.id === prompt.id)?.lines.length || 0;
+  const start = size(before),
+    end = size(after);
+  if (end <= start) return groups;
+  const refs = Array.from({ length: end - start }, (_, i) => prompt.id + ':' + (start + i));
+  return [...groups, [prompt.ref, ...refs]];
+}
 export function withDetails(d: Draft, prompt: ReturnType<typeof detailPrompt>, answers: string[]) {
   if (!prompt) return d;
   const existing = prompt.project ? projectBlocks(d.projects)[prompt.index] : d.jobs[prompt.index].lines;

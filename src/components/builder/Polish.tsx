@@ -1,9 +1,13 @@
 import { useRef, useState, type MouseEvent } from 'react';
+import { answerRefs } from '@/lib/builder-material';
+import type { Generated } from '@/lib/builder-studio';
+import { declaredSkills } from '@/lib/builder-content';
 import { organizeSections, writingEvidence } from '@/lib/builder-evidence';
 import { cleanInput, outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
 import { noSignals } from '@/lib/builder-guide';
 import { plain, readDraft, type Access, type Draft } from '@/lib/builder-model';
-import { detailPrompt, withDetails } from '@/lib/builder-versions';
+import { comparison } from '@/lib/builder-improvement';
+import { detailPrompt, linkDetail, withDetails } from '@/lib/builder-versions';
 import { fitResume } from '@/lib/builder-finish';
 import type { Engine } from './local';
 import type { Stage } from '@/lib/builder-strategy';
@@ -22,6 +26,8 @@ export type Scope = 'all' | 'summary' | 'jobs' | 'projects';
 type Props = {
   engine: Engine;
   d: Draft;
+  material?: Draft;
+  answers?: Generated['answers'];
   stage: Stage;
   posting?: string;
   focus: string[];
@@ -30,14 +36,32 @@ type Props = {
   apply: (d: Draft) => void;
   close: () => void;
 };
-export function Polish({ engine, d, stage, posting = '', focus, scope, tools, apply, close }: Props) {
+export function Polish({
+  engine,
+  d,
+  material,
+  answers: originalAnswers,
+  stage,
+  posting = '',
+  focus,
+  scope,
+  tools,
+  apply,
+  close,
+}: Props) {
   const { access, writer, signedIn, loading } = tools;
   const whole = scope === 'all';
   const [original] = useState(d);
-  const [prompt] = useState(() => (whole ? detailPrompt(d) : undefined));
-  const [answers, setAnswers] = useState(['', '']);
-  const prepared = withDetails(original, prompt, answers);
+  const [sourceDraft] = useState(whole && material ? material : d);
+  const [prompt] = useState(() =>
+    whole
+      ? detailPrompt(sourceDraft, posting, answerRefs(writingBlocks(sourceDraft).blocks, originalAnswers))
+      : undefined,
+  );
+  const [detail, setDetail] = useState('');
+  const prepared = withDetails(sourceDraft, prompt, [detail]);
   const { blocks, projects } = writingBlocks(prepared);
+  const listedSkills = whole ? declaredSkills(prepared.skills) : [];
   const names = new Map(
     blocks.map(({ id }) => {
       if (id.startsWith('job')) {
@@ -65,7 +89,8 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
   );
   const mode = whole ? 'Advanced' : 'Balanced';
   const [target, setTarget] = useState(d.role.slice(0, 100));
-  const [busy, setBusy] = useState(false),
+  const [phase, setPhase] = useState<'' | 'prepare' | 'write' | 'layout'>(''),
+    busy = !!phase,
     lock = useRef(false);
   const [error, setError] = useState('');
   const [changes, setChanges] = useState<Revision[]>([]);
@@ -85,13 +110,21 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
   };
 
   const source = blocks.filter((b) => selected.has(b.id));
+  const targetRoles = source
+    .filter(
+      (b) =>
+        b.id.startsWith('job') &&
+        target.trim() &&
+        prepared.jobs[Number(b.id.slice(3))]?.title.trim().toLowerCase() === target.trim().toLowerCase(),
+    )
+    .map((b) => b.id);
   const label = (id: string) => names.get(id) || id;
   const plan = () =>
     outline(prepared, mode, target.trim(), { ...noSignals, priority: safeFocus }, stage, selected);
   const send = async () => {
     if (lock.current || !writer || !source.length) return;
     lock.current = true;
-    setBusy(true);
+    setPhase('prepare');
     setError('');
     try {
       if (original !== d) throw Error('Your draft changed. Reopen this window to use the latest version.');
@@ -108,19 +141,37 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
         posting,
         analysis && 'signals' in analysis ? analysis.signals : noSignals,
       );
+      setPhase('write');
       const result = await writer.generate(
         whole
           ? cleanInput({
               ...task.input,
               whole: true,
+              listedSkills,
+              targetRoles,
+              followUps: linkDetail(answerRefs(task.input.blocks, originalAnswers), prompt, sourceDraft, prepared),
               ...(evidence.anchors.length ? { anchors: evidence.anchors } : {}),
             })
           : task.input,
+        whole ? comparison(writingBlocks(d).blocks) : undefined,
       );
       if (!result?.length) throw Error('No changes available.');
       if (whole) {
+        setPhase('layout');
         try {
-          const rewritten = readDraft(task.merge(prepared, result).version);
+          const rewritten = readDraft(
+            task.merge(
+              prepared !== sourceDraft && prompt
+                ? {
+                    ...d,
+                    ...(prompt.project
+                      ? { projects: prepared.projects }
+                      : { jobs: d.jobs.map((j, i) => (i === prompt.index ? prepared.jobs[i] : j)) }),
+                  }
+                : d,
+              result,
+            ).version,
+          );
           const organized = organizeSections(rewritten, stage, evidence.anchors, task.input.blocks);
           const styled = plain(organized).length <= 24000 ? organized : rewritten;
           const ready = await fitResume(
@@ -148,7 +199,7 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
       setError(e instanceof Error ? e.message : 'Check your balance before retrying.');
     } finally {
       lock.current = false;
-      setBusy(false);
+      setPhase('');
     }
   };
   const done = () => {
@@ -168,7 +219,7 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
         }));
       if (!picked.length || picked.some((r) => !r.lines.length))
         return setError('Enter text or deselect the empty suggestion.');
-      const next = plan().merge(prepared, picked).version;
+      const next = plan().merge(d, picked).version;
       readDraft(next);
       apply(next);
     } catch {
@@ -191,8 +242,9 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
   return (
     <Modal
       key={discard ? 'discard' : reviewing ? 'review' : busy ? 'busy' : 'setup'}
-      title={title}
+      title={whole && busy ? 'Creating your resume' : title}
       close={leave}
+      locked={busy}
       big={reviewing}
     >
       <div className="polish" aria-busy={busy}>
@@ -253,9 +305,23 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
             </>
           )
         ) : busy ? (
-          <p role="status">
-            {whole ? 'Writing and formatting your resume…' : 'Preparing suggestions…'} Keep this window open.
-          </p>
+          <div className="generationProgress" role="status" aria-live="polite" aria-atomic="true">
+            <div aria-hidden="true">
+              <span />
+            </div>
+            <b>
+              {!whole
+                ? 'Preparing suggestions…'
+                : phase === 'prepare'
+                  ? 'Reviewing your experience…'
+                  : phase === 'write'
+                    ? target.trim()
+                      ? 'Writing for ' + target.trim() + '…'
+                      : 'Rewriting your resume…'
+                    : 'Fitting your resume to the page…'}
+            </b>
+            <p>Keep this window open. Your current draft is safe.</p>
+          </div>
         ) : loading ? (
           <p role="status">Checking access…</p>
         ) : !blocks.length ? (
@@ -351,43 +417,34 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
             </div>
             {whole ? (
               <>
-                <div className="writingPlan">
-                  <h3>{target.trim() || 'Your resume'}</h3>
-                  <ul>
-                    <li>
-                      <StudioIcon n="check" />
-                      {posting.trim()
-                        ? 'Prioritize experience that matches the job.'
-                        : 'Highlight your most relevant experience.'}
-                    </li>
-                    <li>
-                      <StudioIcon n="check" />
-                      Rewrite your summary and achievements.
-                    </li>
-                    <li>
-                      <StudioIcon n="check" />
-                      Choose a template and adjust page breaks.
-                    </li>
-                  </ul>
-                </div>
-                {prompt && (
-                  <details className="extraFacts">
-                    <summary>Add detail to {prompt.context} (optional)</summary>
-                    <p>{prompt.line}</p>
-                    {prompt.prompts.map((q, i) => (
-                      <Field
-                        key={q}
-                        title={q}
-                        v={answers[i]}
-                        rows={2}
-                        maxLength={450}
-                        put={(value) => {
-                          setAnswers(answers.map((a, j) => (j === i ? value : a)));
-                          setError('');
-                        }}
-                      />
-                    ))}
-                  </details>
+                {prompt ? (
+                  <div className="extraFacts">
+                    <div className="factSource">
+                      <span>{prompt.context}</span>
+                      <strong>{prompt.line}</strong>
+                    </div>
+                    <Field
+                      title={prompt.question + ' (optional)'}
+                      placeholder={prompt.hint}
+                      rows={3}
+                      maxLength={600}
+                      v={detail}
+                      put={(value) => {
+                        setDetail(value);
+                        setError('');
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <p className="rewriteGoal">
+                    {target.trim() ? (
+                      <>
+                        Tailor your summary, experience and layout for <strong>{target.trim()}</strong>.
+                      </>
+                    ) : (
+                      'Refine your summary, experience and layout.'
+                    )}
+                  </p>
                 )}
               </>
             ) : (
@@ -412,13 +469,12 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
             {source.length ? (
               <details>
                 <summary>Preview what goes to DeepSeek</summary>
-                {whole && posting.trim() && (
-                  <p>
-                    Only matching priorities and your selected content are shared. The full job posting stays on
-                    this device.
-                  </p>
-                )}
+                {whole && posting.trim() && <p>The full job posting stays on this device.</p>}
                 <p>{[target.trim(), stage, mode, ...safeFocus].filter(Boolean).join(' · ')}</p>
+                {whole && targetRoles.length > 0 && (
+                  <p>Matching job titles are confirmed for the selected roles.</p>
+                )}
+                {listedSkills.length > 0 && <p>Listed skills · {listedSkills.join(', ')}</p>}
                 {source.map((b) => (
                   <p key={b.id}>{b.lines.join('\n')}</p>
                 ))}
@@ -426,11 +482,18 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
             ) : (
               <p>Select at least one section with text.</p>
             )}
-            <p>
-              {whole
-                ? 'You can restore this draft during this session. Restoring won’t refund the edit.'
-                : 'Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.'}
-            </p>
+            {(!whole || !error) && (
+              <p>
+                {whole
+                  ? 'Similar drafts use no edit. Undoing a rewrite won’t refund the edit.'
+                  : 'Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.'}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
             <Action n="spark" c="primary wide" onClick={send} disabled={!source.length || original !== d}>
               {whole ? 'Generate resume · 1 edit' : 'Generate suggestions · 1 edit'}
             </Action>
@@ -441,7 +504,7 @@ export function Polish({ engine, d, stage, posting = '', focus, scope, tools, ap
             )}
           </>
         )}
-        {error && (
+        {error && (!available || reviewing || !blocks.length) && (
           <p role="alert" className="error">
             {error}
           </p>

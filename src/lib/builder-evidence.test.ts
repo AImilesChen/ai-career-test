@@ -57,7 +57,8 @@ describe('Role evidence', () => {
     const guide = JSON.parse(payload).guidance;
     expect(guide.track).toBe('technical');
     expect(guide.strengths).toContainEqual({ ref: 'job0:1', name: 'data cleaning' });
-    expect(guide.profile.some((p: { text: string }) => p.text.includes('data accuracy'))).toBe(true);
+    expect(guide).not.toHaveProperty('profile');
+    expect(guide).not.toHaveProperty('edits');
     // Lead with the verified accuracy improvement and its scale, ahead of the optional dashboard.
     expect(guide.priority.slice(0, 2)).toEqual(['job0:2', 'job0:1']);
   });
@@ -178,11 +179,12 @@ describe('Professional writing strategies', () => {
       const info = writingEvidence(task.input.blocks, 'Responsibilities: ' + line, noSignals);
       const input = cleanInput({ ...task.input, whole: true, anchors: info.anchors });
       expect(editorialBrief(input).track).toBe(track);
-      // Inject a transport that returns only edits computed from the actual production brief.
+      // Emulate a provider independently of the prompt. No candidate sentences are sent.
       const transport = vi.fn(async (_url: unknown, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body));
         const guidance = JSON.parse(body.messages[1].content).guidance;
-        const edit = guidance.edits.find((r: { ref: string }) => r.ref === id + ':0');
+        expect(guidance.edits).toBeUndefined();
+        const edit = { text: editorialLine(line), ref: id + ':0' };
         const content = JSON.stringify({
           sections: [{ id, reason: 'clarity', lines: [{ text: edit.text, refs: [edit.ref] }] }],
         });

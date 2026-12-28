@@ -1,6 +1,6 @@
 import { plain, readDraft, type Draft } from './builder-model';
 import { noSignals, type Signals } from './builder-guide';
-import { findings, localReview, addNotes, type Notes } from './builder-coach';
+import { findings, localReview, addNotes, joinedNote, type Notes } from './builder-coach';
 import { versionEdits, chosenVersion, type Level } from './builder-path';
 import { strategy, type Stage } from './builder-strategy';
 import catalog from './occupation-index.json';
@@ -71,7 +71,14 @@ export function generate(
   );
   for (const k of ['projects', 'skills', 'education', 'certifications', 'other'] as const)
     add(k, labels[k], base[k], d[k], review.reasons[k]);
-  return { d, changes, review, base, stage, role, occupation };
+  // Session-only. Never add raw answers to the saved draft or to an export.
+  const material = addNotes(base, entries, notes, level, true);
+  const answers = entries.flatMap((f) => {
+    const reply = joinedNote(f, notes);
+    if (!reply) return [];
+    return [{ area: f.area === 'work' ? 'job' + f.index : 'projects', parts: [f.text, ...reply.split('\n')] }];
+  });
+  return { d, changes, review, base, stage, role, occupation, material, answers };
 }
 export function valueOf(d: Draft, key: ChangeKey): string {
   return key.startsWith('job')

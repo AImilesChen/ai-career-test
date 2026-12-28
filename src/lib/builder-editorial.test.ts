@@ -33,19 +33,24 @@ const draft = {
 };
 describe('Evidence for a complete rewrite', () => {
   it('scopes the role to relevant, supported evidence only', () => {
-    const focus = supportedFocus(draft, 'Send invoices to recruiting@example.org. Excel and PostgreSQL required.', [
-      'SQL',
-      'Excel',
-    ]);
+    const focus = supportedFocus(
+      draft,
+      'Send invoices to recruiting@example.org. Excel and PostgreSQL required.',
+      ['SQL', 'Excel'],
+    );
     expect(focus.join(' ')).toMatch(/invoice/);
     expect(focus.join(' ').toLowerCase()).toContain('excel');
     expect(focus.join(' ')).not.toMatch(/recruiting|example|PostgreSQL|SQL|@/i);
     expect(editorialBrief(input).focusRefs[0]).toBe('job0:1');
     expect(editorialBrief({ ...input, focus: ['staff'] }).focusRefs[0]).toBe('job0:0');
     const body = JSON.parse(generationRequest(input, 'test').messages[1].content);
-    expect(body.guidance.edits).toContainEqual({ ref: 'job0:1', text: 'Reconciled vendor invoices using Excel.' });
-    expect(JSON.stringify(body.guidance.profile)).not.toMatch(/25%|coordinator/i);
-    expect(generationRequest({ ...input, whole: undefined }, 'test').messages[1].content).not.toContain('guidance');
+    expect(body.guidance).not.toHaveProperty('edits');
+    expect(body.guidance).not.toHaveProperty('profile');
+    expect(body.guidance.priority[0]).toEqual('job0:1');
+    expect(body.blocks).toEqual(input.blocks);
+    expect(generationRequest({ ...input, whole: undefined }, 'test').messages[1].content).not.toContain(
+      'guidance',
+    );
   });
   it('accepts the cited transformation only against its own line', () => {
     const lines = editorialBrief(input).groups[0].ranked.map((r) => ({ text: r.text, refs: [r.ref] }));

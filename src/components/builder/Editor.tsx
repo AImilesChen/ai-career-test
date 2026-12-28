@@ -83,6 +83,7 @@ type Props = {
 };
 const textErrors: Record<string, string> = {
   REMOVE_CONTACT: 'Remove contact information or long number strings first.',
+  TOO_SIMILAR: 'Too similar to your draft. No edit used. Add a specific example or keep your resume.',
   NO_CHANGE: 'No safe improvement was available. No edit was used.',
   BUSY: 'Another edit is in progress or this request was already processed.',
   CONFLICT: 'Your saved copy changed or your storage is full. Check My resumes before saving again.',
@@ -118,7 +119,9 @@ async function request(body?: object, id?: string, history?: number | '') {
   );
   if (!res.ok) {
     const payload = await res.json().catch(() => null);
-    throw Error(textErrors[payload?.error?.code] || 'Online tools are unavailable. Your local draft is still here.');
+    throw Error(
+      textErrors[payload?.error?.code] || 'Online tools are unavailable. Your local draft is still here.',
+    );
   }
   return res;
 }
@@ -163,9 +166,18 @@ function Modal({
       ref={ref}
       aria-labelledby="modalTitle"
       className={
-        ['templates', 'paste', 'review', 'tailor', 'create', 'zoom', 'job', 'drafts', 'history', 'letter'].includes(
-          panel,
-        )
+        [
+          'templates',
+          'paste',
+          'review',
+          'tailor',
+          'create',
+          'zoom',
+          'job',
+          'drafts',
+          'history',
+          'letter',
+        ].includes(panel)
           ? 'large'
           : ''
       }
@@ -239,7 +251,12 @@ function TemplateSample({ theme }: { theme: ResumeTemplate }) {
 export function SavedTargetEditor({ targetId, ...props }: Props & { targetId: string }) {
   const { session, status } = useSessionState();
   const user = session?.user?.id;
-  const [record, setRecord] = useState<{ account: string; role: string; posting: string; truncated: boolean } | null>();
+  const [record, setRecord] = useState<{
+    account: string;
+    role: string;
+    posting: string;
+    truncated: boolean;
+  } | null>();
   const [manual, setManual] = useState(false);
   useEffect(() => {
     if (!user || manual) return;
@@ -431,7 +448,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
   const [lineIndex, setLineIndex] = useState(0);
   const [target, setTarget] = useState(0);
   const [editSource, setEditSource] = useState<'summary' | 'projects' | 'experience'>('experience');
-  const editLines = (editSource === 'experience' ? draft.jobs[target]?.lines || '' : draft[editSource]).split('\n');
+  const editLines = (editSource === 'experience' ? draft.jobs[target]?.lines || '' : draft[editSource]).split(
+    '\n',
+  );
   const [deletion, setDeletion] = useState<Saved | null>(null);
   const [premium, setPremium] = useState<ResumeTemplate | null>(null);
   const [notice, setNotice] = useState('');
@@ -580,7 +599,10 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       setSaved(info);
 
       setBack(
-        guide && !guide.report && (basic.includes(guide.base.theme) || cloud?.premium) && plain(guide.base) !== plain(d)
+        guide &&
+          !guide.report &&
+          (basic.includes(guide.base.theme) || cloud?.premium) &&
+          plain(guide.base) !== plain(d)
           ? [guide.base]
           : [],
       );
@@ -632,7 +654,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
     };
     if ((dirty || versions.length) && has && guide) {
       if (
-        window.confirm('Replace this workspace and its local versions? Download a backup first to keep unsaved copies.')
+        window.confirm(
+          'Replace this workspace and its local versions? Download a backup first to keep unsaved copies.',
+        )
       )
         apply();
     } else if ((dirty || versions.length) && has) {
@@ -670,7 +694,11 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
           return { draft: readDraft(v.draft), job: v.job };
         });
         const base = readDraft(bundle.master);
-        if (has && (dirty || versions.length) && !window.confirm('Replace your current workspace with these versions?'))
+        if (
+          has &&
+          (dirty || versions.length) &&
+          !window.confirm('Replace your current workspace with these versions?')
+        )
           return;
         setMaster(base);
         setOriginal(plain(base));
@@ -926,7 +954,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
     user && cloud?.edits && user === cloud.account
       ? {
           remaining: cloud.edits,
-          generate: async (input) => {
+          generate: async (input, baseline) => {
             try {
               const response = await request({
                 account: user,
@@ -934,6 +962,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                 id: crypto.randomUUID(),
                 confirm: true,
                 pool: cloud.editPool,
+                baseline,
                 input,
               });
               return (await response.json()).revisions;
@@ -998,7 +1027,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
         return (
           forget && (
             <>
-              <p>Remove “{forget.draft.title}” from this browser? Your open draft and account copies stay intact.</p>
+              <p>
+                Remove “{forget.draft.title}” from this browser? Your open draft and account copies stay intact.
+              </p>
               <button
                 className="btn"
                 onClick={() => {
@@ -1275,8 +1306,8 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
         return (
           <>
             <p>
-              Use two or three achievements to draft a letter for a specific job. Career Pro includes cover letters for
-              $19.99 a month. Renews until canceled.
+              Use two or three achievements to draft a letter for a specific job. Career Pro includes cover letters
+              for $19.99 a month. Renews until canceled.
             </p>
             <a
               className="btn"
@@ -1441,8 +1472,8 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
           <>
             {!revision && (
               <p>
-                Upload a copy of this PDF to the ATS checker. Your original scan stays available. This uses the original
-                job description, if any.
+                Upload a copy of this PDF to the ATS checker. Your original scan stays available. This uses the
+                original job description, if any.
               </p>
             )}
             {delta && typeof delta.after === 'number' && typeof delta.before === 'number' && (
@@ -1476,7 +1507,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                     if (!result || !recheck) return;
                     const file = new File([new Uint8Array(result.pdf)], 'Resume.pdf', { type: 'application/pdf' });
                     const scan = await resumeApi.createScan(file, '', crypto.randomUUID(), recheck).catch(() => {
-                      throw Error('Could not recheck this file. Your original scan and local draft are unchanged.');
+                      throw Error(
+                        'Could not recheck this file. Your original scan and local draft are unchanged.',
+                      );
                     });
                     setDelta({
                       before: scan.recheck?.previous ?? linked?.score,
@@ -1605,7 +1638,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               className="btn"
               onClick={openAccount}
               href={api.googleAuthUrl(
-                typeof window === 'undefined' ? '/resume-builder' : window.location.origin + '/workspace/resumes/new',
+                typeof window === 'undefined'
+                  ? '/resume-builder'
+                  : window.location.origin + '/workspace/resumes/new',
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -1617,7 +1652,8 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               onClick={() =>
                 void (async () => {
                   waiting.current = true;
-                  if (!(await resumeAccess.current().catch(() => false))) setError('Sign in first, then try again.');
+                  if (!(await resumeAccess.current().catch(() => false)))
+                    setError('Sign in first, then try again.');
                 })()
               }
             >
@@ -1840,7 +1876,12 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                     (line, i) =>
                       line.trim() && (
                         <label key={i} className="linepick">
-                          <input type="radio" name="line" checked={i === lineIndex} onChange={() => setLineIndex(i)} />
+                          <input
+                            type="radio"
+                            name="line"
+                            checked={i === lineIndex}
+                            onChange={() => setLineIndex(i)}
+                          />
                           {line}
                         </label>
                       ),
@@ -1855,7 +1896,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                 <button
                   className="btn"
                   onClick={() => {
-                    const lines = editLines.map((line, index) => (index === lineIndex ? suggestion : line)).join('\n');
+                    const lines = editLines
+                      .map((line, index) => (index === lineIndex ? suggestion : line))
+                      .join('\n');
                     if (editSource === 'experience')
                       change({ jobs: draft.jobs.map((j, i) => (i === target ? { ...j, lines } : j)) });
                     else change({ [editSource]: lines });
@@ -1877,9 +1920,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                   />
                 </label>
                 <p>
-                  Only the selected line and optional target role go to DeepSeek. Remove personal details. A successful
-                  suggestion uses one {cloud?.editPool === 'report' ? 'one-time report' : 'monthly'} edit, even if you
-                  keep your original.
+                  Only the selected line and optional target role go to DeepSeek. Remove personal details. A
+                  successful suggestion uses one {cloud?.editPool === 'report' ? 'one-time report' : 'monthly'}{' '}
+                  edit, even if you keep your original.
                 </p>
                 {lineIndex >= 0 && editLines[lineIndex]?.length > 1800 && (
                   <p role="alert">Shorten the selected line to 1,800 characters before requesting an edit.</p>
@@ -2056,7 +2099,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               setTarget(i);
               setEditSource(source);
               setLineIndex(
-                (source === 'experience' ? draft.jobs[i].lines : draft[source]).split('\n').findIndex((l) => l.trim()),
+                (source === 'experience' ? draft.jobs[i].lines : draft[source])
+                  .split('\n')
+                  .findIndex((l) => l.trim()),
               );
               show(cloud?.edits ? 'improve' : 'paid');
             }}

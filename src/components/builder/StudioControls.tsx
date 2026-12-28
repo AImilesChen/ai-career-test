@@ -76,7 +76,11 @@ export function Field({
     <label>
       {title}
       {rows ? <textarea {...field} rows={rows} /> : <input {...field} />}
-      {error && <span className="error" role="alert" id={errorId}>{error}</span>}
+      {error && (
+        <span className="error" role="alert" id={errorId}>
+          {error}
+        </span>
+      )}
     </label>
   );
 }
@@ -196,7 +200,9 @@ export function Modal({
   close,
   children,
   big,
+  locked = false,
 }: {
+  locked?: boolean;
   title: string;
   close: () => void;
   children: React.ReactNode;
@@ -224,7 +230,7 @@ export function Modal({
       <div className="window">
         <div className="row between">
           <h2>{title}</h2>
-          <Action n="x" c="round" label="Close" onClick={close} />
+          {!locked && <Action n="x" c="round" label="Close" onClick={close} />}
         </div>
         {children}
       </div>

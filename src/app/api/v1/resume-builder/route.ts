@@ -11,11 +11,12 @@ import {
 } from '@/lib/server/journey';
 import { assertResumeCsrf } from '@/lib/server/journey-resume';
 import { generateSections } from '@/lib/server/builder-generation';
+import { readComparison, meaningfulRewrite, type Comparison } from '@/lib/builder-improvement';
 import { cleanInput, type GenerationInput } from '@/lib/builder-generation';
 import { generateResumePolish } from '@/lib/server/resume-polish';
 import { basic, plain, readDraft, type Saved } from '@/lib/builder-model';
 import { letterFromBuilder } from '@/lib/server/journey-cover-letter';
-import { buildDocx } from '@/lib/resume-docx';
+import { buildBuilderDocx } from '@/lib/resume-docx';
 
 export const dynamic = 'force-dynamic';
 const error = (code: string, status = 403) => journeyResponse({ error: { code } }, status);
@@ -119,7 +120,9 @@ async function handle(req: Request) {
         .prepare('SELECT body,version FROM builder_drafts WHERE user_id=? AND id=? AND delete_at>?')
         .bind(user, id, now)
         .first<{ body: string; version: number }>();
-      return row ? journeyResponse({ draft: JSON.parse(row.body), version: row.version }) : error('NOT_FOUND', 404);
+      return row
+        ? journeyResponse({ draft: JSON.parse(row.body), version: row.version })
+        : error('NOT_FOUND', 404);
     }
     const { premium, legacy, reports, pro, limit, edits, editPool } = await rights(db, user);
     const list = await db
@@ -164,12 +167,15 @@ async function handle(req: Request) {
   }
   if (action === 'edit' || action === 'generate') {
     const { source } = access;
-    if (!validId(id) || !source || data.pool !== access.editPool || data.confirm !== true) return error('CHECK_ACCESS');
+    if (!validId(id) || !source || data.pool !== access.editPool || data.confirm !== true)
+      return error('CHECK_ACCESS');
     let input: GenerationInput | undefined;
+    let baseline: Comparison | undefined;
     let evidence: Parameters<typeof generateResumePolish>[0] = [];
     if (action === 'generate') {
       try {
         input = cleanInput(data.input);
+        if (input.whole) baseline = readComparison(data.baseline, input);
       } catch {
         return error('INVALID_INPUT', 422);
       }
@@ -178,7 +184,12 @@ async function handle(req: Request) {
       const section = data.section ?? 'experience';
       if (section !== 'experience' && section !== 'summary' && section !== 'projects')
         return error('INVALID_INPUT', 422);
-      if (typeof text !== 'string' || !text.trim() || text.length > 1800 || /@|https?:|(?:\d[\s()+.-]*){7}/i.test(text))
+      if (
+        typeof text !== 'string' ||
+        !text.trim() ||
+        text.length > 1800 ||
+        /@|https?:|(?:\d[\s()+.-]*){7}/i.test(text)
+      )
         return error('REMOVE_CONTACT', 422);
       const role = typeof data.role === 'string' ? data.role.trim() : '';
       if (role && (!/^[\p{L}\p{N} .,&()+/#-]{1,100}$/u.test(role) || /https?|(?:\d[\s()+.-]*){7}/i.test(role)))
@@ -201,6 +212,8 @@ async function handle(req: Request) {
       if (input) {
         const revisions = await generateSections(input, env());
         if (!revisions.length) return error('NO_CHANGE', 422);
+        // Reject low-value changes before the reservation becomes a spent edit.
+        if (baseline && !meaningfulRewrite(input, revisions, baseline)) return error('TOO_SIMILAR', 422);
         output = { revisions };
       } else {
         const [result] = await generateResumePolish(evidence, env());
@@ -238,7 +251,7 @@ async function handle(req: Request) {
   if (!basic.includes(draft.theme) && !access.premium) return error('CHECK_ACCESS');
   if (action === 'word') {
     if (!access.premium) return error('CHECK_ACCESS');
-    return new Response(new Uint8Array(buildDocx(plain(draft), draft.theme)), {
+    return new Response(new Uint8Array(buildBuilderDocx(draft)), {
       headers: {
         'Content-Disposition': 'attachment; filename="Resume.docx"',
         'Cache-Control': 'private, no-store',

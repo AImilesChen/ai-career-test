@@ -116,7 +116,7 @@ const names = [...terms.keys()].sort((a, b) => b.length - a.length);
 const bounded = (names: string[]) =>
   new RegExp('(?<![a-z0-9_+#])(?:' + names.map(escape).join('|') + ')(?![a-z0-9_+#])', 'gi');
 const matchKnown = bounded(names);
-function mentions(text: string, extra?: RegExp) {
+export function mentions(text: string, extra?: RegExp) {
   const found = new Set<string>();
   const occupied: [number, number][] = [];
   for (const m of text.matchAll(matchKnown)) {

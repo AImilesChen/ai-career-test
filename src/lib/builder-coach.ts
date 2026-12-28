@@ -457,7 +457,7 @@ export function exampleLine(f: Finding, notes: Notes, level: Level) {
   return professionalLine(evidence, proposal).text;
 }
 
-export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Level) {
+export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Level, raw = false) {
   const draft = readDraft(d);
   const jobs = draft.jobs.map((j) => j.lines.split('\n'));
   const projects = draft.projects.split('\n');
@@ -466,7 +466,10 @@ export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Leve
     const rows = f.area === 'work' ? jobs[f.index] : projects;
     if (!answer || strip(rows[f.row]) !== f.text) continue;
     const marker = rows[f.row].match(/^\s*[•*-]\s+/)?.[0] || '';
-    rows[f.row] = marker + exampleLine(f, notes, level);
+    // Keep the original action with its own answers, without applying free-copy edits.
+    rows[f.row] = raw
+      ? [rows[f.row], ...answer.split('\n').map((s) => marker + s)].join('\n')
+      : marker + exampleLine(f, notes, level);
   }
   draft.jobs.forEach((j, i) => {
     j.lines = jobs[i].join('\n');
@@ -486,6 +489,7 @@ export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Leve
     const block = [
       name,
       ...details.map((line) => {
+        if (raw) return '• ' + line;
         const clean = narrative(line);
         const concise =
           level === 'Conservative'
@@ -507,7 +511,7 @@ export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Leve
       .join('\n');
     draft.projects = [draft.projects, block].filter(Boolean).join('\n\n');
   }
-  return readDraft(draft);
+  return raw ? draft : readDraft(draft);
 }
 function credentials(raw: string) {
   const degrees: Record<string, string> = {

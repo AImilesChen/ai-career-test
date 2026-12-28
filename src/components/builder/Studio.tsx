@@ -22,6 +22,9 @@ import {
   look,
   themes,
 } from './StudioControls';
+import { originalMaterial } from '@/lib/builder-material';
+import { Paper } from './Shared';
+import { revisionHighlight, newPhrases } from '@/lib/builder-highlights';
 import { versionChanges } from '@/lib/builder-versions';
 import { Polish, type PolishTools, type Scope } from './Polish';
 import { PostingField } from './PostingField';
@@ -545,6 +548,16 @@ export function Studio({
   );
   const beforeAI = records.get(d)?.beforeAI;
   const finished = tab === 4;
+  const recap = beforeAI && finished ? revisionHighlight(beforeAI, d) : undefined;
+  const wordExport = beforeAI && pro && word;
+  const togglePreview = () => {
+    setMobile(!mobile);
+    scroll();
+  };
+  const compareVersions = () => {
+    setComparison('changes');
+    setModal('versions');
+  };
   const canWrite = !!(d.summary.trim() || d.projects.trim() || d.jobs.some((j) => j.lines.trim()));
   const differences = beforeAI ? versionChanges(beforeAI, d) : [];
   const designOf = (item: Draft) => {
@@ -588,19 +601,36 @@ export function Studio({
     setNotice('Previous draft restored. Undo to return to the AI version.');
   };
   const readyView = (
-    <div className="readyView">
+    <div className={beforeAI ? 'readyView aiReady' : 'readyView'}>
       <div className="intro">
         <h1>
           {beforeAI ? 'Your AI resume is ' : 'Your resume is '}
           <em>ready</em>
         </h1>
         <p>
-          {basic.includes(d.theme) ? 'Free PDF' : 'Premium template'} · {layoutName} ·{' '}
+          {!beforeAI && (basic.includes(d.theme) ? 'Free PDF · ' : 'Premium template · ')}
+          {layoutName} ·{' '}
           {result ? result.pages.length + ' page' + (result.pages.length === 1 ? '' : 's') : 'Preparing preview…'}
         </p>
       </div>
-      <div className="finishTools">
+      {beforeAI && result?.pages[0] && !renderError && (
+        <button type="button" className="resumePeek" onClick={togglePreview} aria-label="Open resume preview">
+          <span aria-hidden="true">
+            <Paper pages={result.pages.slice(0, 1)} />
+          </span>
+          <b>
+            <StudioIcon n="expand" />
+            Full preview
+          </b>
+        </button>
+      )}
+      <div className={'finishTools' + (wordExport ? ' withWord' : '')}>
         {dl}
+        {wordExport && (
+          <Action n="doc" c="outline wordButton" onClick={wordExport}>
+            Export Word
+          </Action>
+        )}
         <Action n="pencil" c="outline" onClick={() => switchTo(1)}>
           Edit resume
         </Action>
@@ -632,27 +662,26 @@ export function Studio({
             <StudioIcon n="check" />
             {differences.length ? 'What changed' : 'Review your versions'}
           </h2>
-          <p>{differences.map((change) => change.label).join(' · ') || 'Both versions have the same content.'}</p>
-          <Action
-            c="outline"
-            n="eye"
-            onClick={() => {
-              setComparison('changes');
-              setModal('versions');
-            }}
-          >
+          {recap?.example && (
+            <div className="rewriteQuote">
+              <b>{recap.example.label}</b>
+              <p>{recap.example.text}</p>
+            </div>
+          )}
+          {!!recap?.added.length && (
+            <div className="skillAdditions">
+              <b>Skills added</b>
+              <span>{recap.added.join(' · ')}</span>
+            </div>
+          )}
+          {!recap?.example && !recap?.added.length && (
+            <p>
+              {differences.map((change) => change.label).join(' · ') || 'Both versions have the same content.'}
+            </p>
+          )}
+          <Action c="outline" n="eye" onClick={compareVersions}>
             Compare versions
           </Action>
-          <div className="revisionLinks">
-            <Action c="text" onClick={restoreEarlier}>
-              Restore previous draft
-            </Action>
-            {pro && word && (
-              <Action n="doc" c="text" onClick={word}>
-                Export Word
-              </Action>
-            )}
-          </div>
         </div>
       )}
       <div className="draftChecks">
@@ -705,7 +734,10 @@ export function Studio({
         </div>
       )}
       {beforeAI && (
-        <div className="finishLinks">
+        <div className="finishLinks revisionLinks">
+          <Action c="text" onClick={restoreEarlier}>
+            Restore previous draft
+          </Action>
           <Action c="text" onClick={() => launch('all')}>
             Generate again
           </Action>
@@ -1008,14 +1040,7 @@ export function Studio({
         {preview}
       </section>
       <div className="mobilebar">
-        <Action
-          c="outline"
-          n={mobile ? 'pencil' : 'eye'}
-          onClick={() => {
-            setMobile(!mobile);
-            scroll();
-          }}
-        >
+        <Action c="outline" n={mobile ? 'pencil' : 'eye'} onClick={togglePreview}>
           {mobile ? (finished ? 'Back' : 'Back to edit') : 'Preview'}
         </Action>
         {dl}
@@ -1025,6 +1050,8 @@ export function Studio({
           d={d}
           engine={engine}
           tools={polish}
+          answers={scope === 'all' && !beforeAI && !detached ? report?.answers : undefined}
+          material={scope === 'all' && !beforeAI && report ? originalMaterial(d, report, dec, detached) : d}
           posting={job}
           scope={scope}
           stage={report?.stage || detectStage(d)}
@@ -1118,7 +1145,13 @@ export function Studio({
                         </div>
                         <div>
                           <b>Current resume</b>
-                          <p>{item.after || 'Not included'}</p>
+                          <p>
+                            {item.after
+                              ? newPhrases(item.before, item.after).map(({ value, newWord }, i) =>
+                                  newWord ? <mark key={i}>{value}</mark> : value,
+                                )
+                              : 'Not included'}
+                          </p>
                         </div>
                       </div>
                     </section>

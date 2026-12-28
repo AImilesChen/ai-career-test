@@ -46,7 +46,10 @@ const groups: [string, RegExp][] = [
     'People development',
     /^(?:coaching|mentoring|staff training|team leadership|onboarding|training|training development|workforce planning)$/i,
   ],
-  ['Customer support', /^(?:zendesk|freshdesk|intercom|help scout|customer support|ticket management|live chat)$/i],
+  [
+    'Customer support',
+    /^(?:zendesk|freshdesk|intercom|help scout|customer support|ticket management|live chat)$/i,
+  ],
   [
     'Clinical practice',
     /^(?:patient education|triage|clinical documentation|medication administration|wound care|patient assessment|care coordination|ehr|emr|epic systems)$/i,
@@ -59,12 +62,32 @@ const groups: [string, RegExp][] = [
     'Teaching',
     /^(?:lesson planning|curriculum design|curriculum development|classroom management|student assessment|instructional design|moodle|google classroom)$/i,
   ],
-  ['Finance', /^(?:quickbooks|xero|bookkeeping|accounting|financial modeling|budgeting|payroll|financial analysis)$/i],
+  [
+    'Finance',
+    /^(?:quickbooks|xero|bookkeeping|accounting|financial modeling|budgeting|payroll|financial analysis)$/i,
+  ],
   [
     'Collaboration',
     /^(?:mentoring|teamwork|communication|leadership|public speaking|training|customer service|stakeholder management|negotiation|presentation skills|conflict resolution)$/i,
   ],
 ];
+// Only recognized skill labels are eligible as context. Personal fields and arbitrary notes stay local.
+export function declaredSkills(raw: string) {
+  const names = raw
+    .split(/\r?\n/)
+    .flatMap((line) => line.replace(/^[^:]{1,40}:\s+/, '').split(/[,;|•]/))
+    .map((x) => x.trim())
+    .filter(
+      (x) =>
+        x.length <= 60 &&
+        (!/^adobe /i.test(x) ||
+          /^adobe (?:illustrator|photoshop|indesign|xd|figma|acrobat|premiere pro|creative (?:suite|cloud)|after effects)$/i.test(
+            x,
+          )) &&
+        groups.some(([, re]) => re.test(x.replace(/^microsoft /i, ''))),
+    );
+  return [...new Set(names)].slice(0, 32);
+}
 export function groupSkills(raw: string, relevance: (s: string) => number) {
   if (!raw || /[()]/.test(raw)) return raw;
   const byGroup = new Map<string, string[]>();
@@ -163,7 +186,8 @@ export function professionalSummary(d: Draft, weight: (str: string) => number, m
   const proof = work
     .filter(
       (s) =>
-        s.length <= 150 && !/\b(?:never|not|no|aim|goal|would|could|planned|projected|expected|targeted)\b/i.test(s),
+        s.length <= 150 &&
+        !/\b(?:never|not|no|aim|goal|would|could|planned|projected|expected|targeted)\b/i.test(s),
     )
     .sort((a, b) => weight(b) - weight(a));
   const activities: string[] = [];
@@ -196,7 +220,8 @@ export function professionalSummary(d: Draft, weight: (str: string) => number, m
     const focus = (a || e) + ' ' + product + ' for ' + (b || c);
     const basis = d.summary.match(/^(.{2,110}?(?:focused on|specializing in|a focus on) [^.!?\n]{1,110})\./i)?.[1];
     const role = basis || (!d.summary ? title : '');
-    if (role && !/\d/.test(role)) return role + '. Develops ' + focus + '.' + (best && best !== lead ? ' ' + best : '');
+    if (role && !/\d/.test(role))
+      return role + '. Develops ' + focus + '.' + (best && best !== lead ? ' ' + best : '');
   }
   // A summary can be declined separately. All claims here are from the unedited resume.
   if (job && activities.length && focus && !/\d|\b(?:not|never|no)\b/i.test(d.summary)) {
@@ -218,7 +243,8 @@ export function professionalSummary(d: Draft, weight: (str: string) => number, m
       .slice(0, 2)
       .map((phrase) => phrase.replace(/^building /, 'builds ').replace(/^forecasting /, 'forecasts '));
     if (audience) actions.push('reports findings to ' + audience);
-    const verbs = actions.length === 3 ? actions.slice(0, 2).join(', ') + ', and ' + actions[2] : actions.join(' and ');
+    const verbs =
+      actions.length === 3 ? actions.slice(0, 2).join(', ') + ', and ' + actions[2] : actions.join(' and ');
     return headline + ' ' + verbs[0].toUpperCase() + verbs.slice(1) + '.';
   }
   if (

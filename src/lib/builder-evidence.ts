@@ -13,7 +13,8 @@ const duties = {
   automation: /\b(?:automat\w*|scheduled jobs?|pipelines?|workflows?)\b/i,
   reliability:
     /\b(?:latency|reliability|availability|uptime|incidents?|downtime|performance|response time|outages?)\b/i,
-  engineering: /\b(?:integrat\w*|deploy\w*|software|microservices?|APIs?|backend|endpoints?|migrat\w*)\b/i,
+  engineering:
+    /\b(?:bugs?|debugging|defects?|integrat\w*|deploy\w*|software|microservices?|APIs?|backend|endpoints?|migrat\w*)\b/i,
   validation: /\b(?:tests?|tested|testing|benchmarks?|verified|verification|experiments?|prototypes?)\b/i,
   acquisition:
     /\b(?:sales(?! (?:records|data|figures|trends|reports))|prospect\w*|pipeline|contracts?|leads?|revenue|accounts?|renewals?|quota|negotiat\w*)\b/i,
@@ -194,16 +195,28 @@ const demonstrated: [string, RegExp, Topic][] = [
   ['Data standardization', /^(?:cleaned and )?standardized\b.*\b(?:data|datasets?|records?)\b/i, 'quality'],
   [
     'Report automation',
-    /^(?:automated\b.*\breport(?:ing|s)?|(?:built|developed|created)\b.*\bautomated reporting)\b/i,
+    /(?:^|, |\band |\. )(?:automated\b.*\breport(?:ing|s)?|(?:built|developed|created)\b.*\bautomated reporting)\b/i,
     'reporting',
   ],
   ['Dashboard development', /^(?:built|designed|developed|created)\b.*\bdashboards?\b/i, 'reporting'],
+  [
+    'Application debugging',
+    /^(?:i )?(?:debugged|fixed|resolved|corrected)\b.*\b(?:application bugs?|software defects?|code defects?|software bugs?)\b/i,
+    'engineering',
+  ],
   ['API development', /^(?:built|implemented|developed)\b.*\bAPIs?\b/i, 'engineering'],
   ['Automated testing', /^(?:automated\b.*\btests?|wrote automated tests?)\b/i, 'validation'],
   ['User interviews', /^interviewed\b.*\busers?\b/i, 'research'],
   ['Contract negotiation', /^negotiated\b.*\bcontracts?\b/i, 'acquisition'],
   ['Campaign management', /^managed\b.*\bcampaigns?\b/i, 'marketing'],
   ['Staff training', /^trained\b.*\b(?:staff|agents|employees|new hires)\b/i, 'leadership'],
+  ['Invoice reconciliation', /^reconciled\b.*\binvoices?\b/i, 'finance'],
+  [
+    'Customer support',
+    /^(?:answered|handled|resolved|responded to)\b.*\bcustomer (?:tickets?|inquiries|complaints?)\b/i,
+    'service',
+  ],
+  ['Usability testing', /^(?:conducted|ran|performed)\b.*\busability tests?\b/i, 'validation'],
   ['Inventory management', /^managed\b.*\binventory\b/i, 'operations'],
 ];
 
@@ -212,7 +225,20 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
     .filter((b) => b.id !== 'summary')
     .flatMap((b) => b.lines.map((line, i) => ({ ref: b.id + ':' + i, line })));
   const relevant = new Set(anchors.map((a) => a.ref));
-  const skills = d.skills.trim();
+  const declared = d.skills.trim();
+  // Promote an explicitly used tool, never one mentioned only in the vacancy.
+  const tools = new Map<string, string>();
+  for (const { line } of work) {
+    if (cautious.test(line) || !demonstratedAction(line)) continue;
+    for (const hit of line.matchAll(
+      /\b(?:using|used|in|with|via|implemented in|built in|written in)\s+((?:Microsoft )?Excel|SQL|JavaScript|Python|Power BI|Tableau|Microsoft PowerPoint|Salesforce|Google Sheets|Figma|TypeScript|PostgreSQL|React|QuickBooks|Java|BigQuery|Jira|Looker|Zendesk)\b/gi,
+    )) {
+      const name = hit[1].replace(/^Microsoft /i, '');
+      if (!contains(declared, name)) tools.set(name.toLowerCase(), name);
+    }
+  }
+  const skills =
+    declared && !/[:()]|\s[–—-]\s/.test(declared) ? [declared, ...tools.values()].join(', ') : declared;
   const extra = demonstrated
     .filter(
       ([label, re, topic]) =>
@@ -221,8 +247,10 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
           ({ line, ref }) =>
             demonstratedAction(line) &&
             !cautious.test(line) &&
-            re.test(line) &&
-            (!relevant.size ||
+            re.test(line.replace(/^I\s+/i, '')) &&
+            ((topic === 'engineering' &&
+              /\b(?:software|developer|programmer|frontend|backend|devops)\b/i.test(d.role)) ||
+              !relevant.size ||
               anchors.some((a) => a.ref === ref && (a.topics.includes(topic) || !a.topics.length))),
         ),
     )
@@ -254,10 +282,21 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
               ? 'skills'
               : 'experience'
             : 'experience';
+  // Use the existing degree/school layout only for unambiguous, supplied pairs.
+  const education = d.education
+    .split('\n')
+    .map((line) =>
+      /^(?:BSc|BA|BS|BBA|MSc|MA|MS|MBA|PhD|Bachelor\b|Master\b|Associate\b|Doctor\b)[^|]*?\s[–—]\s[^|]*\b(?:university|college|institute|school)\b/i.test(
+        line,
+      )
+        ? line.replace(/\s[–—]\s/, ' | ')
+        : line,
+    )
+    .join('\n');
   // Keep custom headings, language proficiency, certificates and academic credentials verbatim.
   const enriched =
     extra.length && !/[:()]|\s[–—-]\s/.test(skills)
       ? [skills, 'Methods: ' + extra.join(', ')].filter(Boolean).join('\n')
       : skills;
-  return { ...d, emphasis, skills: enriched.length <= 2000 ? enriched : d.skills };
+  return { ...d, education, emphasis, skills: enriched.length <= 2000 ? enriched : d.skills };
 }

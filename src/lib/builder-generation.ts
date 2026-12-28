@@ -1,3 +1,4 @@
+import { declaredSkills } from './builder-content';
 import { readAnchors, type Anchor } from './builder-evidence';
 import { stages, type Stage } from './builder-strategy';
 import type { Draft } from './builder-model';
@@ -6,6 +7,9 @@ import type { Signals } from './builder-guide';
 export type Block = { id: string; lines: string[] };
 export type GenerationInput = {
   whole?: true;
+  listedSkills?: string[];
+  targetRoles?: string[];
+  followUps?: string[][];
   anchors?: Anchor[];
   omitSummary?: true;
   stage?: Stage;
@@ -15,8 +19,12 @@ export type GenerationInput = {
   blocks: Block[];
 };
 export type Revision = { refs?: string[]; id: string; lines: string[]; reason: string };
-export type Writer = { remaining: number; generate: (input: GenerationInput) => Promise<Revision[]> };
-const contact = /(?:@|https?:|www\.|linkedin\.|github\.|(?:\d[\s()+.-]*){7}|[\p{L}\d.-]+\.(?:com|org|net|io|edu)\b)/iu;
+export type Writer = {
+  remaining: number;
+  generate: (input: GenerationInput, baseline?: import('./builder-improvement').Comparison) => Promise<Revision[]>;
+};
+const contact =
+  /(?:@|https?:|www\.|linkedin\.|github\.|(?:\d[\s()+.-]*){7}|[\p{L}\d.-]+\.(?:com|org|net|io|edu)\b)/iu;
 export function cleanInput(raw: unknown): GenerationInput {
   const v = raw as GenerationInput;
   if (
@@ -48,8 +56,52 @@ export function cleanInput(raw: unknown): GenerationInput {
     ids.add(b.id);
     return { id: b.id, lines: b.lines };
   });
+  const followUps = v.whole === true ? v.followUps : undefined;
+  if (followUps !== undefined) {
+    const refs = new Map<string, string>(
+      blocks.flatMap((b) => b.lines.map((_, i) => [b.id + ':' + i, b.id] as const)),
+    );
+    if (
+      !Array.isArray(followUps) ||
+      followUps.length > refs.size ||
+      followUps.some(
+        (group) =>
+          !Array.isArray(group) ||
+          group.length < 2 ||
+          group.length > refs.size ||
+          new Set(group).size !== group.length ||
+          group.some(
+            (ref) =>
+              typeof ref !== 'string' ||
+              !refs.has(ref) ||
+              refs.get(ref) === 'summary' ||
+              refs.get(ref) !== refs.get(group[0]),
+          ),
+      )
+    )
+      throw Error('Check your follow-up references.');
+  }
+  const targetRoles = v.whole === true ? v.targetRoles : undefined;
+  if (
+    targetRoles !== undefined &&
+    (!Array.isArray(targetRoles) ||
+      targetRoles.length > blocks.length ||
+      targetRoles.some((id) => typeof id !== 'string' || !id.startsWith('job') || !ids.has(id)))
+  )
+    throw Error('Check the role references.');
+  const listedSkills = v.whole === true ? v.listedSkills : undefined;
+  if (
+    listedSkills !== undefined &&
+    (!Array.isArray(listedSkills) ||
+      listedSkills.length > 32 ||
+      listedSkills.some((t) => typeof t !== 'string' || t.length > 60 || declaredSkills(t)[0] !== t))
+  )
+    throw Error('Check your skills list.');
   const input = {
-    ...(v.whole && v.anchors !== undefined ? { anchors:readAnchors(v.anchors,blocks) } : {}),
+    ...(followUps?.length ? { followUps } : {}),
+    ...(targetRoles?.length ? { targetRoles: [...new Set(targetRoles)] } : {}),
+    ...(listedSkills?.length ? { listedSkills } : {}),
+    ...(v.whole && v.anchors !== undefined ? { anchors: readAnchors(v.anchors, blocks) } : {}),
     ...(v.whole === true ? { whole: true as const } : {}),
     ...(v.omitSummary === true ? { omitSummary: true as const } : {}),
     ...(v.stage ? { stage: v.stage } : {}),
@@ -59,7 +111,11 @@ export function cleanInput(raw: unknown): GenerationInput {
     blocks,
   };
   if (JSON.stringify(input).length > 20000) throw Error('Select fewer entries for a single AI draft.');
-  if (contact.test([input.target, ...input.focus, ...blocks.flatMap((b) => b.lines)].join('\n')))
+  if (
+    contact.test(
+      [input.target, ...input.focus, ...(input.listedSkills || []), ...blocks.flatMap((b) => b.lines)].join('\n'),
+    )
+  )
     throw Error('Remove contact details, links or long number strings from the selected text first.');
   return input;
 }

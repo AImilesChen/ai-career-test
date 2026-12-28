@@ -109,7 +109,11 @@ export function theme(d: Draft, k: string): Draft {
   if (k !== 'application' && k !== 'portfolio') throw Error('Unknown template');
   return { ...d, layout: k, theme: 'classic' };
 }
-export function usePaper(d: Draft, engine: Engine): { pages?: Output['pages']; error?: boolean } {
+export function usePaper(
+  d: Draft,
+  engine: Engine,
+  keepWhileTyping = false,
+): { pages?: Output['pages']; error?: boolean } {
   const [res, set] = useState<{ draft: Draft; pages?: Output['pages']; error?: boolean }>();
   useEffect(() => {
     let active = true;
@@ -126,7 +130,7 @@ export function usePaper(d: Draft, engine: Engine): { pages?: Output['pages']; e
       clearTimeout(t);
     };
   }, [d, engine]);
-  return res?.draft === d ? res : {};
+  return res && (res.draft === d || (keepWhileTyping && res.pages)) ? res : {};
 }
 export function Preview({
   zoom = 100,
@@ -157,7 +161,13 @@ export function Preview({
             <Action onClick={() => onZoom(100)}>{zoom}%</Action>
             <Action n="plus" label="Zoom in" disabled={zoom >= 240} onClick={() => onZoom(zoom + 10)} />
           </div>
-          <Action n="expand" label="Full preview" onClick={expand} />
+          {expand ? (
+            <Action n="expand" label="Full preview" onClick={expand} />
+          ) : (
+            <Action c="quickZoom" onClick={() => onZoom(zoom >= 200 ? 100 : 200)}>
+              {zoom >= 200 ? 'Fit page' : '2×'}
+            </Action>
+          )}
         </div>
       )}
       <div className="sheets">

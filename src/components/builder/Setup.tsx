@@ -3,7 +3,6 @@ import { type Draft, plain, position, readDraft, parseResume } from '@/lib/build
 import { strategy, stages, stageAdvice, type Stage } from '@/lib/builder-strategy';
 import { type Notes, note } from '@/lib/builder-coach';
 import { issue, interview, useful, placeholder, answered } from '@/lib/builder-interview';
-import { seed } from './example';
 import { RoleSearch } from './RoleSearch';
 import { noSignals } from '@/lib/builder-guide';
 import { generate, type Generated } from '@/lib/builder-studio';
@@ -84,14 +83,8 @@ export function Setup({
   const active = prompts.filter((p) => !answered(p, notes));
   const qs = more ? active : active.slice(0, 5);
   const q = qs[index] || qs[0];
-  const sample =
-    step === 'new' &&
-    !base.jobs.some((j) => j.lines.split('\n').some(useful)) &&
-    !base.projects.split('\n').slice(1).some(useful);
-  const showing = useMemo(
-    () => (sample ? { ...seed, theme: base.theme, layout: base.layout } : step === 'new' ? base : { ...base, role }),
-    [sample, base, role, step],
-  );
+  const blank = step === 'new' && !plain(base).trim();
+  const showing = useMemo(() => (step === 'new' ? base : { ...base, role }), [base, role, step]);
   const input = useMemo(
     () =>
       created ? { ...base, role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) } : base,
@@ -110,10 +103,8 @@ export function Setup({
     }, 300);
     return () => clearTimeout(timer);
   }, [step, input, notes, role, jd, stage, sig, override]);
-  const origin = usePaper(
-    step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes ? draftPreview.draft : showing,
-    engine,
-  );
+  const previewDraft =
+    step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes ? draftPreview.draft : showing;
   function nextQuestion(n: number) {
     if (n > index && q && note(notes[q.key]) && !useful(notes[q.key]))
       return setError('Describe one specific action or result, or clear this answer to skip.');
@@ -436,9 +427,11 @@ export function Setup({
       <section className="flow wrap">
         <div className="form box" onChangeCapture={() => setError('')}>
           {intro}{' '}
-          <Action c="phonePeek text" n="eye" onClick={() => showPreview(true)}>
-            {sample ? 'View example' : 'Preview resume'}
-          </Action>
+          {!blank && (
+            <Action c="phonePeek text" n="eye" onClick={() => showPreview(true)}>
+              Preview resume
+            </Action>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -453,19 +446,45 @@ export function Setup({
             </Action>
           </div>
         </div>
-        <aside>
-          <div className="row between">
-            <b>{sample ? 'Example resume' : base.name || 'Your resume'}</b>
-            <small>{sample ? 'Sample only' : 'Draft preview'}</small>
-          </div>
-          <Preview mini doc={origin} />
-        </aside>
-        {preview && (
-          <Modal big title={sample ? 'Example resume' : 'Draft preview'} close={() => showPreview(false)}>
-            <Preview mini doc={origin} />
-          </Modal>
+        {blank ? (
+          <aside className="emptyDraft">
+            <b>Live preview</b>
+            <div>
+              <p>Your resume will appear here as you type.</p>
+            </div>
+          </aside>
+        ) : (
+          <DraftPreview draft={previewDraft} engine={engine} expanded={preview} show={showPreview} />
         )}
       </section>
+    </>
+  );
+}
+
+function DraftPreview({
+  draft,
+  engine,
+  expanded,
+  show,
+}: {
+  draft: Draft;
+  engine: Engine;
+  expanded: boolean;
+  show: (open: boolean) => void;
+}) {
+  const [zoom, setZoom] = useState(100);
+  const [expandedZoom, setExpandedZoom] = useState(100);
+  const doc = usePaper(draft, engine, true);
+  return (
+    <>
+      <aside>
+        <Preview doc={doc} zoom={zoom} onZoom={setZoom} expand={() => show(true)} />
+      </aside>
+      {expanded && (
+        <Modal big title="Draft preview" close={() => show(false)}>
+          <Preview doc={doc} zoom={expandedZoom} onZoom={setExpandedZoom} />
+        </Modal>
+      )}
     </>
   );
 }

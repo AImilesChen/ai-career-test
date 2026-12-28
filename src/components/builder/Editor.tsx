@@ -1,4 +1,5 @@
 'use client';
+import { skillLabel } from '@/lib/skill-label';
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { RESUME_TEMPLATE_IDS, RESUME_TEMPLATE_THEMES, type ResumeTemplate } from '@/lib/resume-templates';
@@ -80,7 +81,6 @@ type Props = {
   posting?: string;
   truncated?: boolean;
 };
-const human = (t: string) => ({ sql: 'SQL', 'power bi': 'Power BI', python: 'Python', excel: 'Excel' })[t] || t;
 const textErrors: Record<string, string> = {
   REMOVE_CONTACT: 'Remove contact information or long number strings first.',
   NO_CHANGE: 'No safe improvement was available. No edit was used.',
@@ -1569,7 +1569,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               )}
               {check.skills.map((s, i) => (
                 <div key={i} className="row split note">
-                  <b>{human(s.term)}</b>
+                  <b>{skillLabel(s.term)}</b>
                   {s.state === 'supported'
                     ? 'Supported'
                     : s.state === 'ambiguous'

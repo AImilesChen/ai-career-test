@@ -2238,62 +2238,6 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
   }
 }
 
-.resumeStudio .readyView .mobileSheet {
-  display: none;
-}
-@media (max-width: 820px) {
-  .resumeStudio .readyView .mobileSheet {
-    position: relative;
-    display: block;
-    overflow: hidden;
-    width: 100%;
-    height: clamp(110px, 17svh, 161px);
-    background: #e6eee4;
-    border: 1px solid #d2e1d3;
-    border-radius: 14px;
-    margin-bottom: 14px;
-  }
-  .resumeStudio .mobileSheet .paper {
-    position: absolute;
-    display: block;
-    top: 12px;
-    left: 5%;
-    width: 90%;
-    height: auto;
-    background: white;
-    border-radius: 3px;
-    box-shadow: 0 1px 9px #10312413;
-  }
-  .resumeStudio .mobileSheet .ic {
-    position: absolute;
-    right: 12px;
-    top: 12px;
-    background: var(--paper);
-    border-radius: 50%;
-    width: 36px;
-    height: 36px;
-    padding: 8px;
-    color: var(--green);
-    border: 1px solid var(--line);
-  }
-  .resumeStudio .readyView .mobileSheet:after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0;
-    height: 30%;
-    background: linear-gradient(transparent, #e6eee4);
-  }
-  .resumeStudio .readyView .intro h1 {
-    font-size: clamp(26px, 8.1vw, 34px);
-  }
-  .resumeStudio .readyView .intro p {
-    margin: 7px 0 12px;
-  }
-  .resumeStudio .readyView .finishCard p {
-    margin: 8px 0 16px;
-  }
-}
-
 .resumeStudio .job .roleLookup {
   position: relative;
   margin: 8px 0;
@@ -2465,4 +2409,194 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
   .resumeStudio .taskPicks button {
     min-height: 44px;
   }
+}
+
+.resumeStudio .step-new .job > .row b,
+.resumeStudio .step-focus .form > .row:first-of-type b {
+  color: var(--green);
+  font-size: 17px;
+}
+.resumeStudio .step-new .form > p { margin-bottom: 12px }
+.resumeStudio .step-new .job { padding-top: 18px }
+.resumeStudio .step-new .qualifications { border-top: 1px solid var(--line); margin-top: 12px }
+.resumeStudio .flow .workTask textarea { min-height: 130px }
+.resumeStudio .steps [aria-current] { font-weight: 750 }
+.resumeStudio .flow .targetPair label { margin: 0 }
+.resumeStudio .targetPair { display: grid; gap: 16px }
+.resumeStudio .targetPair .roleLookup { position: relative }
+.resumeStudio .targetPair .roleLookup ul {
+  position: absolute;
+  width: 100%;
+  z-index: 3;
+  box-shadow: 0 8px 22px #123c2a1a;
+}
+.resumeStudio .targetPair select,
+.resumeStudio .targetPair input { height: 48px }
+.resumeStudio .postingField { margin: 18px 0 10px }
+.resumeStudio .postingField label { margin: 0 }
+.resumeStudio .postingField .row { flex-wrap: wrap; gap: 0 10px }
+.resumeStudio .postingField .text { min-height: 40px; gap: 6px; text-decoration: none }
+.resumeStudio .postingField .text svg { width: 16px }
+.resumeStudio .postingField > textarea {
+  margin-top: 4px;
+  height: clamp(290px, 40svh, 460px);
+  resize: vertical;
+  min-height: 220px;
+  padding: 16px;
+  line-height: 1.6;
+  font-size: 16px;
+}
+.resumeStudio .postingField .large textarea {
+  resize: vertical;
+  font-size: 17px;
+  line-height: 1.65;
+  height: min(61dvh, 720px);
+  padding: 18px;
+}
+.resumeStudio .postingField .postingDone { justify-content: flex-end; margin-top: 18px; gap: 10px }
+.resumeStudio .postingCount { font-size: 14px; color: var(--muted) }
+.resumeStudio .flow.step-focus .quote + label textarea { height: clamp(180px, 25svh, 300px); min-height: 150px }
+.resumeStudio .step-focus .form .quote { border-left: 3px solid #89ad92; border-radius: 0 10px 10px 0 }
+.resumeStudio .step-focus .form .quote small { display: block; margin-bottom: 4px }
+.resumeStudio .flow.step-focus .followup { margin-top: -8px }
+.resumeStudio .flow.step-focus .followup > :last-child { margin-left: auto }
+.resumeStudio .flow .flowfoot { margin-top: 17px; padding-top: 17px }
+@media (min-width: 821px) {
+  .resumeStudio .flow.wrap {
+    width: min(95%, 1480px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
+    gap: clamp(20px, 2vw, 36px);
+  }
+  .resumeStudio .flow .form { padding: clamp(20px, 2vw, 32px) }
+  .resumeStudio .flow .form h1 { font-size: clamp(29px, 2.6vw, 38px) }
+  .resumeStudio .step-goal .form > p { margin-bottom: 18px }
+  .resumeStudio .step-new .form .pair { gap: 16px }
+  .resumeStudio .step-new .form .switch { margin-block: 14px }
+  .resumeStudio .steps { gap: 18px }
+  .resumeStudio .steps span:not(:last-child)::after {
+    content: '';
+    width: clamp(25px, 4vw, 54px);
+    margin-left: 9px;
+    height: 1px;
+    background: #c4d6c7;
+  }
+}
+@media (min-width: 1050px) {
+  .resumeStudio .flow.step-goal { grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr) }
+  .resumeStudio .targetPair { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) }
+}
+@media (max-width: 820px) {
+  .resumeStudio .flow .form > p { font-size: 15px }
+  .resumeStudio .postingField .text { font-size: 14px }
+  .resumeStudio .postingField > textarea { height: clamp(235px, 34svh, 390px); padding: 12px }
+  .resumeStudio .postingField .large textarea { font-size: 16px; padding: 12px }
+  .resumeStudio .postingField { margin-top: 12px }
+  .resumeStudio .flow.step-focus .quote + label textarea { height: clamp(160px, 23svh, 250px) }
+  .resumeStudio .step-focus .form .followup { margin-top: -4px }
+  .resumeStudio .flow .flowfoot { margin-top: 9px; padding-top: 13px }
+  .resumeStudio .flow .phonePeek { margin-top: 0 }
+}
+@media (max-width: 490px) {
+  .resumeStudio .step-new .personalPair, .resumeStudio .step-new .job .pair { grid-template-columns: 1fr; gap: 0 }
+  .resumeStudio .step-new .pair label { margin: 6px 0 }
+  .resumeStudio .step-new .pair .roleLookup { margin: 6px 0 }
+  .resumeStudio .step-new .pair .roleLookup label { margin: 0 }
+  .resumeStudio .step-new .job .roleLookup ul { width: 100% }
+}
+
+/* The finished document and download come before optional services. */
+.resumeStudio .readyView .intro p { margin: 10px 0 20px; font-size: 16px }
+.resumeStudio .readyView .finishTools { gap: 10px }
+.resumeStudio .readyView .finishTools .pdfbtn { grid-column: 1/-1; min-height: 54px; font-size: 18px }
+.resumeStudio .readyView .finishTools .outline { min-height: 46px; border-radius: 50px }
+.resumeStudio .readyView .appliedChanges {
+  margin: 22px 0 0;
+  padding: 10px 20px 18px;
+  background: var(--soft);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.resumeStudio .appliedChanges .row { flex-wrap: wrap; gap: 0 10px; color: var(--green) }
+.resumeStudio .appliedChanges p { margin-top: 4px; color: var(--ink); font-size: 16px }
+.resumeStudio .draftChecks { margin-top: 12px }
+.resumeStudio .draftChecks button {
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 4px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.resumeStudio .draftChecks svg { color: var(--green); width: 21px; height: 21px }
+.resumeStudio .draftChecks svg:last-child { margin-left: auto }
+.resumeStudio .draftChecks small { display: block; letter-spacing: 0; font-size: 15px }
+.resumeStudio .draftChecks button:hover b { text-decoration: underline; text-underline-offset: 3px }
+.resumeStudio .readyView .finishCard.polishEntry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 22px;
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--paper);
+}
+.resumeStudio .readyView .polishEntry h2 { font-size: 21px; gap: 8px }
+.resumeStudio .readyView .polishEntry h2 svg { width: 20px; height: 20px }
+.resumeStudio .readyView .polishEntry p { grid-column: 1/-1; margin: 0; font-size: 15px }
+.resumeStudio .readyView .polishEntry > span { margin: 0; grid-column: 2; grid-row: 1; font-size: 14px }
+.resumeStudio .readyView .polishEntry .outline { grid-column: 1/-1; margin-top: 8px; min-height: 44px }
+@media (max-width: 820px) {
+  .resumeStudio .readyView .intro h1 { font-size: clamp(26px, 8vw, 34px) }
+  .resumeStudio .readyView .intro p { margin: 7px 0 16px; font-size: 15px }
+  .resumeStudio .readyView .finishTools .pdfbtn { display: none }
+  .resumeStudio .readyView .finishTools .outline { gap: 6px; padding-inline: 5px }
+  .resumeStudio .readyView .appliedChanges { margin-top: 15px; padding: 8px 14px 15px }
+  .resumeStudio .draftChecks { margin-top: 6px }
+  .resumeStudio .draftChecks button { gap: 10px }
+  .resumeStudio .readyView .finishCard.polishEntry { margin: 18px 0 0; padding: 16px }
+  .resumeStudio .studio.showpreview .sheets { max-height: calc(100dvh - 165px) }
+}
+@media (max-width: 380px) {
+  .resumeStudio .readyView .finishCard.polishEntry { grid-template-columns: 1fr }
+  .resumeStudio .readyView .polishEntry > span { grid-column: 1; grid-row: 2; text-align: left }
+  .resumeStudio .postingField .row { gap: 0 6px }
+  .resumeStudio .postingField .text { gap: 4px; min-height: 38px }
+  .resumeStudio .postingField .text svg { display: none }
+}
+
+.resumeStudio .flow .followup:empty { display: none }
+.resumeStudio .flow .followup > button:first-child:not([aria-label="Next question"]) { margin-left: 0 }
+.resumeStudio .results .matchTools { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px }
+.resumeStudio .results .matchTools .soft { margin-top: 0; flex: 1 1 auto; padding-inline: 10px }
+.resumeStudio .results .matchTools .polishBtn { background: var(--paper); border: 1px solid var(--line) }
+.resumeStudio .results .skill button { flex: none }
+.resumeStudio .postingField .postingDone .primary { min-width: 124px }
+.resumeStudio .flow .postingField .large .window { padding: clamp(16px, 3vw, 30px) }
+@media (max-width: 820px) {
+  .resumeStudio .step-goal .flowfoot, .resumeStudio .step-focus .flowfoot { position: static; box-shadow: none }
+  .resumeStudio .step-goal .form > p { margin-block: 10px 14px }
+  .resumeStudio .step-goal .targetPair { gap: 12px }
+  .resumeStudio .step-goal .goalHeading .phonePeek { width: 42px }
+  .resumeStudio .step-goal .goalHeading h1 { font-size: clamp(25px, 7vw, 29px) }
+  .resumeStudio .step-goal .postingField > textarea { height: clamp(235px, 32svh, 390px) }
+  .resumeStudio .flow.step-focus .quote + label textarea[data-key="task-answer"] {
+    field-sizing: content;
+    height: auto;
+    min-height: 164px;
+    max-height: max(200px, 36svh);
+  }
+  .resumeStudio .step-goal .postingField { margin-bottom: 0 }
+  .resumeStudio .results { padding: 16px; margin-top: 14px }
+  .resumeStudio .results .skill { padding: 6px 0; min-height: 52px }
+  .resumeStudio .results .skill button { min-height: 40px }
+  .resumeStudio .readyView .finishCard.polishEntry { gap: 6px 8px }
+  .resumeStudio .readyView .polishEntry > span { font-size: 14px }
+}
+@media (max-width: 370px) {
+  .resumeStudio .readyView .finishCard.polishEntry { padding: 12px }
+  .resumeStudio .readyView .polishEntry .outline { margin-top: 4px }
 }

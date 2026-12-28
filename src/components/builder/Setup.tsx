@@ -2,8 +2,19 @@ import { useState, useMemo, useEffect } from 'react';
 import { type Draft, plain, position, readDraft, parseResume } from '@/lib/builder-model';
 import { strategy, stages, stageAdvice, type Stage } from '@/lib/builder-strategy';
 import { type Notes, note } from '@/lib/builder-coach';
-import { expandTasks, taskOptions, workProblem, validationProblem, type InputProblem, interview, useful, placeholder, answered } from '@/lib/builder-interview';
+import {
+  expandTasks,
+  taskOptions,
+  workProblem,
+  validationProblem,
+  type InputProblem,
+  interview,
+  useful,
+  placeholder,
+  answered,
+} from '@/lib/builder-interview';
 import { RoleSearch } from './RoleSearch';
+import { PostingField } from './PostingField';
 import { noSignals } from '@/lib/builder-guide';
 import { generate, type Generated } from '@/lib/builder-studio';
 import catalog from '@/lib/occupation-index.json';
@@ -76,7 +87,7 @@ export function Setup({
       field?.scrollIntoView?.({ block: 'center' });
     });
   }
-  const inline = (key: FieldProblem['field']) => invalidField?.field === key ? invalidField.message : undefined;
+  const inline = (key: FieldProblem['field']) => (invalidField?.field === key ? invalidField.message : undefined);
 
   const [workError, showWorkError] = useState<{ index: number; row: number; message: string }>();
   function flagWork(index: number, message: string, row = 0) {
@@ -84,7 +95,9 @@ export function Setup({
     setError('');
     showWorkError({ index, row, message });
     requestAnimationFrame(() => {
-      const field = document.querySelector<HTMLTextAreaElement>('.resumeStudio [data-key="position-' + index + '"]');
+      const field = document.querySelector<HTMLTextAreaElement>(
+        '.resumeStudio [data-key="position-' + index + '"]',
+      );
       field?.focus({ preventScroll: true });
       if (field) {
         const lines = field.value.split('\n');
@@ -98,7 +111,10 @@ export function Setup({
     () => strategy(base, role, jd, sig, catalog, stage, override),
     [base, role, jd, sig, stage, override],
   );
-  const prompts = useMemo(() => (step === 'focus' ? interview(base, sig, plan, created) : []), [step, base, sig, plan, created]);
+  const prompts = useMemo(
+    () => (step === 'focus' ? interview(base, sig, plan, created) : []),
+    [step, base, sig, plan, created],
+  );
   // Answers follow their source line, never a different job occupying its old row.
   const sources = useMemo(() => {
     let project = '';
@@ -110,7 +126,12 @@ export function Setup({
     return Object.fromEntries(
       prompts.map(({ entry: f, key }) => [
         key,
-        JSON.stringify([key, f.origin, f.text, f.area === 'projects' ? projects[f.row] : base.jobs[f.index]?.dates]),
+        JSON.stringify([
+          key,
+          f.origin,
+          f.text,
+          f.area === 'projects' ? projects[f.row] : base.jobs[f.index]?.dates,
+        ]),
       ]),
     );
   }, [prompts, base]);
@@ -125,7 +146,13 @@ export function Setup({
   const showing = useMemo(() => (step === 'new' ? base : { ...base, role }), [base, role, step]);
   const input = useMemo(
     () =>
-      created ? { ...expandTasks(base, prompts, notes), role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) } : base,
+      created
+        ? {
+            ...expandTasks(base, prompts, notes),
+            role: role.trim(),
+            title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100),
+          }
+        : base,
     [created, base, role, prompts, notes],
   );
   const [draftPreview, setDraftPreview] = useState<{ input: Draft; notes: Notes; draft: Draft }>();
@@ -142,16 +169,19 @@ export function Setup({
     return () => clearTimeout(timer);
   }, [step, input, notes, role, jd, stage, sig, override]);
   const previewDraft =
-    step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes ? draftPreview.draft : showing;
+    step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes
+      ? draftPreview.draft
+      : showing;
   const answerError = 'Describe one specific action or result, or clear this answer to skip.';
   const taskError = q?.kind === 'task' && error === answerError;
   function flagAnswer() {
     setError(answerError);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.resumeStudio [data-key="task-answer"]')?.focus());
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLTextAreaElement>('.resumeStudio [data-key="task-answer"]')?.focus(),
+    );
   }
   function nextQuestion(n: number) {
-    if (n > index && q && note(notes[q.key]) && !useful(notes[q.key]))
-      return flagAnswer();
+    if (n > index && q && note(notes[q.key]) && !useful(notes[q.key])) return flagAnswer();
     setError('');
     setIndex(n);
   }
@@ -187,14 +217,22 @@ export function Setup({
         if (!created || invalid.field === 'other') return setError(invalid.message);
         if (invalid.field === 'lines') {
           const bad = workProblem(parsed);
-          if (bad) return flagWork(bad.index, 'Line ' + (bad.row + 1) + ' needs a task or keyword. Replace it or delete the line.', bad.row);
+          if (bad)
+            return flagWork(
+              bad.index,
+              'Line ' + (bad.row + 1) + ' needs a task or keyword. Replace it or delete the line.',
+              bad.row,
+            );
           return flagWork(0, invalid.message);
         }
         return flagField(invalid);
       }
       setBase(parsed);
       setRole(
-        role || target || parsed.role || (mode === 'transition' ? '' : parsed.jobs.find((j) => j.title)?.title || ''),
+        role ||
+          target ||
+          parsed.role ||
+          (mode === 'transition' ? '' : parsed.jobs.find((j) => j.title)?.title || ''),
       );
       if (!manualStage)
         setStage(
@@ -218,7 +256,11 @@ export function Setup({
     if (step === 'new') {
       if (!base.name.trim()) return flagField({ field: 'name', message: 'Enter your name.' });
       if (!base.jobs.some((j) => j.lines.trim()) && !base.projects.trim()) {
-        if (mode === 'project') return flagField({ field: 'projects', message: 'Enter a project title and describe one task on the next line.' });
+        if (mode === 'project')
+          return flagField({
+            field: 'projects',
+            message: 'Enter a project title and describe one task on the next line.',
+          });
         return flagWork(0, 'Enter one task or keyword, such as “sales”, to continue.');
       }
       const bullet = (v: string) => (!v.trim() || /^\s*(?:[•*-]|\d+[.)])\s/.test(v) ? v : '• ' + v.trim());
@@ -239,9 +281,11 @@ export function Setup({
         .join('\n\n');
       return prepare({ ...base, jobs, projects, title: (base.name.trim() + ' · Resume').slice(0, 100) });
     }
-    if (!role.trim() || placeholder(role)) return flagField({ field: 'role', message: 'Enter a target role to continue.' });
+    if (!role.trim() || placeholder(role))
+      return flagField({ field: 'role', message: 'Enter a target role to continue.' });
     if (step === 'goal') {
-      if (placeholder(jd)) return flagField({ field: 'jd', message: 'Paste a job posting or leave the description blank.' });
+      if (placeholder(jd))
+        return flagField({ field: 'jd', message: 'Paste a job posting or leave the description blank.' });
       setPending(true);
       try {
         const out = await engine.run({ type: 'guide', text: plain(base), job: jd });
@@ -268,27 +312,18 @@ export function Setup({
       setError('Check your text length and the details you added.');
     }
   }
-  const bf = (
-    k: 'name' | 'contact' | 'projects',
-    title: string,
-    rows?: number,
-    placeholder?: string,
-  ) => (
-    <Field error={inline(k)} title={title} v={base[k]} rows={rows} placeholder={placeholder} put={(v) => setBase({ ...base, [k]: v })} />
+  const bf = (k: 'name' | 'contact' | 'projects', title: string, rows?: number, placeholder?: string) => (
+    <Field
+      error={inline(k)}
+      title={title}
+      v={base[k]}
+      rows={rows}
+      placeholder={placeholder}
+      put={(v) => setBase({ ...base, [k]: v })}
+    />
   );
   const steps = ['Details', 'Target role', 'Strengths', 'Review'];
   const progress = step === 'new' || step === 'text' ? 0 : step === 'goal' ? 1 : 2;
-  const jdField = (
-    <Field
-      title="Job description (optional)"
-      error={inline('jd')}
-      rows={6}
-      maxLength={12000}
-      v={jd}
-      put={setPosting}
-      placeholder="Paste a job posting for a more focused draft."
-    />
-  );
 
   if (step === 'text')
     return (
@@ -321,7 +356,6 @@ export function Setup({
               Continue
             </Action>
           </div>
-
         </Modal>
       </>
     );
@@ -331,8 +365,8 @@ export function Setup({
         <h1>
           Tell us about <em>yourself</em>
         </h1>
-        <p>Build and download your resume for free.</p>
-        <div className="pair">
+        <p>Start with a job or project. Download your PDF for free.</p>
+        <div className="pair personalPair">
           {bf('name', 'Full name')}
           {bf('contact', 'Email or phone')}
         </div>
@@ -369,7 +403,8 @@ export function Setup({
                 jobs={base.jobs}
                 change={(jobs) => {
                   setError('');
-                  if (workError && jobs[workError.index]?.lines !== base.jobs[workError.index]?.lines) showWorkError(undefined);
+                  if (workError && jobs[workError.index]?.lines !== base.jobs[workError.index]?.lines)
+                    showWorkError(undefined);
                   setBase({ ...base, jobs });
                 }}
               />
@@ -391,45 +426,52 @@ export function Setup({
             'Write a title, then describe what you did on separate lines.',
           )
         )}
-        {(['skills', 'education'] as const).map((field) => (
-          <ResumeChoices
-            key={field}
-            field={field}
-            error={inline(field)}
-            value={base[field]}
-            role={base.jobs.find((job) => job.title.trim())?.title || role}
-            change={(value) => {
-              setError('');
-              setBase({ ...base, [field]: value });
-            }}
-          />
-        ))}
+        <div className="qualifications">
+          {(['skills', 'education'] as const).map((field) => (
+            <ResumeChoices
+              key={field}
+              field={field}
+              error={inline(field)}
+              value={base[field]}
+              role={base.jobs.find((job) => job.title.trim())?.title || role}
+              change={(value) => {
+                setError('');
+                setBase({ ...base, [field]: value });
+              }}
+            />
+          ))}
+        </div>
       </>
     ) : step === 'goal' ? (
       <>
-        <h1>
-          What role are you <em>targeting?</em>
-        </h1>
-        <p>We’ll use this to choose which experience to highlight.</p>
-        <RoleSearch
-          value={role}
-          error={inline('role')}
-          change={(title, code) => {
-            setError('');
-            setRole(title);
-            setOccupation(code);
-          }}
-        />
-        <Setting
-          title="Career stage"
-          opts={stages}
-          v={stage}
-          put={(v) => {
-            setStage(v as Stage);
-            chooseStage(true);
-          }}
-        />
-        {jdField}
+        <div className="row between goalHeading">
+          <h1>
+            Your target <em>role</em>
+          </h1>
+          <Action c="phonePeek round" n="eye" label="Preview resume" onClick={() => showPreview(true)} />
+        </div>
+        <p>We use the posting to highlight relevant experience. It stays off your PDF.</p>
+        <div className="targetPair">
+          <RoleSearch
+            value={role}
+            error={inline('role')}
+            change={(title, code) => {
+              setError('');
+              setRole(title);
+              setOccupation(code);
+            }}
+          />
+          <Setting
+            title="Career stage"
+            opts={stages}
+            v={stage}
+            put={(v) => {
+              setStage(v as Stage);
+              chooseStage(true);
+            }}
+          />
+        </div>
+        <PostingField optional value={jd} change={setPosting} error={inline('jd')} />
       </>
     ) : (
       <>
@@ -451,16 +493,24 @@ export function Setup({
             </div>
             <Field
               title={q.ask}
-              rows={q.kind === 'task' ? 2 : 4}
+              rows={q.kind === 'task' ? 3 : 6}
               data-key="task-answer"
-              error={taskError ? `Describe one task in a sentence. Clear your answer to keep “${q.entry.text}”.` : error === answerError ? error : undefined}
+              error={
+                taskError
+                  ? `Describe one task in a sentence. Clear your answer to keep “${q.entry.text}”.`
+                  : error === answerError
+                    ? error
+                    : undefined
+              }
               maxLength={500}
               v={notes[q.key]}
               put={(v) => {
                 setError('');
                 answer({ ...responses, [sources[q.key]]: v });
               }}
-              placeholder={q.kind === 'task' ? 'Describe one task or leave blank to keep “' + q.entry.text + '”.' : q.hint}
+              placeholder={
+                q.kind === 'task' ? 'Describe one task or leave blank to keep “' + q.entry.text + '”.' : q.hint
+              }
             />
             {q.kind === 'task' && (
               <>
@@ -497,9 +547,7 @@ export function Setup({
                 >
                   More examples
                 </Action>
-              ) : (
-                <span>Ready to review</span>
-              )}
+              ) : null}
             </div>
           </>
         ) : (
@@ -512,16 +560,16 @@ export function Setup({
     <>
       <div className="steps">
         {steps.map((s, i) => (
-          <span key={s} className={i <= progress ? 'past' : ''}>
+          <span key={s} aria-current={i === progress ? 'step' : undefined} className={i <= progress ? 'past' : ''}>
             <b>{i < progress ? '✓' : i + 1}</b>
             {s}
           </span>
         ))}
       </div>
-      <section className="flow wrap">
+      <section className={'flow wrap step-' + step}>
         <div className="form box" onChangeCapture={() => setError('')}>
           {intro}{' '}
-          {!blank && (
+          {!blank && step !== 'goal' && (
             <Action c="phonePeek text" n="eye" onClick={() => showPreview(true)}>
               Preview resume
             </Action>

@@ -1,3 +1,4 @@
+import { skillLabel } from '@/lib/skill-label';
 import type { EvidenceItem, ResumeScan } from '@/lib/resume-api';
 import type { WritingLine } from '@/lib/resume-writing';
 
@@ -153,23 +154,6 @@ export function differences(before: ResumeScan, after: ResumeScan) {
   return changes;
 }
 
-const terms: Record<string, string> = {
-  'a/b testing': 'A/B testing',
-  sql: 'SQL',
-  'power bi': 'Power BI',
-  'amazon web services': 'Amazon Web Services',
-  'sql server': 'SQL Server',
-  postgresql: 'PostgreSQL',
-  javascript: 'JavaScript',
-  'node.js': 'Node.js',
-  typescript: 'TypeScript',
-  'c++': 'C++',
-  'c#': 'C#',
-  sap: 'SAP',
-  quickbooks: 'QuickBooks',
-  autocad: 'AutoCAD',
-  'microsoft word': 'Microsoft Word',
-};
 export function display(item: EvidenceItem) {
-  return terms[item.label] || item.label.replace(/^[a-z]/, (c) => c.toUpperCase());
+  return skillLabel(item.label);
 }

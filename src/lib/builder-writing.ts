@@ -1,5 +1,5 @@
 import type { Draft } from './builder-model';
-import type { Plan } from './builder-strategy';
+import { postingWeight, type Plan } from './builder-strategy';
 import type { Finding } from './builder-coach';
 
 // Only draw claims from complete statements. A tool list, career target and role catalog are not evidence.
@@ -241,7 +241,9 @@ function concise(raw: string) {
     .replace(/^([a-z]+ing) (.+)$/i, (whole, v, rest) =>
       Object.hasOwn(verbs, v.toLowerCase()) &&
       !/\b(?:and|or) [a-z]+ing\b/i.test(rest) &&
-      !/\b(?:is|was|were|has|had|are|went|changed|rose|fell|increased|decreased|dropped|grew|took|became)\b/i.test(rest)
+      !/\b(?:is|was|were|has|had|are|went|changed|rose|fell|increased|decreased|dropped|grew|took|became)\b/i.test(
+        rest,
+      )
         ? verbs[v.toLowerCase()] + ' ' + rest
         : whole,
     )
@@ -293,12 +295,23 @@ export function professionalLine(original: string, proposed: string) {
 
 // Convert only explicitly reported work into a professional focus, never an occupation lookup.
 const fields: [RegExp, string][] = [
+  [/^(?:cleaned|standardized|deduplicated)\b.*\b(?:data|datasets?|records?)\b/i, 'data cleaning'],
+  [
+    /^(?:automated\b.*\breport(?:ing|s)?|(?:built|developed|created)\b.*\bautomated reporting)\b/i,
+    'automated reporting',
+  ],
   [
     /\b(?:maintained|administered|managed|monitored|migrated|configured)\b.*\b(?:databases?|PostgreSQL|MySQL|SQL Server)\b/i,
     'database administration',
   ],
-  [/\b(?:optimized|tuned|reviewed|analyzed)\b.*\b(?:queries|query plans|indexes|slow SQL)\b/i, 'query performance'],
-  [/\b(?:tested|restored|verified|automated|scheduled)\b.*\b(?:backups?|recovery|restores?)\b/i, 'backup and recovery'],
+  [
+    /\b(?:optimized|tuned|reviewed|analyzed)\b.*\b(?:queries|query plans|indexes|slow SQL)\b/i,
+    'query performance',
+  ],
+  [
+    /\b(?:tested|restored|verified|automated|scheduled)\b.*\b(?:backups?|recovery|restores?)\b/i,
+    'backup and recovery',
+  ],
   [
     /\b(?:supervised|managed|coordinated)\b.*\b(?:customer support|service desk|help desk|support tickets?)\b/i,
     'support operations',
@@ -313,7 +326,10 @@ const fields: [RegExp, string][] = [
     /\b(?:designed|tested|built|revised|created)\b.*\b(?:prototypes?|wireframes?|interfaces?|layouts?)\b/i,
     'interface design',
   ],
-  [/\b(?:interviewed|surveyed|observed|tested)\b.*\b(?:participants?|users?|students?|customers?)\b/i, 'user research'],
+  [
+    /\b(?:interviewed|surveyed|observed|tested)\b.*\b(?:participants?|users?|students?|customers?)\b/i,
+    'user research',
+  ],
   [
     /\b(?:ran|launched|managed|planned|coordinated|created)\b.*\b(?:campaigns?|ads?|newsletter|email marketing)\b/i,
     'campaign delivery',
@@ -342,7 +358,10 @@ const fields: [RegExp, string][] = [
   [/\b(?:analyzed|analysed|evaluated|compared)\b/i, 'analysis'],
   [/\b(?:created|developed|prepared|built|maintained)\b.*\b(?:reports?|dashboards?)\b/i, 'reporting'],
   [/\b(?:prepared|organized|coordinated|ran)\b.*\b(?:events?|workshops?|meetings?)\b/i, 'event coordination'],
-  [/\b(?:edited|wrote|published|produced)\b.*\b(?:articles?|guides?|manuals?|copy|documentation)\b/i, 'editorial work'],
+  [
+    /\b(?:edited|wrote|published|produced)\b.*\b(?:articles?|guides?|manuals?|copy|documentation)\b/i,
+    'editorial work',
+  ],
 ];
 export function strengths(lines: string[]) {
   const result = new Map<string, string>();
@@ -394,6 +413,138 @@ for (const [verb, v] of Object.entries({
   Maintained: 'maintaining',
 }))
   actions.set(verb, v);
+
+const capitalize = (s: string) => s.replace(/^[a-z]/, (v) => v.toUpperCase());
+const qualified = (s: string) =>
+  caveat.test(s) ||
+  !!actor(s) ||
+  /\b(?:shared credit|co-\w+|under supervision|part of|was|were|if|unless|instead of|rather than)\b/i.test(s);
+
+// A short picker label may be subsumed by its own follow-up. Never remove a
+// qualifier, named tool or number, or compare claims from separate jobs.
+function restated(lead: string, detail: string) {
+  const pair = lead.match(
+    /^(\w+) (reports|dashboards|datasets|data|prototypes|queries|campaigns|tickets|backups|records|invoices|workshops|templates|tests)\.$/i,
+  );
+  if (!pair || !key(detail).startsWith(key(pair[1]) + ' ')) return false;
+  const object = key(detail).split(/\s+(?:for|with|using|from|to|by|in|on)\s+|[,;](?!\d)/)[0];
+  return (
+    object.endsWith(' ' + key(pair[2])) ||
+    (/^(?:datasets|data)$/i.test(pair[2]) && /\b(?:datasets?|data|records)\b$/.test(object))
+  );
+}
+
+const startsAction = (s: string) => {
+  const first = capitalize(s.split(' ', 1)[0]);
+  return (
+    (actions.has(first) ||
+      /^(Cleaned|Standardized|Corrected|Removed|Deduplicated|Cut|Lowered|Shortened|Reduced|Fixed|Verified)$/.test(
+        first,
+      )) &&
+    /^\w+ (?:and \w+ed )?(?!and |or |by |with |to )\S.{2,}/i.test(s)
+  );
+};
+
+function actionUnits(sentence: string) {
+  const line = sentence.replace(
+    /^My work (improved|increased|reduced|cut|saved|lowered|shortened) /i,
+    (_, verb) => capitalize(verb) + ' ',
+  );
+  if (
+    line.length < 100 ||
+    !startsAction(line) ||
+    /\b(?:which|who|where|that|while|after|before|because|when|they|it|them|these|those|this|their|then)\b|[();]/i.test(
+      line,
+    )
+  )
+    return [line];
+  // Split lists of completed actions only. Keep shared objects ("cleaned and
+  // standardized records"), thousands separators and comparisons intact.
+  const source = line.replace(/\.$/, '');
+  const groups: string[] = [];
+  let start = 0;
+  for (const boundary of source.matchAll(/, (?:and )?| and /g)) {
+    const offset = boundary.index! + boundary[0].length;
+    const left = source.slice(start, boundary.index);
+    const right = source.slice(offset).split(/, | and /, 1)[0];
+    if (!startsAction(left) || !startsAction(right) || (left.length < 32 && right.length < 32)) continue;
+    groups.push(capitalize(left));
+    start = offset;
+  }
+  const pending = capitalize(source.slice(start));
+  if (!groups.length || !startsAction(pending)) return [line];
+  return [...groups, pending].map((s) => {
+    const pair = s.split(', ');
+    return end(pair.length === 2 && pair.every(startsAction) ? pair.join(' and ') : s);
+  });
+}
+
+// Keep two explicitly claimed outcomes next to the corresponding actions
+// only when both subjects line up in order. Don't infer a causal connector.
+const outcomeVerb = /^(?:Improved|Increased|Reduced|Cut|Saved|Lowered|Shortened) .*\d/;
+function pairOutcomes(rows: string[]) {
+  const last = rows.at(-1);
+  if (rows.length < 3 || !last || !outcomeVerb.test(last)) return;
+  const results = last
+    .split(/ and (?=(?:improved|increased|reduced|cut|saved|lowered|shortened) )/)
+    .map(capitalize);
+  if (results.length !== 2 || !results.every((s) => outcomeVerb.test(s))) return;
+  const tasks = rows.slice(-3, -1);
+  if (tasks.some((s) => /\d/.test(s) || sent(s).length !== 1)) return;
+  const subjects = (s: string) => new Set(key(s).match(/\b[a-z]{4,}\b/g));
+  const overlaps = (task: string, result: string) => {
+    const words = subjects(task);
+    return [...subjects(result)].some(
+      (t) => !/^(?:from|into|over|with|more|than|using|weekly|monthly|daily|time)$/.test(t) && words.has(t),
+    );
+  };
+  if (!tasks.every((s, i) => overlaps(s, results[i]) && !overlaps(s, results[1 - i]))) return;
+  rows.splice(-3, 3, ...tasks.map((s, i) => s + ' ' + end(results[i])));
+}
+
+export function contributionLines(text: string) {
+  if (qualified(text)) return text;
+  const statements = sent(strip(text));
+  if (statements.length > 1 && restated(statements[0], statements[1])) statements.shift();
+  const rows: string[] = [];
+  for (const sentence of statements) {
+    for (const part of actionUnits(sentence)) {
+      if (rows.length && !startsAction(part)) rows[rows.length - 1] += ' ' + part;
+      else rows.push(part);
+    }
+  }
+  pairOutcomes(rows);
+  const prefix = text.match(/^\s*[•*-]\s+/)?.[0] || (rows.length > 1 ? '• ' : '');
+  const next = rows.map((r) => prefix + r).join('\n');
+  return preservesFacts(text, next) ? next : text;
+}
+
+// Rebuild the lead from one position only. The job description can select
+// evidence but can never supply a title, tool, or accomplishment here.
+export function contributionProfile(title: string, work: string, plan: Plan) {
+  if (plan.stage === 'student' || !title || qualified(title)) return '';
+  const lines = work
+    .split('\n')
+    .map(strip)
+    .filter((line) => !qualified(line) && !/@|https?:\/\//i.test(line))
+    .sort((a, b) => postingWeight(b, plan) - postingWeight(a, plan));
+  const impact = lines
+    .flatMap(sent)
+    .find((s) => outcomeVerb.test(s) && s.length <= 128 && !/\b(?:it|these|this|those|their|them)\b/i.test(s));
+  if (!impact) return '';
+  const focus = [...strengths(lines.flatMap(sent))].slice(0, 2).map(([name, line]) => {
+    const tool = line.match(/\b(?:using|with|in) ([A-Za-z][\w+#.-]*(?: [\w+#-]+){0,2})\.$/)?.[1];
+    return tool &&
+      plan.postingFocus?.some((t) => key(t) === key(tool)) &&
+      plan.evidence.some((t) => key(t) === key(tool))
+      ? name + ' using ' + tool
+      : name;
+  });
+  if (!focus.length) return '';
+  const lead = plan.stage === 'transition' ? 'Experience in ' : title + ' with experience in ';
+  return lead + focus.join(' and ') + '. ' + impact;
+}
+
 export function activity(text: string) {
   const first = sent(text)[0].replace(/\.$/, '');
   const parts = first.match(/^([A-Z][a-z]+) (.{4,98})$/);
@@ -411,7 +562,8 @@ export function impact(text: string) {
   const pair = text.match(
     /^([A-Z][a-z]+) ([^,!?]{4,100}), (reducing|increasing|saving|improving|shortening|lowering) (.{3,110})\.$/,
   );
-  if (!pair || !actions.has(pair[1]) || /\b(we|they|our|assisted|helped|supported|and)\b/i.test(pair[2])) return '';
+  if (!pair || !actions.has(pair[1]) || /\b(we|they|our|assisted|helped|supported|and)\b/i.test(pair[2]))
+    return '';
   const result = (
     {
       reducing: 'Reduced',
@@ -517,7 +669,9 @@ export function profileOptions(d: Draft, plan: Plan, entries: Finding[]) {
         p.rank >= 6 &&
         strong.length + p.unit.length <= 165,
     );
-    const pair = complement ? [highlightsFromNotes[0], complement].sort((a, b) => a.i - b.i) : [highlightsFromNotes[0]];
+    const pair = complement
+      ? [highlightsFromNotes[0], complement].sort((a, b) => a.i - b.i)
+      : [highlightsFromNotes[0]];
     const introText =
       roleName &&
       !student &&
@@ -558,9 +712,15 @@ export function profileOptions(d: Draft, plan: Plan, entries: Finding[]) {
     student
   )
     options.push(
-      'Background in ' + education + ' with project experience in ' + focus + '.' + (subject ? ' ' + end(subject) : ''),
+      'Background in ' +
+        education +
+        ' with project experience in ' +
+        focus +
+        '.' +
+        (subject ? ' ' + end(subject) : ''),
     );
-  if (already && !already.toLowerCase().includes(focus)) options.push(already + ' ' + end('Experience in ' + focus));
+  if (already && !already.toLowerCase().includes(focus))
+    options.push(already + ' ' + end('Experience in ' + focus));
   if (!options.length) options.push(intro);
   return [...new Set(options)].filter((o) => o.length <= 440);
 }
@@ -578,7 +738,8 @@ export function reviewChecks(d: Draft, source: Draft) {
     .join('\n');
   if (!body.trim()) issues('Describe at least one assignment, project or role.');
   if (rows.some((j) => !j.dates.trim())) issues('Add dates for any role that is missing them.');
-  if (rows.some((j) => j.lines && !j.title.trim())) issues('Check the job title and employer for each imported role.');
+  if (rows.some((j) => j.lines && !j.title.trim()))
+    issues('Check the job title and employer for each imported role.');
   const seen = new Set<string>();
   for (const line of body.split('\n').map(strip).filter(Boolean)) {
     const k = key(line);

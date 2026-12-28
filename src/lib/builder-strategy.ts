@@ -10,7 +10,14 @@ export const stages = {
   expert: 'Senior specialist',
 };
 export type Stage = keyof typeof stages;
-export type Plan = { stage: Stage; occupation?: Occupation; focus: string[]; evidence: string[]; priorities: string[] };
+export type Plan = {
+  stage: Stage;
+  occupation?: Occupation;
+  focus: string[];
+  evidence: string[];
+  priorities: string[];
+  postingFocus?: string[];
+};
 const aliases: Record<string, string> = {
   'software engineer': '15-1252.00',
   'backend engineer': '15-1252.00',
@@ -85,7 +92,8 @@ export function supportedFocus(d: Draft, posting: string, verified: string[]) {
     .split(/[\n,;|•]/)
     .map((t) => t.replace(/^.*:\s*/, '').trim())
     .filter(
-      (t) => t.length >= 2 && t.length <= 40 && /^[\w +#.-]+$/.test(t) && mentioned.includes(' ' + normalize(t) + ' '),
+      (t) =>
+        t.length >= 2 && t.length <= 40 && /^[\w +#.-]+$/.test(t) && mentioned.includes(' ' + normalize(t) + ' '),
     );
   const supported = [...verified, ...listed].filter(
     (t) => normalize(t) && inEvidence.includes(' ' + normalize(t) + ' '),
@@ -112,7 +120,8 @@ export function strategy(
 ): Plan {
   const headline = posting.trim().split('\n')[0]?.trim() || '';
   const title = target || (!headline.includes('.') && headline.length <= 75 ? headline : '') || d.role;
-  const occupation = override !== undefined ? catalog.find((o) => o.code === override) : occupationFor(catalog, title);
+  const occupation =
+    override !== undefined ? catalog.find((o) => o.code === override) : occupationFor(catalog, title);
   const work = d.jobs
     .map((j) => j.lines)
     .concat(d.projects)
@@ -141,7 +150,27 @@ export function strategy(
         .slice(0, 10),
     ]),
   ];
-  return { stage: stage || detectStage(d), occupation, focus, evidence, priorities };
+  return {
+    stage: stage || detectStage(d),
+    occupation,
+    focus,
+    evidence,
+    priorities,
+    postingFocus: posting.trim()
+      ? supportedFocus(d, posting, s.criteria?.filter((c) => c.kind === 'skill').map((c) => c.term) || [])
+      : [],
+  };
+}
+
+// Rank the candidate's completed answer, without copying text from the posting.
+export function postingWeight(text: string, plan: Plan) {
+  if (!plan.postingFocus?.length) return 0;
+  const words = new Set(tokens(text));
+  const phrase = ' ' + normalize(text) + ' ';
+  return plan.postingFocus.reduce((score, term) => {
+    if (!words.has(normalize(term)) && !phrase.includes(' ' + normalize(term) + ' ')) return score;
+    return score + (plan.evidence.some((e) => normalize(e) === normalize(term)) ? 2 : 1);
+  }, 0);
 }
 export const stageAdvice: Record<Stage, string> = {
   student: 'Start with projects, coursework and evidence of what you made.',

@@ -1,3 +1,4 @@
+import { skillLabel } from '@/lib/skill-label';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { type Draft, type Output, plain, position, basic, type ResultData } from '@/lib/builder-model';
 import { type Generated, type ChangeKey, labels, generate, revise, valueOf } from '@/lib/builder-studio';
@@ -22,7 +23,7 @@ import {
   themes,
 } from './StudioControls';
 import { Polish, type PolishTools, type Scope } from './Polish';
-import { Paper } from './Shared';
+import { PostingField } from './PostingField';
 import { ResumeChoices } from './ResumeChoices';
 import { Work } from './Work';
 import { Setup } from './Setup';
@@ -72,6 +73,21 @@ type Decisions = Record<string, string>;
 type Restore = Record<string, Record<number, boolean>>;
 export type Progress = { beforeAI?: Draft; dec: Decisions; restore: Restore; detached: boolean; cur: number };
 type Check = Extract<ResultData, { score: number }>;
+
+// Show only words still in this version. A declined change must not linger on the results screen.
+function draftHighlight(d: Draft, report: Generated) {
+  const sources = d.jobs.map((job, i) => ({ id: 'job' + i, lines: job.lines, label: 'Work experience' }));
+  sources.push({ id: 'projects', lines: d.projects, label: 'Projects' });
+  for (const source of sources) {
+    const included = new Set(source.lines.split('\n'));
+    const lines = (report.review.choices[source.id] || [])
+      .filter((row) => row.evidence.length > 1 && row.before !== row.after)
+      .flatMap((row) => row.after.split('\n'))
+      .filter((line) => included.has(line) && line.trim())
+      .map((line) => line.replace(/^\s*[•*-]\s+/, ''));
+    if (lines.length) return { ...source, text: lines.find((line) => /\d/.test(line)) || lines[0] };
+  }
+}
 function useCheck(engine: Engine, result: Output | null, job: string) {
   const [state, set] = useState<{ result: Output; job: string; data?: Check }>();
   useEffect(() => {
@@ -131,6 +147,7 @@ export function Studio({
     ),
     [alt, setText] = useState(''),
     [jd, setPosting] = useState(job),
+    [editingJob, editJob] = useState(false),
     [chosenTheme, setChosenTheme] = useState(''),
     [tailoring, start] = useState(false);
 
@@ -152,7 +169,9 @@ export function Studio({
     detached,
     cur: remember,
   } = records.get(d) ?? { dec: {} as Decisions, restore: {} as Restore, detached: false, cur: 0 };
-  const changes = (report?.changes || []).filter((x) => !detached || (!x.id.startsWith('job') && x.id !== 'summary'));
+  const changes = (report?.changes || []).filter(
+    (x) => !detached || (!x.id.startsWith('job') && x.id !== 'summary'),
+  );
   const cur = Math.min(selected?.draft === d ? selected.idx : remember, Math.max(changes.length - 1, 0));
   const change = changes[cur],
     active = look(d);
@@ -172,7 +191,11 @@ export function Studio({
       .join('\n');
   const resultText =
     change &&
-    (canPick ? combined(restore[change.id] || {}) : dec[change.id] === 'Edited' ? valueOf(d, change.id) : change.after);
+    (canPick
+      ? combined(restore[change.id] || {})
+      : dec[change.id] === 'Edited'
+        ? valueOf(d, change.id)
+        : change.after);
   const issues = reviewChecks(d, report?.base || d);
   const check = useCheck(engine, result, job);
   const doc = { pages: result?.pages, error: !!renderError, ...check?.data };
@@ -180,7 +203,7 @@ export function Studio({
   const close = () => setModal('');
   const scroll = () => {
     window.scrollTo(0, 0);
-    left.current?.scrollTo(0, 0);
+    if (left.current) left.current.scrollTop = 0;
   };
   function switchTo(v: number, k?: string) {
     setTab(v);
@@ -329,7 +352,12 @@ export function Studio({
       </div>
       {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
         <div key={k} className={'fold ' + (open === k ? 'active' : '')}>
-          <Action n={icons[k]} end="down" aria-expanded={open === k} onClick={() => openSection(open === k ? '' : k)}>
+          <Action
+            n={icons[k]}
+            end="down"
+            aria-expanded={open === k}
+            onClick={() => openSection(open === k ? '' : k)}
+          >
             <span>
               {labels[k]}
               {open !== k && (
@@ -369,8 +397,13 @@ export function Studio({
                   </Action>
                 </>
               ) : k === 'skills' || k === 'education' ? (
-                <ResumeChoices editing field={k} value={d[k]} role={d.role || d.jobs[0]?.title || ''}
-                  change={(v) => update(k, v)} />
+                <ResumeChoices
+                  editing
+                  field={k}
+                  value={d[k]}
+                  role={d.role || d.jobs[0]?.title || ''}
+                  change={(v) => update(k, v)}
+                />
               ) : (
                 <textarea
                   data-key={k}
@@ -426,17 +459,19 @@ export function Studio({
         <>
           <h3>Accent color</h3>
           <div className="row colors">
-            {Object.entries({ forest: '#006454', navy: '#27578a', clay: '#a04427', ink: '#363636' }).map(([k, v]) => (
-              <Action
-                key={k}
-                c="round"
-                n={(d.tone || 'forest') === k ? 'check' : undefined}
-                label={k}
-                aria-pressed={(d.tone || 'forest') === k}
-                style={{ background: v }}
-                onClick={() => update('tone', k as Draft['tone'])}
-              />
-            ))}
+            {Object.entries({ forest: '#006454', navy: '#27578a', clay: '#a04427', ink: '#363636' }).map(
+              ([k, v]) => (
+                <Action
+                  key={k}
+                  c="round"
+                  n={(d.tone || 'forest') === k ? 'check' : undefined}
+                  label={k}
+                  aria-pressed={(d.tone || 'forest') === k}
+                  style={{ background: v }}
+                  onClick={() => update('tone', k as Draft['tone'])}
+                />
+              ),
+            )}
           </div>
           <div className="pair">
             <Setting
@@ -508,6 +543,20 @@ export function Studio({
   const finished = tab === 4;
   const canWrite = !!(d.summary.trim() || d.projects.trim() || d.jobs.some((j) => j.lines.trim()));
   const layoutName = themes.find((t) => t.key === active)?.name;
+  const highlight = finished && report && !detached && !beforeAI ? draftHighlight(d, report) : undefined;
+  const matchCount = doc.skills?.filter((skill) => skill.state === 'supported').length;
+  const matchText =
+    jd !== job
+      ? 'Review your edited job description'
+      : !job.trim()
+        ? 'Compare with a job description'
+        : renderError || (check && !check.data)
+          ? 'Check unavailable'
+          : !doc.skills
+            ? 'Checking…'
+            : doc.skills.length
+              ? matchCount + ' of ' + doc.skills.length + ' required skill' + (doc.skills.length === 1 ? '' : 's') + ' supported'
+              : 'No specific skills detected';
   const restoreEarlier = () => {
     if (!beforeAI) return;
     commit(beforeAI);
@@ -523,29 +572,55 @@ export function Studio({
           <em>ready</em>
         </h1>
         <p>
-          {layoutName} ·{' '}
+          {basic.includes(d.theme) ? 'Free PDF' : 'Premium template'} · {layoutName} ·{' '}
           {result ? result.pages.length + ' page' + (result.pages.length === 1 ? '' : 's') : 'Preparing preview…'}
         </p>
       </div>
-      {result?.pages.length ? (
-        <Action
-          c="mobileSheet"
-          label="Open resume preview"
-          onClick={() => {
-            setMobile(true);
-            scroll();
-          }}
-        >
-          <Paper pages={[result.pages[0]]} />
-          <StudioIcon n="eye" />
-        </Action>
-      ) : null}
       <div className="finishTools">
+        {dl}
         <Action n="pencil" c="outline" onClick={() => switchTo(1)}>
           Edit resume
         </Action>
         <Action n="grid" c="outline" onClick={() => switchTo(2)}>
           Templates
+        </Action>
+      </div>
+      {changes.length > 0 && !beforeAI && (
+        <div className="appliedChanges">
+          <div className="row between">
+              <b>{highlight?.label || (changes.length === 1 ? '1 suggestion' : changes.length + ' suggestions')}</b>
+            <Action
+              c="text"
+              onClick={() => {
+                const idx = changes.findIndex((c) => c.id === highlight?.id);
+                if (idx >= 0) selectChange({ draft: d, idx });
+                switchTo(0);
+              }}
+            >
+              Review changes
+            </Action>
+          </div>
+          {highlight && <p>{highlight.text}</p>}
+        </div>
+      )}
+      <div className="draftChecks">
+        <Action n="target" end="right2" label="Job match" onClick={() => switchTo(3)}>
+          <span>
+            <b>Job match</b>
+            <small>{matchText}</small>
+          </span>
+        </Action>
+        <Action n="checklist" end="right2" label="Check my resume" onClick={() => setModal('checks')}>
+          <span>
+            <b>Check my resume</b>
+            <small>
+              {doc.score !== undefined
+                ? 'Structure score · ' + doc.score + '/100'
+                : check || renderError
+                  ? 'Score unavailable'
+                  : 'Checking structure…'}
+            </small>
+          </span>
         </Action>
       </div>
       {beforeAI ? (
@@ -574,14 +649,14 @@ export function Studio({
           <div className="finishCard polishEntry">
             <h2>
               <StudioIcon n="spark" />
-              Professional AI resume
+              AI rewrite
             </h2>
             <p>
               {d.role.trim()
-                ? 'Rewrite and format your resume for your target role.'
-                : 'Highlight your strongest work with a tailored rewrite and layout.'}
+                ? 'Get a second version tailored to your target role.'
+                : 'Get a second version with revised wording and layout.'}
             </p>
-            <Action c="primary" n="spark" disabled={polish.loading} onClick={() => launch('all')}>
+            <Action c="outline" disabled={polish.loading} onClick={() => launch('all')}>
               {polish.loading ? 'Checking access…' : 'Generate with AI'}
             </Action>
             <span>
@@ -591,87 +666,71 @@ export function Studio({
                   ? 'Check membership'
                   : polish.signedIn && !polish.access
                     ? 'Check access'
-                    : 'Paid feature'}
+                    : 'Optional · Paid feature'}
             </span>
           </div>
         )
       )}
-      <div className="finishLinks">
-        {changes.length > 0 && !beforeAI && (
-          <Action c="text" onClick={() => switchTo(0)}>
-            Review changes
-          </Action>
-        )}
-        <Action c="text" onClick={() => setModal('checks')}>
-          Check my resume
-        </Action>
-        <Action c="text" onClick={() => switchTo(3)}>
-          Job match
-        </Action>
-        {beforeAI && (
+      {beforeAI && (
+        <div className="finishLinks">
           <Action c="text" onClick={() => launch('all')}>
             Generate again
           </Action>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
   const compare = (
     <>
-      <Field
-        title="Job description"
-        maxLength={12000}
-        rows={8}
-        v={jd}
-        put={setPosting}
-        placeholder="Paste responsibilities and qualifications here."
-      />
-      <div className="row between">
-        <Action
-          c="text"
-          onClick={() =>
-            setPosting(
-              'Product Designer\nRequired qualifications\n- Experience with Figma and HTML.\n- Proficiency in SQL.\nPreferred qualifications\n- Experience with Sketch.',
-            )
-          }
-        >
-          Try a sample job
-        </Action>
-        <Action
-          c="primary"
-          end="right"
-          disabled={!jd.trim() || !canDownload}
-          onClick={() => {
-            setJob(jd);
-            if (innerWidth < 821)
-              setTimeout(
-                () => document.querySelector('.results')?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
-                80,
-              );
-          }}
-        >
-          Compare
-        </Action>
-      </div>
-      {job && jd === job && (
+      {!job.trim() || editingJob ? (
+        <>
+          <PostingField value={jd} change={setPosting} />
+          <div className="row between">
+            {job.trim() ? (
+              <Action
+                c="text"
+                onClick={() => {
+                  setPosting(job);
+                  editJob(false);
+                }}
+              >
+                Cancel
+              </Action>
+            ) : (
+              <Action
+                c="text"
+                onClick={() =>
+                  setPosting(
+                    'Product Designer\nRequired qualifications\n- Experience with Figma and HTML.\n- Proficiency in SQL.\nPreferred qualifications\n- Experience with Sketch.',
+                  )
+                }
+              >
+                Try a sample job
+              </Action>
+            )}
+            <Action
+              c="primary"
+              end="right"
+              disabled={!jd.trim() || !canDownload}
+              onClick={() => {
+                setJob(jd);
+                editJob(false);
+                scroll();
+              }}
+            >
+              Compare
+            </Action>
+          </div>
+        </>
+      ) : (
         <div className="box results">
-          <h3>
-            {renderError || (check && !check.data)
-              ? 'Check unavailable. Review the PDF and retry.'
-              : !doc.skills
-                ? 'Checking…'
-                : doc.skills.length
-                  ? doc.skills.filter((s) => s.state === 'supported').length +
-                    ' of ' +
-                    doc.skills.length +
-                    ' required skills supported'
-                  : 'No specific skills detected'}
-          </h3>
+          <h3 aria-live="polite">{matchText}</h3>
+          <Action n="pencil" c="text" onClick={() => editJob(true)}>
+            Edit job description
+          </Action>
           {doc.skills?.map((s, i) => (
             <div className="row between skill" key={i}>
-              <b>
-                {['html', 'sql', 'css', 'aws', 'crm'].includes(s.term.toLowerCase()) ? s.term.toUpperCase() : s.term}
-              </b>
+              <b>{skillLabel(s.term)}</b>
               {s.state === 'supported' ? (
                 <span className="good">Supported</span>
               ) : (
@@ -681,17 +740,19 @@ export function Studio({
               )}
             </div>
           ))}
-          <Action
-            c="soft"
-            end="right"
-            onClick={() => {
-              scroll();
-              start(true);
-            }}
-          >
-            Tailor to this job
-          </Action>
-          {polishButton}
+          <div className="matchTools">
+            <Action
+              c="soft"
+              end="right"
+              onClick={() => {
+                scroll();
+                start(true);
+              }}
+            >
+              Tailor to this job
+            </Action>
+            {polishButton}
+          </div>
         </div>
       )}
     </>
@@ -821,7 +882,7 @@ export function Studio({
           <div className="righttools">
             {saveOrUndo}
             <Action c="extras" label="More options" n="more" onClick={more} />
-            {dl}
+            {!finished && dl}
           </div>
         </div>
       </div>
@@ -951,7 +1012,13 @@ export function Studio({
                 marks[item.id] = 'Edited';
                 delete flags[item.id];
               }
-            records.set(next, { beforeAI: scope === 'all' ? d : beforeAI, cur, dec: marks, restore: flags, detached });
+            records.set(next, {
+              beforeAI: scope === 'all' ? d : beforeAI,
+              cur,
+              dec: marks,
+              restore: flags,
+              detached,
+            });
             commit(next);
             stopPolish();
             if (scope === 'all') {
@@ -993,10 +1060,18 @@ export function Studio({
           {modal === 'versions' && beforeAI && (
             <>
               <div className="switch">
-                <Action aria-pressed={seeEarlier} c={seeEarlier ? 'selected' : ''} onClick={() => viewEarlier(true)}>
+                <Action
+                  aria-pressed={seeEarlier}
+                  c={seeEarlier ? 'selected' : ''}
+                  onClick={() => viewEarlier(true)}
+                >
                   Previous draft
                 </Action>
-                <Action aria-pressed={!seeEarlier} c={!seeEarlier ? 'selected' : ''} onClick={() => viewEarlier(false)}>
+                <Action
+                  aria-pressed={!seeEarlier}
+                  c={!seeEarlier ? 'selected' : ''}
+                  onClick={() => viewEarlier(false)}
+                >
                   Current resume
                 </Action>
               </div>
@@ -1088,7 +1163,13 @@ export function Studio({
               <p>Preview a layout. Your content stays intact.</p>
               <div className="tiles gallery">
                 {themes.map((t) => (
-                  <Tile item={t} engine={engine} key={t.key} active={active === t.key} onClick={() => choose(t.key)} />
+                  <Tile
+                    item={t}
+                    engine={engine}
+                    key={t.key}
+                    active={active === t.key}
+                    onClick={() => choose(t.key)}
+                  />
                 ))}
               </div>
             </>

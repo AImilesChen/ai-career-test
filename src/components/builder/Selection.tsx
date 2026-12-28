@@ -1,3 +1,4 @@
+import { skillLabel } from '@/lib/skill-label';
 import type { Draft } from '@/lib/builder-model';
 import type { Signals } from '@/lib/builder-guide';
 import { bullets, projectBlocks, type Proof, type Selection } from '@/lib/builder-path';
@@ -94,7 +95,7 @@ export function Criteria({
               return (
                 <details className="gfDetails" key={key}>
                   <summary>
-                    {display(item.term)}
+                    {skillLabel(item.term)}
                     <span className={item.supported ? '' : 'missing'}>
                       {item.kind !== 'skill'
                         ? 'Verify'
@@ -112,7 +113,7 @@ export function Criteria({
                   {item.kind === 'skill' && !item.supported && (
                     <>
                       <label className="field">
-                        Where did you use {display(item.term)}?
+                        Where did you use {skillLabel(item.term)}?
                         <select value={proof.destination} onChange={(e) => set({ destination: e.target.value })}>
                           <option value="project">Projects</option>
                           {d.jobs.map(
@@ -154,18 +155,5 @@ export function Criteria({
         );
       })}
     </>
-  );
-}
-
-function display(term: string) {
-  return (
-    new Map([
-      ['sql', 'SQL'],
-      ['power bi', 'Power BI'],
-      ['aws', 'AWS'],
-      ['html', 'HTML'],
-      ['css', 'CSS'],
-      ['javascript', 'JavaScript'],
-    ]).get(term) || term.replace(/^./, (x) => x.toUpperCase())
   );
 }

@@ -43,6 +43,8 @@ const aliases: Record<string, string[]> = {
   react: ['react.js', 'reactjs'],
   'microsoft word': ['ms word', 'word'],
   excel: ['microsoft excel', 'ms excel'],
+  'pivot tables': ['pivot table', 'pivottable', 'pivottables', 'pivot-table', 'pivot-tables'],
+  vlookup: [],
   outlook: ['microsoft outlook'],
   powerpoint: ['microsoft powerpoint'],
   autocad: ['autodesk autocad'],

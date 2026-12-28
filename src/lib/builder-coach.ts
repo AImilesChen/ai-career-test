@@ -1,5 +1,5 @@
-import { professionalLine, profileOptions } from './builder-writing';
-import { guidedPrompt, sectionFocus, type Plan } from './builder-strategy';
+import { professionalLine, profileOptions, contributionLines, contributionProfile } from './builder-writing';
+import { guidedPrompt, sectionFocus, postingWeight, type Plan } from './builder-strategy';
 import { readDraft, type Draft } from './builder-model';
 import type { Signals } from './builder-guide';
 import { groupSkills, rewriteEvidence } from './builder-content';
@@ -269,7 +269,8 @@ function bullet(text: string) {
   );
   if (forecast && /\bplanning\b/i.test(forecast[2]))
     return 'Prepared forecasts for ' + forecast[2] + ' using ' + forecast[1] + '.';
-  if (forecast && !/\b(and|or)\b/i.test(forecast[2])) return 'Forecasted ' + forecast[2] + ' in ' + forecast[1] + '.';
+  if (forecast && !/\b(and|or)\b/i.test(forecast[2]))
+    return 'Forecasted ' + forecast[2] + ' in ' + forecast[1] + '.';
   const task = base.match(
     /^(?:Performed|Conducted|Completed) (?:an? )?(analysis|review|evaluation|audit|assessment) of ([^.!?]+)\.$/i,
   );
@@ -431,13 +432,16 @@ export function followUp(f: Finding) {
   if (f.next) return f.next;
   if (f.measured) return 'What were the before and after figures, if known?';
   if (f.topic === 'Communicating findings') return 'Who acted on it, and what did they do?';
-  if (f.topic === 'Forecasting & modeling') return 'How did you check the assumptions or account for unusual events?';
+  if (f.topic === 'Forecasting & modeling')
+    return 'How did you check the assumptions or account for unusual events?';
   if (f.topic === 'Reporting & visualization') return 'How did you identify issues or measure changes?';
   return 'What changed as a result?';
 }
 
 export function joinedNote(f: Finding, notes: Notes) {
-  return [note(notes[f.id]), note(notes[f.id + '-method']), note(notes[f.id + '-outcome'])].filter(Boolean).join('\n');
+  return [note(notes[f.id]), note(notes[f.id + '-method']), note(notes[f.id + '-outcome'])]
+    .filter(Boolean)
+    .join('\n');
 }
 export function exampleLine(f: Finding, notes: Notes, level: Level) {
   const a = [note(notes[f.id]), note(notes[f.id + '-method'])]
@@ -489,7 +493,8 @@ export function addNotes(d: Draft, entries: Finding[], notes: Notes, level: Leve
             : clean
                 .replace(
                   /\b(Excluded|Removed) ([^.!?]+)\. (Grouped|Sorted|Consolidated|Merged|Filtered) ([^.!?]+)\./g,
-                  (_, verb, what, then, rest) => verb + ' ' + what + ' and ' + then.toLowerCase() + ' ' + rest + '.',
+                  (_, verb, what, then, rest) =>
+                    verb + ' ' + what + ' and ' + then.toLowerCase() + ' ' + rest + '.',
                 )
                 .replace(
                   /(\bOf [\d,]+ [^.!?]+, [\d,]+ [^.!?]+)\. Recalculated the ([\w -]+ rate) at (\d+(?:\.\d+)?%)\./g,
@@ -687,7 +692,7 @@ export function localReview(
           ? (marker || '') + (entry ? roleBullet(entry, signals) : bullet(value))
           : value;
       const evidence = [before, a || (!before ? value : '')].filter(Boolean);
-      const { text: after, retained } =
+      const { text, retained } =
         level !== 'Conservative' && (entry || (!before && marker))
           ? professionalLine(
               a
@@ -699,6 +704,10 @@ export function localReview(
               proposal,
             )
           : { text: proposal, retained: false };
+      const after =
+        plan && entry && level !== 'Conservative' && !retained && (a || text.length >= 150)
+          ? contributionLines(text)
+          : text;
       const reason = retained
         ? 'Kept your words to protect scope or figures.'
         : a
@@ -713,7 +722,9 @@ export function localReview(
         after,
         reason,
         evidence,
-        rank: entry?.rank ?? weight(value, signals),
+        rank:
+          (entry?.rank ?? weight(value, signals)) +
+          (plan && a && !uncertain.test(after) ? 10 * postingWeight(after, plan) : 0),
       };
     });
     if (!isProject && !manual && level !== 'Conservative' && next.every((x) => /^\s*[•*-]\s/.test(x.after)))
@@ -726,7 +737,9 @@ export function localReview(
     if (isProject && note(notes['example-name'])) {
       const pos = original ? rows.length + 1 : 0;
       const count =
-        1 + ['task', 'method', 'result'].flatMap((k) => note(notes['example-' + k]).split('\n')).filter(Boolean).length;
+        1 +
+        ['task', 'method', 'result'].flatMap((k) => note(notes['example-' + k]).split('\n')).filter(Boolean)
+          .length;
       const block = keep.slice(pos, pos + count);
       if (block.length === count && block[0].after === note(notes['example-name'])) {
         keep.splice(pos, count, {
@@ -779,7 +792,15 @@ export function localReview(
       selected.education !== filled.education ||
       selected.jobs.some((j, i) => j.lines !== filled.jobs[i].lines))
   ) {
-    const supported = profileOptions(filled, plan, findings(filled, signals, plan))[0];
+    const primary = version.jobs.findIndex((j) => j.lines.trim());
+    const job = version.jobs[primary];
+    const highlight =
+      job &&
+      !originalSummary &&
+      choices['job' + primary]?.some((c) => c.evidence.length > 1 && c.after.includes('\n'))
+        ? contributionProfile(job.title.trim(), job.lines, plan)
+        : '';
+    const supported = highlight || profileOptions(filled, plan, findings(filled, signals, plan))[0];
     if (supported && !summaries.includes(supported)) {
       enriched = supported;
       summaries.unshift(supported);

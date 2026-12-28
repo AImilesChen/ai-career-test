@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { type Draft, plain, position, readDraft, parseResume } from '@/lib/builder-model';
 import { strategy, stages, stageAdvice, type Stage } from '@/lib/builder-strategy';
 import { type Notes, note } from '@/lib/builder-coach';
-import { issue, interview, useful, placeholder, answered } from '@/lib/builder-interview';
+import { detailProblem, issue, interview, useful, placeholder, answered } from '@/lib/builder-interview';
 import { RoleSearch } from './RoleSearch';
 import { noSignals } from '@/lib/builder-guide';
 import { generate, type Generated } from '@/lib/builder-studio';
@@ -10,6 +10,7 @@ import catalog from '@/lib/occupation-index.json';
 import { type Engine } from './local';
 import { Action, Setting, Field, Preview, usePaper, Modal } from './StudioControls';
 import { StartPanel } from './StartPanel';
+import { ResumeChoices } from './ResumeChoices';
 import { Work } from './Work';
 type Props = {
   initial: Draft;
@@ -145,6 +146,13 @@ export function Setup({
         if (created && mode === 'project' && /title and company|dates|action and what|work example/.test(invalid))
           setMode('work');
         if (created && /Below the project|project example below/.test(invalid)) setMode('project');
+        const detail = created && detailProblem(parsed, true);
+        if (detail && detail.message === invalid) {
+          const selector = detail.field === 'dates'
+            ? '[data-role-dates="' + detail.role + '"] input'
+            : '[data-key="' + detail.field + '"]';
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('.resumeStudio ' + selector)?.focus());
+        }
         return setError(invalid);
       }
       setBase(parsed);
@@ -221,7 +229,7 @@ export function Setup({
     }
   }
   const bf = (
-    k: 'name' | 'contact' | 'projects' | 'skills' | 'education',
+    k: 'name' | 'contact' | 'projects',
     title: string,
     rows?: number,
     placeholder?: string,
@@ -311,7 +319,17 @@ export function Setup({
         {mode !== 'project' ? (
           <>
             {base.jobs.map((j, i) => (
-              <Work key={i} j={j} i={i} initial jobs={base.jobs} change={(jobs) => setBase({ ...base, jobs })} />
+              <Work
+                key={i}
+                j={j}
+                i={i}
+                initial
+                jobs={base.jobs}
+                change={(jobs) => {
+                  setError('');
+                  setBase({ ...base, jobs });
+                }}
+              />
             ))}
             <Action
               c="text"
@@ -330,8 +348,18 @@ export function Setup({
             'Write a title, then describe what you did on separate lines.',
           )
         )}
-        {bf('skills', 'Skills', 2, 'Separate with commas')}
-        {bf('education', 'Education', 2, 'Degree, school and year')}
+        {(['skills', 'education'] as const).map((field) => (
+          <ResumeChoices
+            key={field}
+            field={field}
+            value={base[field]}
+            role={base.jobs.find((job) => job.title.trim())?.title || role}
+            change={(value) => {
+              setError('');
+              setBase({ ...base, [field]: value });
+            }}
+          />
+        ))}
       </>
     ) : step === 'goal' ? (
       <>

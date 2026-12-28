@@ -30,6 +30,21 @@ export function useful(s: string) {
       ((v.match(/[\p{L}\p{N}]+/gu) || []).length >= 2 && (v.match(/\p{L}/gu) || []).length >= 4))
   );
 }
+export function invalidJobDate(dates: string, manual: boolean) {
+  return placeholder(dates) || (manual && !!dates.trim() && !/\d{2}|\b(present|current|ongoing|now)\b/i.test(dates));
+}
+const containsPlaceholder = (s: string) =>
+    s.split('\n').some((line) => placeholder(line) && /[\p{L}\p{N}]/u.test(line));
+
+export function detailProblem(d: Draft, manual: boolean) {
+  const role = d.jobs.findIndex((job) => invalidJobDate(job.dates, manual));
+  if (role >= 0) return { field: 'dates', role, message: 'Check the dates for role ' + (role + 1) + ' or leave them blank.' };
+  if (containsPlaceholder(d.skills))
+    return { field: 'skills', message: 'Choose a skill, enter your own or leave Skills blank.' };
+  if (containsPlaceholder(d.education))
+    return { field: 'education', message: 'Enter your education or leave Education blank.' };
+}
+
 export function issue(d: Draft, manual: boolean) {
   if ((manual && !d.name.trim()) || placeholder(d.name)) return 'Enter your name.';
   if (
@@ -41,23 +56,16 @@ export function issue(d: Draft, manual: boolean) {
     return 'Enter a valid email or phone number, or leave it blank.';
   if (d.jobs.some((j) => placeholder(j.title) || placeholder(j.company)))
     return 'Check the job title and company. Leave unknown details blank.';
-  if (
-    d.jobs.some(
-      (j) =>
-        placeholder(j.dates) || (manual && j.dates.trim() && !/\d{2}|\b(present|current|ongoing|now)\b/i.test(j.dates)),
-    )
-  )
-    return 'Check your dates, for example 2023 – Present.';
+  const detail = detailProblem(d, manual);
+  if (detail) return detail.message;
   const projects = d.projects
     .trim()
     .split(/\n\s*\n/)
     .filter(Boolean);
-  const containsPlaceholder = (s: string) =>
-    s.split('\n').some((line) => placeholder(line) && /[\p{L}\p{N}]/u.test(line));
   if (d.jobs.some((j) => containsPlaceholder(j.lines)))
     return 'Replace the placeholder in your work example with a task you handled.';
   if (containsPlaceholder(d.projects)) return 'Add a real project example below the title.';
-  if ([d.contact, d.skills, d.summary, d.education, d.certifications, d.other].some(containsPlaceholder))
+  if ([d.contact, d.summary, d.certifications, d.other].some(containsPlaceholder))
     return 'Replace the placeholder text with your own details or remove it.';
   if (
     manual &&

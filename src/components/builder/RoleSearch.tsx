@@ -1,14 +1,32 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import catalog from '@/lib/occupation-index.json';
 import { searchRoles } from '@/lib/builder-interview';
 
-export function RoleSearch({ value, change }: { value: string; change: (title: string, code?: string) => void }) {
+const commonTitles = [
+  'Data Analyst', 'Software Engineer', 'Project Manager', 'Marketing Manager', 'Sales Representative',
+  'Customer Service Representative', 'Product Manager', 'Operations Manager', 'Graphic Designer',
+  'Administrative Assistant', 'Accountant', 'Registered Nurse', 'Teacher', 'UX Designer', 'Retail Associate',
+];
+
+export function RoleSearch({
+  value, change, label = 'Target role',
+}: {
+  value: string;
+  change: (title: string, code?: string) => void;
+  label?: string;
+}) {
+  const id = useId();
+  const list = id + '-choices';
   const [open, show] = useState(false),
     [selected, select] = useState(-1);
-  const choices = useMemo(
-    () => searchRoles(catalog, value).filter((o) => o.title.toLowerCase() !== value.trim().toLowerCase()),
-    [value],
-  );
+  const choices = useMemo(() => {
+    const query = value.trim().toLowerCase();
+    const common = commonTitles.filter((title) => title.toLowerCase().includes(query))
+      .map((title) => ({ title, code: undefined }));
+    const matches = searchRoles(catalog, value);
+    const items = query ? [...common.slice(0, 3), ...matches] : common;
+    return items.filter((o, i) => o.title.toLowerCase() !== query && items.findIndex((v) => v.title === o.title) === i);
+  }, [value]);
   const visible = open && choices.length > 0;
   function choose(i: number) {
     const item = choices[i];
@@ -19,26 +37,28 @@ export function RoleSearch({ value, change }: { value: string; change: (title: s
   }
   return (
     <div className="roleLookup">
-      <label htmlFor="targetRole">Target role</label>
+      <label htmlFor={id}>{label}</label>
       <input
-        id="targetRole"
+        id={id}
         role="combobox"
         aria-autocomplete="list"
-        aria-controls="occupations"
+        aria-controls={list}
         autoComplete="off"
         aria-expanded={visible}
-        aria-activedescendant={visible && selected >= 0 ? 'choice-' + selected : undefined}
+        aria-activedescendant={visible && selected >= 0 ? list + '-' + selected : undefined}
         value={value}
         maxLength={100}
-        placeholder="Search or enter your own title"
+        placeholder="Select or type a title"
         onChange={(e) => {
           change(e.target.value);
           show(true);
           select(-1);
         }}
-        onBlur={() => show(false)}
+        onBlur={() => { show(false); select(-1); }}
+        onClick={() => show(true)}
         onFocus={() => show(true)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === 'Escape') {
             show(false);
             select(-1);
@@ -46,13 +66,10 @@ export function RoleSearch({ value, change }: { value: string; change: (title: s
           if (choices.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
             e.preventDefault();
             show(true);
-            select(
-              e.key === 'ArrowDown'
-                ? (selected + 1) % choices.length
-                : selected <= 0
-                  ? choices.length - 1
-                  : selected - 1,
-            );
+            const next = e.key === 'ArrowDown' ? (selected + 1) % choices.length :
+              selected <= 0 ? choices.length - 1 : selected - 1;
+            select(next);
+            requestAnimationFrame(() => document.getElementById(list + '-' + next)?.scrollIntoView?.({ block: 'nearest' }));
           }
           if (visible && e.key === 'Enter' && selected >= 0) {
             e.preventDefault();
@@ -60,12 +77,12 @@ export function RoleSearch({ value, change }: { value: string; change: (title: s
           }
         }}
       />
-      <ul id="occupations" role="listbox" aria-label="Matching occupations" hidden={!visible}>
-        {choices.map((o, i) => (
+      <ul id={list} role="listbox" aria-label="Matching occupations" hidden={!visible}>
+        {visible && choices.map((o, i) => (
           <li
             role="option"
-            id={'choice-' + i}
-            key={o.code}
+            id={list + '-' + i}
+            key={o.title}
             aria-selected={selected === i}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose(i)}

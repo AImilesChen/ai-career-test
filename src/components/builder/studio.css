@@ -2293,3 +2293,119 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
     margin: 8px 0 16px;
   }
 }
+
+.resumeStudio .job .roleLookup {
+  position: relative;
+  margin: 8px 0;
+  min-width: 0;
+}
+.resumeStudio .job .roleLookup label {
+  margin: 0;
+}
+.resumeStudio .roleLookup ul {
+  max-height: min(240px, 40svh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.resumeStudio .job .roleLookup ul {
+  position: absolute;
+  z-index: 3;
+  width: max(100%, min(280px, 75vw));
+  box-shadow: 0 8px 22px #123c2a1a;
+}
+.resumeStudio .workDates,
+.resumeStudio .resumeChoices {
+  margin: 14px 0;
+}
+.resumeStudio .dateGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 202px), 1fr));
+  gap: 12px;
+}
+.resumeStudio .datePair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 6px;
+}
+.resumeStudio .datePair b {
+  grid-column: 1 / -1;
+}
+.resumeStudio .datePair select {
+  padding-inline: 8px;
+  min-height: 46px;
+}
+.resumeStudio .workDates .currentJob {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 3px 0 -9px;
+  min-height: 44px;
+  font-weight: 540;
+  cursor: pointer;
+}
+.resumeStudio .workDates input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.resumeStudio .legacyDates {
+  margin-bottom: 12px;
+}
+.resumeStudio .legacyDates label {
+  margin-bottom: 4px;
+}
+.resumeStudio .legacyDates input[aria-invalid='true'] {
+  border-color: #bd5320;
+}
+.resumeStudio .choiceHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.resumeStudio .resumeChoices .choiceHeading label {
+  margin: 0;
+}
+.resumeStudio .choiceHeading select {
+  width: 136px;
+  max-width: 60%;
+  margin: 0;
+  padding: 7px 8px;
+  color: var(--green);
+  font-weight: 640;
+  cursor: pointer;
+}
+.resumeStudio .skillPicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.resumeStudio .skillPicks.expanded {
+  overflow: auto;
+  max-height: 190px;
+  overscroll-behavior: contain;
+}
+.resumeStudio .skillPicks button {
+  padding: 7px 10px;
+  min-height: 36px;
+  border-radius: 18px;
+  color: var(--green);
+  background: #edf4ea;
+  font-weight: 630;
+  font-size: 14px;
+}
+.resumeStudio .skillPicks button:hover {
+  background: #deeddb;
+}
+@media (max-width: 820px) {
+  .resumeStudio .skillPicks button,
+  .resumeStudio .choiceHeading button,
+  .resumeStudio .choiceHeading select {
+    min-height: 44px;
+  }
+}

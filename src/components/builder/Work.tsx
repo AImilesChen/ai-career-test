@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { workGuide, ideas } from '@/lib/builder-interview';
+import { WorkDates } from './WorkDates';
+import { RoleSearch } from './RoleSearch';
+import { invalidJobDate, workGuide, ideas } from '@/lib/builder-interview';
 import { type Position } from '@/lib/builder-model';
 import { Field, Action } from './StudioControls';
 export function Work({
@@ -17,6 +19,8 @@ export function Work({
 }) {
   const { example, topics } = workGuide(j.title);
   const [tip, setTip] = useState('');
+  const put = (key: keyof Position, value: string) =>
+    change(jobs.map((item, n) => (i === n ? { ...item, [key]: value } : item)));
   const inp = (key: keyof Position, title: string, rows?: number, placeholder?: string) => (
     <Field
       data-key={key === 'lines' ? 'position-' + i : undefined}
@@ -24,7 +28,7 @@ export function Work({
       rows={rows}
       placeholder={placeholder}
       v={j[key]}
-      put={(v) => change(jobs.map((item, n) => (i === n ? { ...item, [key]: v } : item)))}
+      put={(v) => put(key, v)}
     />
   );
   return (
@@ -44,10 +48,16 @@ export function Work({
         )}
       </div>
       <div className="pair">
-        {inp('title', 'Job title')}
+        <RoleSearch label="Job title" value={j.title} change={(title) => put('title', title)} />
         {inp('company', 'Company')}
       </div>
-      {inp('dates', 'Dates', 0, '2023 – Present')}
+      <WorkDates
+        key={jobs.length}
+        index={i}
+        value={j.dates}
+        error={initial && invalidJobDate(j.dates, true) ? 'Choose dates or clear this field.' : undefined}
+        change={(dates) => put('dates', dates)}
+      />
       {inp(
         'lines',
         'What did you do?',

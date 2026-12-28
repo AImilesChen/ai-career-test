@@ -23,6 +23,7 @@ import {
 } from './StudioControls';
 import { Polish, type PolishTools, type Scope } from './Polish';
 import { Paper } from './Shared';
+import { ResumeChoices } from './ResumeChoices';
 import { Work } from './Work';
 import { Setup } from './Setup';
 const clean = (x: string) => x.replace(/^[•*-]\s*/gm, '').trim();
@@ -367,6 +368,9 @@ export function Studio({
                     Add another role
                   </Action>
                 </>
+              ) : k === 'skills' || k === 'education' ? (
+                <ResumeChoices editing field={k} value={d[k]} role={d.role || d.jobs[0]?.title || ''}
+                  change={(v) => update(k, v)} />
               ) : (
                 <textarea
                   data-key={k}

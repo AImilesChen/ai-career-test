@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { type Draft, plain, position, readDraft, parseResume } from '@/lib/builder-model';
 import { strategy, stages, stageAdvice, type Stage } from '@/lib/builder-strategy';
 import { type Notes, note } from '@/lib/builder-coach';
-import { detailProblem, issue, interview, useful, placeholder, answered } from '@/lib/builder-interview';
+import { expandTasks, taskOptions, workProblem, validationProblem, type InputProblem, interview, useful, placeholder, answered } from '@/lib/builder-interview';
 import { RoleSearch } from './RoleSearch';
 import { noSignals } from '@/lib/builder-guide';
 import { generate, type Generated } from '@/lib/builder-studio';
@@ -11,7 +11,7 @@ import { type Engine } from './local';
 import { Action, Setting, Field, Preview, usePaper, Modal } from './StudioControls';
 import { StartPanel } from './StartPanel';
 import { ResumeChoices } from './ResumeChoices';
-import { Work } from './Work';
+import { Work, TaskPicks } from './Work';
 type Props = {
   initial: Draft;
   text?: string;
@@ -57,13 +57,48 @@ export function Setup({
     [more, setMore] = useState(false),
     [manualStage, chooseStage] = useState(false);
   const [pending, setPending] = useState(false),
-    [error, setError] = useState('');
+    [error, setMessage] = useState('');
+  type FieldProblem = { field: InputProblem['field'] | 'role' | 'jd'; role?: number; message: string };
+  const [invalidField, setField] = useState<FieldProblem>();
+  function setError(message: string) {
+    setField(undefined);
+    setMessage(message);
+  }
+  function flagField(problem: FieldProblem) {
+    setMessage('');
+    showWorkError(undefined);
+    setField(problem);
+    if (problem.role !== undefined && mode === 'project') setMode('work');
+    if (problem.field === 'projects') setMode('project');
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLElement>('.resumeStudio .form [aria-invalid="true"]');
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView?.({ block: 'center' });
+    });
+  }
+  const inline = (key: FieldProblem['field']) => invalidField?.field === key ? invalidField.message : undefined;
 
+  const [workError, showWorkError] = useState<{ index: number; row: number; message: string }>();
+  function flagWork(index: number, message: string, row = 0) {
+    if (mode === 'project') setMode('work');
+    setError('');
+    showWorkError({ index, row, message });
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLTextAreaElement>('.resumeStudio [data-key="position-' + index + '"]');
+      field?.focus({ preventScroll: true });
+      if (field) {
+        const lines = field.value.split('\n');
+        const start = lines.slice(0, row).reduce((offset, line) => offset + line.length + 1, 0);
+        field.setSelectionRange(start, start + (lines[row]?.length || 0));
+      }
+      field?.scrollIntoView?.({ block: 'center' });
+    });
+  }
   const plan = useMemo(
     () => strategy(base, role, jd, sig, catalog, stage, override),
     [base, role, jd, sig, stage, override],
   );
-  const prompts = useMemo(() => (step === 'focus' ? interview(base, sig, plan) : []), [step, base, sig, plan]);
+  const prompts = useMemo(() => (step === 'focus' ? interview(base, sig, plan, created) : []), [step, base, sig, plan, created]);
   // Answers follow their source line, never a different job occupying its old row.
   const sources = useMemo(() => {
     let project = '';
@@ -90,8 +125,8 @@ export function Setup({
   const showing = useMemo(() => (step === 'new' ? base : { ...base, role }), [base, role, step]);
   const input = useMemo(
     () =>
-      created ? { ...base, role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) } : base,
-    [created, base, role],
+      created ? { ...expandTasks(base, prompts, notes), role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) } : base,
+    [created, base, role, prompts, notes],
   );
   const [draftPreview, setDraftPreview] = useState<{ input: Draft; notes: Notes; draft: Draft }>();
   useEffect(() => {
@@ -108,9 +143,15 @@ export function Setup({
   }, [step, input, notes, role, jd, stage, sig, override]);
   const previewDraft =
     step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes ? draftPreview.draft : showing;
+  const answerError = 'Describe one specific action or result, or clear this answer to skip.';
+  const taskError = q?.kind === 'task' && error === answerError;
+  function flagAnswer() {
+    setError(answerError);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.resumeStudio [data-key="task-answer"]')?.focus());
+  }
   function nextQuestion(n: number) {
     if (n > index && q && note(notes[q.key]) && !useful(notes[q.key]))
-      return setError('Describe one specific action or result, or clear this answer to skip.');
+      return flagAnswer();
     setError('');
     setIndex(n);
   }
@@ -141,19 +182,15 @@ export function Setup({
   function prepare(next: Draft) {
     try {
       const parsed = readDraft(next);
-      const invalid = issue(parsed, created);
+      const invalid = validationProblem(parsed, created);
       if (invalid) {
-        if (created && mode === 'project' && /title and company|dates|action and what|work example/.test(invalid))
-          setMode('work');
-        if (created && /Below the project|project example below/.test(invalid)) setMode('project');
-        const detail = created && detailProblem(parsed, true);
-        if (detail && detail.message === invalid) {
-          const selector = detail.field === 'dates'
-            ? '[data-role-dates="' + detail.role + '"] input'
-            : '[data-key="' + detail.field + '"]';
-          requestAnimationFrame(() => document.querySelector<HTMLElement>('.resumeStudio ' + selector)?.focus());
+        if (!created || invalid.field === 'other') return setError(invalid.message);
+        if (invalid.field === 'lines') {
+          const bad = workProblem(parsed);
+          if (bad) return flagWork(bad.index, 'Line ' + (bad.row + 1) + ' needs a task or keyword. Replace it or delete the line.', bad.row);
+          return flagWork(0, invalid.message);
         }
-        return setError(invalid);
+        return flagField(invalid);
       }
       setBase(parsed);
       setRole(
@@ -179,8 +216,11 @@ export function Setup({
       return prepare({ ...parseResume(raw), theme: initial.theme, layout: initial.layout });
     }
     if (step === 'new') {
-      if (!base.name.trim() || !(base.jobs.some((j) => j.lines.trim()) || base.projects.trim()))
-        return setError('Add your name and one work or project example.');
+      if (!base.name.trim()) return flagField({ field: 'name', message: 'Enter your name.' });
+      if (!base.jobs.some((j) => j.lines.trim()) && !base.projects.trim()) {
+        if (mode === 'project') return flagField({ field: 'projects', message: 'Enter a project title and describe one task on the next line.' });
+        return flagWork(0, 'Enter one task or keyword, such as “sales”, to continue.');
+      }
       const bullet = (v: string) => (!v.trim() || /^\s*(?:[•*-]|\d+[.)])\s/.test(v) ? v : '• ' + v.trim());
       const jobs = base.jobs.map((j) => ({ ...j, lines: j.lines.split('\n').map(bullet).join('\n') }));
       const projects = base.projects
@@ -199,9 +239,9 @@ export function Setup({
         .join('\n\n');
       return prepare({ ...base, jobs, projects, title: (base.name.trim() + ' · Resume').slice(0, 100) });
     }
-    if (!role.trim() || placeholder(role)) return setError('Enter a target role to continue.');
+    if (!role.trim() || placeholder(role)) return flagField({ field: 'role', message: 'Enter a target role to continue.' });
     if (step === 'goal') {
-      if (placeholder(jd)) return setError('Paste a job posting or leave the description blank.');
+      if (placeholder(jd)) return flagField({ field: 'jd', message: 'Paste a job posting or leave the description blank.' });
       setPending(true);
       try {
         const out = await engine.run({ type: 'guide', text: plain(base), job: jd });
@@ -220,7 +260,7 @@ export function Setup({
       if (invalid >= 0) {
         if (invalid >= 5) setMore(true);
         setIndex(invalid);
-        return setError('Describe one specific action or result, or clear this answer to skip.');
+        return flagAnswer();
       }
 
       finish(generate(input, role.trim(), jd, stage, notes, sig, override, 'Balanced'), jd, raw);
@@ -234,13 +274,14 @@ export function Setup({
     rows?: number,
     placeholder?: string,
   ) => (
-    <Field title={title} v={base[k]} rows={rows} placeholder={placeholder} put={(v) => setBase({ ...base, [k]: v })} />
+    <Field error={inline(k)} title={title} v={base[k]} rows={rows} placeholder={placeholder} put={(v) => setBase({ ...base, [k]: v })} />
   );
   const steps = ['Details', 'Target role', 'Strengths', 'Review'];
   const progress = step === 'new' || step === 'text' ? 0 : step === 'goal' ? 1 : 2;
   const jdField = (
     <Field
       title="Job description (optional)"
+      error={inline('jd')}
       rows={6}
       maxLength={12000}
       v={jd}
@@ -261,6 +302,7 @@ export function Setup({
           </p>
           <Field
             title="Resume text"
+            error={error}
             rows={12}
             v={raw}
             put={(v) => {
@@ -279,11 +321,7 @@ export function Setup({
               Continue
             </Action>
           </div>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
+
         </Modal>
       </>
     );
@@ -305,6 +343,8 @@ export function Setup({
               c={k === mode ? 'selected' : ''}
               aria-pressed={k === mode}
               onClick={() => {
+                setError('');
+                showWorkError(undefined);
                 setMode(k);
                 chooseStage(false);
               }}
@@ -324,9 +364,12 @@ export function Setup({
                 j={j}
                 i={i}
                 initial
+                fieldError={invalidField?.role === i ? invalidField : undefined}
+                problem={workError?.index === i ? workError : undefined}
                 jobs={base.jobs}
                 change={(jobs) => {
                   setError('');
+                  if (workError && jobs[workError.index]?.lines !== base.jobs[workError.index]?.lines) showWorkError(undefined);
                   setBase({ ...base, jobs });
                 }}
               />
@@ -352,6 +395,7 @@ export function Setup({
           <ResumeChoices
             key={field}
             field={field}
+            error={inline(field)}
             value={base[field]}
             role={base.jobs.find((job) => job.title.trim())?.title || role}
             change={(value) => {
@@ -369,7 +413,9 @@ export function Setup({
         <p>We’ll use this to choose which experience to highlight.</p>
         <RoleSearch
           value={role}
+          error={inline('role')}
           change={(title, code) => {
+            setError('');
             setRole(title);
             setOccupation(code);
           }}
@@ -390,11 +436,11 @@ export function Setup({
         <h1>
           Bring out your <em>strengths</em>
         </h1>
-        <p>{stageAdvice[stage]}</p>
+        <p>{q?.kind === 'task' ? 'Turn a keyword into a sentence for your resume.' : stageAdvice[stage]}</p>
         {q ? (
           <>
             <div className="row between">
-              <b>{q.entry.label}</b>
+              <b>{q.kind === 'task' ? 'Add a task' : q.entry.label}</b>
               <span aria-live="polite">
                 {index + 1} of {qs.length} · Optional
               </span>
@@ -405,15 +451,31 @@ export function Setup({
             </div>
             <Field
               title={q.ask}
-              rows={4}
+              rows={q.kind === 'task' ? 2 : 4}
+              data-key="task-answer"
+              error={taskError ? `Describe one task in a sentence. Clear your answer to keep “${q.entry.text}”.` : error === answerError ? error : undefined}
               maxLength={500}
               v={notes[q.key]}
               put={(v) => {
                 setError('');
                 answer({ ...responses, [sources[q.key]]: v });
               }}
-              placeholder={q.hint}
+              placeholder={q.kind === 'task' ? 'Describe one task or leave blank to keep “' + q.entry.text + '”.' : q.hint}
             />
+            {q.kind === 'task' && (
+              <>
+                {(!notes[q.key] || taskError) && (
+                  <TaskPicks
+                    choices={taskOptions(base.jobs[q.entry.index].title, q.entry.text).choices}
+                    value=""
+                    choose={(task) => {
+                      setError('');
+                      answer({ ...responses, [sources[q.key]]: task });
+                    }}
+                  />
+                )}
+              </>
+            )}
             <div className="row between followup">
               {index > 0 && (
                 <Action c="text" label="Previous question" n="left2" onClick={() => nextQuestion(index - 1)}>
@@ -464,7 +526,7 @@ export function Setup({
               Preview resume
             </Action>
           )}
-          {error && (
+          {error && error !== answerError && (
             <p className="error" role="alert">
               {error}
             </p>

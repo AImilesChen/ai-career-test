@@ -24,9 +24,10 @@ type Props = {
   role: string;
   change: (value: string) => void;
   editing?: boolean;
+  error?: string;
 };
 
-export function ResumeChoices({ field, value, role, change, editing }: Props) {
+export function ResumeChoices({ field, value, role, change, editing, error }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const id = useId();
@@ -66,6 +67,8 @@ export function ResumeChoices({ field, value, role, change, editing }: Props) {
       </div>
       <textarea
         id={id}
+        aria-invalid={!!error}
+        aria-describedby={error ? id + '-error' : undefined}
         data-key={field}
         aria-label={label}
         rows={editing ? 5 : 2}
@@ -73,6 +76,7 @@ export function ResumeChoices({ field, value, role, change, editing }: Props) {
         placeholder={education ? 'Degree, school and year' : 'Choose below or enter your own skills'}
         onChange={(e) => change(e.target.value)}
       />
+      {error && <span id={id + '-error'} role="alert" className="error">{error}</span>}
       {!education && (
         <div id={id + '-list'}>
           {open && (

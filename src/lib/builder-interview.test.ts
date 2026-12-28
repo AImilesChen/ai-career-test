@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { it, expect } from 'vitest';
 import { empty, plain, position } from './builder-model';
-import { interview, issue, useful, placeholder, answered, searchRoles, workGuide, ideas } from './builder-interview';
+import { taskOptions, expandTasks, interview, issue, useful, placeholder, answered, searchRoles, workGuide, ideas } from './builder-interview';
 import { strategy } from './builder-strategy';
 import { generate } from './builder-studio';
 import { noSignals } from './builder-guide';
@@ -116,4 +116,25 @@ it('keeps technical details with the right employer and prioritizes demonstrated
   expect(g.d.summary).toMatch(/database|PostgreSQL/i);
   expect(g.d.summary).toContain('580 ms to 220 ms');
   expect(g.d.summary).not.toMatch(/support|customer/);
+});
+
+it('accepts short work cues without relaxing placeholder checks or inserting example tasks', () => {
+  const draft = { ...base, jobs: [{ ...base.jobs[0], title: 'sdasd', lines: '• sales' }] };
+  expect(issue(draft, true)).toBe('');
+  expect(taskOptions('sdasd', 'sales').choices).toContain('Prepared sales quotes');
+  const prompts = interview(draft, noSignals, plan, true);
+  expect(prompts.map((p) => p.kind)).toEqual(['task']);
+  expect(expandTasks(draft, prompts, {})).toEqual(draft);
+  expect(interview(draft, noSignals, plan)).toHaveLength(0);
+  expect(issue({ ...draft, jobs: [{ ...draft.jobs[0], lines: '• ss' }] }, true)).toBeTruthy();
+});
+
+it('applies a confirmed task only to its source row and keeps the rest of the experience', () => {
+  const draft = { ...base, jobs: [...base.jobs, { ...base.jobs[0], lines: '• Prepared reports\n• sales' }] };
+  const prompts = interview(draft, noSignals, plan, true);
+  expect(prompts[0].kind).toBe('task');
+  const result = expandTasks(draft, prompts, { [prompts[0].key]: 'Prepared sales quotes' });
+  expect(result.jobs[0]).toEqual(draft.jobs[0]);
+  expect(result.jobs[1].lines).toBe('• Prepared reports\n• Prepared sales quotes');
+  expect(draft.jobs[1].lines).toBe('• Prepared reports\n• sales');
 });

@@ -1099,7 +1099,7 @@ body:has(.resumeStudio dialog[open]) {
   text-align: center;
 }
 .resumeStudio .error {
-  color: #9c3900;
+  color: #b4232b;
   font-weight: 640;
 }
 @media (max-width: 1210px) {
@@ -2358,9 +2358,7 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
 .resumeStudio .legacyDates label {
   margin-bottom: 4px;
 }
-.resumeStudio .legacyDates input[aria-invalid='true'] {
-  border-color: #bd5320;
-}
+
 .resumeStudio .choiceHeading {
   display: flex;
   align-items: center;
@@ -2406,6 +2404,65 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
   .resumeStudio .skillPicks button,
   .resumeStudio .choiceHeading button,
   .resumeStudio .choiceHeading select {
+    min-height: 44px;
+  }
+}
+
+.resumeStudio .workTask label {
+  margin: 16px 0 0;
+}
+.resumeStudio .workTask p.error {
+  margin: 7px 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.resumeStudio .flow .form .error,
+.resumeStudio .window .error {
+  display: block;
+  margin: 6px 0 0;
+  color: #b4232b;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.resumeStudio :is(input, textarea, select)[aria-invalid='true'] {
+  border-color: #b4232b;
+  outline-color: #b4232b;
+}
+.resumeStudio .workTask textarea::placeholder {
+  color: #627267;
+  opacity: 1;
+}
+.resumeStudio .taskPicks {
+  margin-top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.resumeStudio .taskPicks button {
+  text-align: left;
+  background: #edf5eb;
+  color: var(--green);
+  min-height: 40px;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.resumeStudio .taskPicks button:not(:disabled):hover {
+  background: #dfeeda;
+}
+.resumeStudio .taskPicks button:disabled {
+  opacity: .65;
+}
+.resumeStudio .job .undoTask {
+  margin-top: 6px;
+}
+.resumeStudio .workTask {
+  margin-bottom: 10px;
+}
+@media (max-width: 820px) {
+  .resumeStudio .taskPicks button {
     min-height: 44px;
   }
 }

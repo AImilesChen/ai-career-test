@@ -109,3 +109,50 @@ it('points to the specific role with a bad legacy date even when another role ha
   const second = within(screen.getByRole('group', { name: 'Role 2 dates' }));
   await waitFor(() => expect(second.getByLabelText('Dates')).toHaveFocus());
 });
+
+it('explains the keyword at its field and supports selecting or undoing a task', () => {
+  render(<Setup initial={empty()} created engine={new Engine()} posting="" back={vi.fn()} finish={vi.fn()} />);
+  const field = screen.getByLabelText('What did you do?');
+  fireEvent.change(field, { target: { value: 'sales' } });
+  expect(field).toHaveAccessibleDescription(/continue with this keyword/);
+  expect(field).toHaveValue('sales');
+  fireEvent.click(screen.getByText('Prepared sales quotes'));
+  expect(field).toHaveValue('Prepared sales quotes');
+  fireEvent.click(screen.getByText('Undo last choice'));
+  expect(field).toHaveValue('sales');
+});
+
+it('places the guidance on the specific invalid work row', async () => {
+  const draft = empty();
+  draft.name = 'Alex Reed';
+  const job = { title: 'Analyst', company: 'Northwind', lines: 'sales', dates: '' };
+  draft.jobs = [job, { ...job, lines: 'Prepared reports\nss' }];
+  render(<div className="resumeStudio">
+    <Setup initial={draft} created engine={new Engine()} posting="" back={vi.fn()} finish={vi.fn()} />
+  </div>);
+  fireEvent.click(screen.getByText('Continue'));
+  const [first, second] = screen.getAllByLabelText('What did you do?');
+  await waitFor(() => expect(second).toHaveFocus());
+  expect(first).toHaveAttribute('aria-invalid', 'false');
+  expect(second).toHaveAccessibleDescription(/Line 2/);
+});
+
+it('links errors to the offending field and removes the alert when corrected', async () => {
+  render(<div className="resumeStudio">
+    <Setup initial={empty()} created engine={new Engine()} posting="" back={vi.fn()} finish={vi.fn()} />
+  </div>);
+  const next = screen.getByText('Continue');
+  const name = screen.getByRole('textbox', { name: 'Full name' });
+  const work = screen.getByLabelText('What did you do?');
+  expect(work).toHaveAttribute('placeholder', expect.stringContaining('Enter a keyword or task.'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(next);
+  await waitFor(() => expect(name).toHaveFocus());
+  expect(name).toHaveAccessibleDescription('Enter your name.');
+  fireEvent.change(name, { target: { value: 'Alex Reed' } });
+  fireEvent.click(next);
+  expect(work).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(work, { target: { value: 'sales' } });
+  expect(work).toHaveAttribute('aria-invalid', 'false');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

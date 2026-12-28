@@ -9,11 +9,12 @@ const commonTitles = [
 ];
 
 export function RoleSearch({
-  value, change, label = 'Target role',
+  value, change, error, label = 'Target role',
 }: {
   value: string;
   change: (title: string, code?: string) => void;
   label?: string;
+  error?: string;
 }) {
   const id = useId();
   const list = id + '-choices';
@@ -40,6 +41,8 @@ export function RoleSearch({
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
+        aria-invalid={!!error}
+        aria-describedby={error ? id + '-error' : undefined}
         role="combobox"
         aria-autocomplete="list"
         aria-controls={list}
@@ -56,7 +59,7 @@ export function RoleSearch({
         }}
         onBlur={() => { show(false); select(-1); }}
         onClick={() => show(true)}
-        onFocus={() => show(true)}
+        onFocus={() => show(!error)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'Escape') {
@@ -77,6 +80,7 @@ export function RoleSearch({
           }
         }}
       />
+      {error && <span id={id + '-error'} role="alert" className="error">{error}</span>}
       <ul id={list} role="listbox" aria-label="Matching occupations" hidden={!visible}>
         {visible && choices.map((o, i) => (
           <li

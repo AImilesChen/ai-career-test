@@ -45,6 +45,7 @@ export function Action({
 }
 export function Field({
   title,
+  error,
   v,
   put,
   rows,
@@ -52,6 +53,7 @@ export function Field({
   ...props
 }: {
   title: string;
+  error?: string;
   v?: string;
   put: (v: string) => void;
   rows?: number;
@@ -60,7 +62,10 @@ export function Field({
   list?: string;
   'data-key'?: string;
 }) {
+  const errorId = React.useId();
   const field = {
+    'aria-invalid': !!error,
+    'aria-describedby': error ? errorId : undefined,
     'aria-label': title,
     value: v || '',
     onChange: (e: React.ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => put(e.target.value),
@@ -71,6 +76,7 @@ export function Field({
     <label>
       {title}
       {rows ? <textarea {...field} rows={rows} /> : <input {...field} />}
+      {error && <span className="error" role="alert" id={errorId}>{error}</span>}
     </label>
   );
 }

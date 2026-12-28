@@ -30,43 +30,59 @@ export function useful(s: string) {
       ((v.match(/[\p{L}\p{N}]+/gu) || []).length >= 2 && (v.match(/\p{L}/gu) || []).length >= 4))
   );
 }
+// A short task cue can be expanded later. Keep the stricter standard for finished examples.
+export function taskCue(line: string) {
+  const text = strip(line);
+  if (!text || placeholder(text) || !note(text) || useful(text)) return '';
+  return /^(?:[\p{L}][\p{L}\p{M}\d+#-]{1,39}|R|C)[.!?]?$/u.test(text) ? text : '';
+}
+
+export function workProblem(d: Draft) {
+  for (const [index, job] of d.jobs.entries()) {
+    const row = job.lines.split('\n').findIndex((line) => line.trim() && !useful(line) && !taskCue(line));
+    if (row >= 0) return { index, row };
+  }
+}
+
 export function invalidJobDate(dates: string, manual: boolean) {
   return placeholder(dates) || (manual && !!dates.trim() && !/\d{2}|\b(present|current|ongoing|now)\b/i.test(dates));
 }
 const containsPlaceholder = (s: string) =>
     s.split('\n').some((line) => placeholder(line) && /[\p{L}\p{N}]/u.test(line));
 
-export function detailProblem(d: Draft, manual: boolean) {
-  const role = d.jobs.findIndex((job) => invalidJobDate(job.dates, manual));
-  if (role >= 0) return { field: 'dates', role, message: 'Check the dates for role ' + (role + 1) + ' or leave them blank.' };
-  if (containsPlaceholder(d.skills))
-    return { field: 'skills', message: 'Choose a skill, enter your own or leave Skills blank.' };
-  if (containsPlaceholder(d.education))
-    return { field: 'education', message: 'Enter your education or leave Education blank.' };
-}
-
-export function issue(d: Draft, manual: boolean) {
-  if ((manual && !d.name.trim()) || placeholder(d.name)) return 'Enter your name.';
+export type InputProblem = {
+  field: 'name' | 'contact' | 'title' | 'company' | 'dates' | 'skills' | 'education' | 'projects' | 'lines' | 'other';
+  role?: number;
+  message: string;
+};
+export function validationProblem(d: Draft, manual: boolean): InputProblem | undefined {
+  if ((manual && !d.name.trim()) || placeholder(d.name)) return { field: 'name', message: 'Enter your name.' };
   if (
     manual &&
     d.contact.trim() &&
     !/(?:^|[\s|,;])[^\s@,;|]+@[^\s@,;|]+\.[^\s@,;|.]+(?:$|[\s|,;])/.test(d.contact) &&
     !/\d{7}/.test(d.contact.replace(/[ .()–+-]/g, ''))
   )
-    return 'Enter a valid email or phone number, or leave it blank.';
-  if (d.jobs.some((j) => placeholder(j.title) || placeholder(j.company)))
-    return 'Check the job title and company. Leave unknown details blank.';
-  const detail = detailProblem(d, manual);
-  if (detail) return detail.message;
+    return { field: 'contact', message: 'Enter a valid email or phone number, or leave it blank.' };
+  for (const [index, job] of d.jobs.entries()) {
+    if (placeholder(job.title)) return { field: 'title', role: index, message: 'Choose a job title or leave it blank.' };
+    if (placeholder(job.company)) return { field: 'company', role: index, message: 'Enter a company name or leave it blank.' };
+  }
+  const role = d.jobs.findIndex((job) => invalidJobDate(job.dates, manual));
+  if (role >= 0) return { field: 'dates', role, message: 'Check the dates for role ' + (role + 1) + ' or leave them blank.' };
+  if (containsPlaceholder(d.skills))
+    return { field: 'skills', message: 'Choose a skill, enter your own or leave Skills blank.' };
+  if (containsPlaceholder(d.education))
+    return { field: 'education', message: 'Enter your education or leave Education blank.' };
   const projects = d.projects
     .trim()
     .split(/\n\s*\n/)
     .filter(Boolean);
   if (d.jobs.some((j) => containsPlaceholder(j.lines)))
-    return 'Replace the placeholder in your work example with a task you handled.';
-  if (containsPlaceholder(d.projects)) return 'Add a real project example below the title.';
+    return { field: 'lines', message: 'Replace the placeholder in your work example with a task you handled.' };
+  if (containsPlaceholder(d.projects)) return { field: 'projects', message: 'Add a real project example below the title.' };
   if ([d.contact, d.summary, d.certifications, d.other].some(containsPlaceholder))
-    return 'Replace the placeholder text with your own details or remove it.';
+    return { field: 'other', message: 'Replace the placeholder text with your own details or remove it.' };
   if (
     manual &&
     projects.some(
@@ -77,12 +93,16 @@ export function issue(d: Draft, manual: boolean) {
           .some((l) => useful(l) && !/^.{0,16}\d{4}$/.test(l.trim())),
     )
   )
-    return 'Below the project title, describe one thing you built, tested or delivered.';
+    return { field: 'projects', message: 'Below the project title, describe one thing you built, tested or delivered.' };
   const work = d.jobs.flatMap((j) => j.lines.split('\n')).filter((s) => s.trim());
-  if (manual && work.some((v) => !useful(v))) return 'Describe an action and what you worked on, one example per line.';
+  if (manual && workProblem(d)) return { field: 'lines', message: 'Enter a task or a keyword for each work example.' };
+  if (manual && work.some(taskCue)) return;
   if (![...work, ...d.projects.split('\n')].some(useful))
-    return 'Add one work or project example. Include what you did and what you worked on.';
-  return '';
+    return { field: 'lines', message: 'Add one work or project example. Include what you did and what you worked on.' };
+}
+
+export function issue(d: Draft, manual: boolean) {
+  return validationProblem(d, manual)?.message || '';
 }
 export function searchRoles(catalog: Occupation[], query: string) {
   const q = query.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -118,7 +138,12 @@ const examples: [RegExp, string, string[]][] = [
     ['User research', 'Prototyping', 'Accessibility'],
   ],
   [
-    /\b(marketing|sales|account executive)\b/i,
+    /\b(sales|selling|account executive|retail)\b|销售/i,
+    'Followed up with customers about orders.',
+    ['Leads', 'Quotes', 'Orders'],
+  ],
+  [
+    /\b(marketing)\b/i,
     'I compared campaign results to plan the next product launch.',
     ['Audience', 'Campaigns', 'Sales results'],
   ],
@@ -152,6 +177,9 @@ export const ideas: Record<string, string> = {
   'User research': 'Who did you interview and how did your findings affect the design?',
   Prototyping: 'Which workflow did you prototype? What did you change after testing?',
   Accessibility: 'What barrier did you find and how did you check the fix?',
+  Leads: 'How did you follow up with potential customers?',
+  Quotes: 'What did you prepare quotes for?',
+  Orders: 'What questions did customers have about their orders?',
   Audience: 'Who were you trying to reach? How did you choose a channel?',
   Campaigns: 'What did you launch, and how did you judge its performance?',
   'Sales results': 'Which accounts or sales stages did you handle? What changed?',
@@ -165,7 +193,27 @@ export const ideas: Record<string, string> = {
   'Tools used': 'Which tool did you use and what did you make with it?',
   'Who benefited': 'Who used your work, and what did it help them do?',
 };
-export type Prompt = { entry: Finding; key: string; ask: string; hint: string; kind: 'detail' | 'method' | 'outcome' };
+const tasks: Record<string, string[]> = {
+  Leads: ['Followed up with leads', 'Prepared sales quotes', 'Tracked customer orders'],
+  'Query performance': ['Optimized SQL queries', 'Verified database backups', 'Reviewed access permissions'],
+  Escalations: ['Answered customer questions', 'Resolved billing issues', 'Trained new agents'],
+  Delivery: ['Built an API', 'Fixed application bugs', 'Wrote automated tests'],
+  'User research': ['Interviewed users', 'Designed prototypes', 'Tested page accessibility'],
+  Audience: ['Planned marketing campaigns', 'Wrote email content', 'Analyzed campaign results'],
+  'Data sources': ['Cleaned datasets', 'Built dashboards', 'Prepared reports'],
+  'Patient care': ['Monitored patients', 'Coordinated handoffs', 'Updated patient records'],
+};
+
+export function taskOptions(title: string, cue: string) {
+  const guide = workGuide(cue);
+  const matched = guide.topics[0] !== 'Key task';
+  const source = matched ? guide : workGuide(title);
+  const choices = tasks[source.topics[0]] || [];
+  const ask = source.topics[0] === 'Leads' ? 'Which sales task did you handle?' : 'What was one task you handled?';
+  return { choices, matched, ask, example: source.example };
+}
+
+export type Prompt = { entry: Finding; key: string; ask: string; hint: string; kind: 'detail' | 'method' | 'outcome' | 'task' };
 const result =
   /\b(?:reduced|cut|improved|increased|saved|grew|fell|dropped|rose|decreased|shortened|went from|resulted in|enabled|helped|allowed|led to)\b/i;
 const method = /\b(?:by \w+ing|using|through|automated|implemented|with (?:a|an|the))\b/i;
@@ -228,9 +276,15 @@ function questions(f: Finding, plan: Plan): Prompt[] {
     impact,
   ];
 }
-export function interview(d: Draft, s: Signals, plan: Plan) {
-  const entries = findings(d, { ...s, priority: plan.priorities }, plan).filter((f) => useful(f.text));
-  const groups = entries.map((f) => questions(f, plan));
+export function interview(d: Draft, s: Signals, plan: Plan, manual = false) {
+  const entries = findings(d, { ...s, priority: plan.priorities }, plan);
+  const cues: Prompt[][] = manual ? entries
+    .filter((f) => f.area === 'work' && taskCue(f.text))
+    .map((entry) => {
+      const { ask, example } = taskOptions(d.jobs[entry.index].title, entry.text);
+      return [{ entry, kind: 'task', key: entry.id + '-task', ask, hint: 'Example — ' + example }];
+    }) : [];
+  const groups = [...cues, ...entries.filter((f) => useful(f.text)).map((f) => questions(f, plan))];
   const asked = new Set<string>();
   const covered = new Set<string>();
   return [0, 1, 2].flatMap((round) => {
@@ -247,6 +301,19 @@ export function interview(d: Draft, s: Signals, plan: Plan) {
     }
     return [...fresh, ...repeat];
   });
+}
+// Replace only the cue that the user explicitly expanded. Leave the form intact on Back.
+export function expandTasks(d: Draft, prompts: Prompt[], notes: Notes): Draft {
+  const jobs = d.jobs.slice();
+  for (const { entry, kind, key } of prompts) {
+    if (kind !== 'task' || !useful(notes[key] || '')) continue;
+    const job = jobs[entry.index];
+    const lines = job.lines.split('\n');
+    if (strip(lines[entry.row] || '') !== entry.text) continue;
+    lines[entry.row] = '• ' + strip(notes[key]).replace(/\s*\n\s*/g, ' ');
+    jobs[entry.index] = { ...job, lines: lines.join('\n') };
+  }
+  return { ...d, jobs };
 }
 export function answered(p: Prompt, notes: Notes) {
   if (notes[p.key]?.trim()) return false;

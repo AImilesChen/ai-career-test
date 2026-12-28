@@ -38,6 +38,14 @@ const groups: [string, RegExp][] = [
     'Project delivery',
     /^(?:jira|trello|asana|notion|monday\.com|agile|scrum|project management|product management|kanban|confluence|scheduling)$/i,
   ],
+  [
+    'Database operations',
+    /^(?:query tuning|query optimization|database administration|backup (?:and|&) recovery|database migration|indexing|access control)$/i,
+  ],
+  [
+    'People development',
+    /^(?:coaching|mentoring|staff training|team leadership|onboarding|training|training development|workforce planning)$/i,
+  ],
   ['Customer support', /^(?:zendesk|freshdesk|intercom|help scout|customer support|ticket management|live chat)$/i],
   [
     'Clinical practice',

@@ -71,6 +71,28 @@ function tokens(s: string) {
     ),
   ];
 }
+// Only pass terms that are present in the candidate's own evidence. Never send the posting.
+export function supportedFocus(d: Draft, posting: string, verified: string[]) {
+  const evidence = d.jobs
+    .map((j) => j.lines)
+    .concat(d.projects)
+    .join('\n');
+  const actual = new Set(tokens(evidence));
+  const terms = tokens(posting).filter((t) => actual.has(t));
+  const inEvidence = ' ' + normalize(evidence) + ' ';
+  const mentioned = ' ' + normalize(posting) + ' ';
+  const listed = d.skills
+    .split(/[\n,;|•]/)
+    .map((t) => t.replace(/^.*:\s*/, '').trim())
+    .filter(
+      (t) => t.length >= 2 && t.length <= 40 && /^[\w +#.-]+$/.test(t) && mentioned.includes(' ' + normalize(t) + ' '),
+    );
+  const supported = [...verified, ...listed].filter(
+    (t) => normalize(t) && inEvidence.includes(' ' + normalize(t) + ' '),
+  );
+  return [...new Map([...supported, ...terms].map((t) => [normalize(t), t])).values()].slice(0, 20);
+}
+
 export function detectStage(d: Draft): Stage {
   const current = d.jobs.find((j) => j.lines.trim());
   if (!current) return d.projects.trim() || d.education.trim() ? 'student' : 'professional';

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { workGuide, ideas } from '@/lib/builder-interview';
 import { type Position } from '@/lib/builder-model';
 import { Field, Action } from './StudioControls';
 export function Work({
@@ -13,6 +15,8 @@ export function Work({
   jobs: Position[];
   change: (items: Position[]) => void;
 }) {
+  const { example, topics } = workGuide(j.title);
+  const [tip, setTip] = useState('');
   const inp = (key: keyof Position, title: string, rows?: number, placeholder?: string) => (
     <Field
       data-key={key === 'lines' ? 'position-' + i : undefined}
@@ -44,7 +48,23 @@ export function Work({
         {inp('company', 'Company')}
       </div>
       {inp('dates', 'Dates', 0, '2023 – Present')}
-      {inp('lines', 'What did you do?', initial ? 4 : 7, 'One responsibility or achievement per line')}
+      {inp(
+        'lines',
+        'What did you do?',
+        initial ? 4 : 7,
+        initial ? 'Example: ' + example : 'One responsibility or achievement per line',
+      )}
+      {initial && (
+        <div className="workHints">
+          <span>Ideas</span>
+          {topics.map((t) => (
+            <Action key={t} aria-pressed={t === tip} onClick={() => setTip(t === tip ? '' : t)}>
+              {t}
+            </Action>
+          ))}
+          {topics.includes(tip) && <p role="status">{ideas[tip]}</p>}
+        </div>
+      )}
     </div>
   );
 }

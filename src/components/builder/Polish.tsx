@@ -2,7 +2,8 @@ import { useRef, useState, type MouseEvent } from 'react';
 import { outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
 import { noSignals } from '@/lib/builder-guide';
 import { readDraft, type Access, type Draft } from '@/lib/builder-model';
-import type { Level } from '@/lib/builder-path';
+import { fitResume } from '@/lib/builder-finish';
+import type { Engine } from './local';
 import type { Stage } from '@/lib/builder-strategy';
 import { Action, Modal, StudioIcon, Field } from './StudioControls';
 
@@ -17,6 +18,7 @@ export type PolishTools = {
 };
 export type Scope = 'all' | 'summary' | 'jobs' | 'projects';
 type Props = {
+  engine: Engine;
   d: Draft;
   stage: Stage;
   focus: string[];
@@ -25,12 +27,7 @@ type Props = {
   apply: (d: Draft) => void;
   close: () => void;
 };
-const modes: Record<Level, string> = {
-  Conservative: 'Keep the order and polish each line.',
-  Balanced: 'Lead with the strongest relevant evidence in each role.',
-  Advanced: 'Combine related points within each role or project.',
-};
-export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
+export function Polish({ engine, d, stage, focus, scope, tools, apply, close }: Props) {
   const { access, writer, signedIn, loading } = tools;
   const { blocks, projects } = writingBlocks(d);
   const names = new Map(
@@ -58,7 +55,8 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
         ),
       ),
   );
-  const [mode, setMode] = useState<Level>('Balanced');
+  const whole = scope === 'all';
+  const mode = whole ? 'Advanced' : 'Balanced';
   const [target, setTarget] = useState(d.role.slice(0, 100));
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
@@ -72,7 +70,7 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
   const [checking, setChecking] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const reviewing = !!changes.length;
-  const title = reviewing ? 'Review AI suggestions' : 'Polish with AI';
+  const title = reviewing ? 'Review AI suggestions' : whole ? 'Create your AI resume' : 'Polish with AI';
   const available = !!writer && access && access.edits > 0;
   const toggle = (source: Set<string>, id: string) => {
     const next = new Set(source);
@@ -89,8 +87,24 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
     setBusy(true);
     setError('');
     try {
-      const result = await writer.generate(plan().input);
-      if (!result.length) throw Error('No changes available.');
+      const task = plan();
+      const result = await writer.generate(whole ? { ...task.input, whole: true } : task.input);
+      if (!result?.length) throw Error('No changes available.');
+      if (whole) {
+        try {
+          const rewritten = readDraft(task.merge(original, result).version);
+          const ready = await fitResume(rewritten, stage, safeFocus, !!access?.premium, async (draft) => {
+            const output = await engine.run({ type: 'render', draft });
+            if (!('pages' in output)) throw Error('render');
+            return output.pages;
+          });
+          apply(readDraft(ready));
+          return;
+        } catch {
+          // Let the user shorten a large result locally without requesting a second edit.
+          setError('The full version did not fit. Shorten the suggested text below without using another edit.');
+        }
+      }
       setChanges(result);
       keep(new Set(result.map((r) => r.id)));
       setTexts(Object.fromEntries(result.map((r) => [r.id, r.lines.join('\n')])));
@@ -203,7 +217,9 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
             </>
           )
         ) : busy ? (
-          <p role="status">Preparing suggestions… Keep this window open.</p>
+          <p role="status">
+            {whole ? 'Writing and formatting your resume…' : 'Preparing suggestions…'} Keep this window open.
+          </p>
         ) : loading ? (
           <p role="status">Checking access…</p>
         ) : !blocks.length ? (
@@ -233,7 +249,9 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
                 <p>
                   {access?.reports
                     ? 'Your report edits are used. Keep your templates and Word downloads.'
-                    : 'Get suggested wording for your summary, work and projects. Compare each change before you apply it.'}
+                    : whole
+                      ? 'Choose a plan for AI writing and automatic formatting.'
+                      : 'Improve your wording and review the changes before applying them.'}
                 </p>
                 {!access?.reports && (
                   <div className="offer">
@@ -295,32 +313,30 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
                 ? 'Career Pro · ' + access.edits + ' shared edits left this period'
                 : 'Full Career Report · ' + access.edits + ' one-time edits left'}
             </div>
-            <h3>Choose sections</h3>
-            {['summary', ...blocks.map((b) => b.id).filter((id) => id !== 'summary')].map((id) => (
-              <label key={id} className="selectLine">
-                <input
-                  type="checkbox"
-                  checked={selected.has(id)}
-                  onChange={() => {
-                    setSelected(toggle(selected, id));
-                    setError('');
-                  }}
-                />
-                {label(id)}
-              </label>
-            ))}
-            <div className="polishOptions">
-              <Field title="Target role (optional)" v={target} maxLength={100} put={setTarget} />
-              <label>
-                Editing style
-                <select value={mode} onChange={(e) => setMode(e.target.value as Level)}>
-                  {Object.keys(modes).map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p>{modes[mode]}</p>
+            {whole ? (
+              <p>
+                DeepSeek will rewrite your profile, work and projects. You can restore your current draft in this
+                session.
+              </p>
+            ) : (
+              <>
+                <h3>Choose sections</h3>
+                {['summary', ...blocks.map((b) => b.id).filter((id) => id !== 'summary')].map((id) => (
+                  <label key={id} className="selectLine">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(id)}
+                      onChange={() => {
+                        setSelected(toggle(selected, id));
+                        setError('');
+                      }}
+                    />
+                    {label(id)}
+                  </label>
+                ))}
+                <Field title="Target role (optional)" v={target} maxLength={100} put={setTarget} />
+              </>
+            )}
             {source.length ? (
               <details>
                 <summary>Preview what goes to DeepSeek</summary>
@@ -333,11 +349,18 @@ export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
               <p>Select at least one section with text.</p>
             )}
             <p>
-              Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.
+              {whole
+                ? 'A successful rewrite uses 1 edit, even if you restore your draft.'
+                : 'Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.'}
             </p>
             <Action n="spark" c="primary wide" onClick={send} disabled={!source.length || original !== d}>
-              Generate suggestions · 1 edit
+              {whole ? 'Generate resume · 1 edit' : 'Generate suggestions · 1 edit'}
             </Action>
+            {whole && (
+              <Action c="text" onClick={close}>
+                Keep my current resume
+              </Action>
+            )}
           </>
         )}
         {error && (

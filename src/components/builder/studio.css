@@ -1914,3 +1914,296 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
     width: 100%;
   }
 }
+
+.resumeStudio .form .roleLookup label {
+  margin-bottom: 0;
+}
+.resumeStudio .roleLookup ul {
+  margin: 5px 0 0;
+  padding: 4px;
+  border-radius: 12px;
+  list-style: none;
+  border: 1px solid var(--line);
+  background: white;
+}
+.resumeStudio .roleLookup li {
+  padding: 11px 12px;
+  cursor: pointer;
+  font-size: 15px;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.resumeStudio .roleLookup li:hover,
+.resumeStudio .roleLookup li[aria-selected='true'] {
+  background: #edf5eb;
+  color: var(--green);
+}
+.resumeStudio .workHints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.resumeStudio .workHints button {
+  font-weight: 560;
+  font-size: 14px;
+  padding: 7px 10px;
+  background: #edf5eb;
+  border-radius: 16px;
+  color: var(--green);
+}
+.resumeStudio .workHints button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+.resumeStudio .workHints p {
+  margin: 4px 0;
+  font-size: 15px;
+}
+.resumeStudio .flow .phonePeek {
+  display: none;
+}
+.resumeStudio .form .followup {
+  min-height: 44px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.resumeStudio .form .followup button {
+  min-height: 42px;
+}
+.resumeStudio .flow .form .switch button {
+  padding: 9px 5px;
+  min-width: 0;
+  line-height: 1.32;
+}
+.resumeStudio .flow .form .switch button:nth-child(2) {
+  flex: 1.34;
+}
+.resumeStudio .flow aside b,
+.resumeStudio .form .quote {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 820px) {
+  .resumeStudio .flow .phonePeek {
+    display: inline-flex;
+    margin: 8px 0 0;
+    min-height: 42px;
+  }
+  .resumeStudio .flow .flowfoot {
+    margin-top: 10px;
+    padding-top: 14px;
+    gap: 6px;
+  }
+  .resumeStudio .flow .flowfoot .primary {
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+  .resumeStudio .flow .switch {
+    gap: 2px;
+    padding: 3px;
+  }
+  .resumeStudio .flow .form .switch button {
+    font-size: 14px;
+  }
+  .resumeStudio .workHints button {
+    min-height: 38px;
+  }
+}
+@media (max-width: 390px) {
+  .resumeStudio .flow .flowfoot {
+    flex-wrap: wrap-reverse;
+  }
+  .resumeStudio .flow .flowfoot .primary {
+    flex: auto;
+  }
+  .resumeStudio .flow .flowfoot .primary svg {
+    display: none;
+  }
+  .resumeStudio .flow .form .switch button {
+    font-size: 13px;
+    padding-inline: 2px;
+  }
+}
+
+.resumeStudio .backResult {
+  margin-bottom: 16px;
+}
+.resumeStudio .readyView .intro h1 {
+  font-size: clamp(32px, 3.1vw, 46px);
+  line-height: 1.14;
+  letter-spacing: -0.052em;
+}
+.resumeStudio .readyView .intro p {
+  color: var(--muted);
+  margin: 13px 0 24px;
+}
+.resumeStudio .finishTools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.resumeStudio .finishTools .outline {
+  border-radius: 14px;
+  min-height: 58px;
+  padding-inline: 8px;
+}
+.resumeStudio .finishCard,
+.resumeStudio .finishCard.polishEntry {
+  display: block;
+  border-radius: 21px;
+  border: 1px solid #c7dcc6;
+  background: linear-gradient(115deg, #e9f3e6, #f4f7ee);
+  padding: clamp(20px, 2vw, 30px);
+  margin: 26px 0 16px;
+  overflow-wrap: anywhere;
+}
+.resumeStudio .finishCard h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(21px, 1.8vw, 27px);
+  line-height: 1.23;
+}
+.resumeStudio .finishCard h2 svg {
+  width: 25px;
+  height: 25px;
+  color: #c45711;
+  flex: none;
+}
+.resumeStudio .complete h2 svg {
+  color: var(--green);
+}
+.resumeStudio .finishCard p {
+  font-size: 17px;
+  line-height: 1.52;
+  margin: 12px 0 21px;
+}
+.resumeStudio .finishCard .primary {
+  width: 100%;
+  min-height: 52px;
+}
+.resumeStudio .finishCard > span,
+.resumeStudio .finishCard .text {
+  display: block;
+  margin: 11px auto 0;
+  text-align: center;
+  font-size: 15px;
+  color: #33594e;
+}
+.resumeStudio .finishLinks {
+  display: flex;
+  align-items: center;
+  gap: 6px 23px;
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.resumeStudio .finishLinks button.text {
+  min-height: 42px;
+  font-size: 15px;
+}
+.resumeStudio .studio .finishLinks + button {
+  margin-top: 8px;
+}
+.resumeStudio .large .mini {
+  max-height: 62svh;
+  overflow: auto;
+}
+@media (max-width: 820px) {
+  .resumeStudio .readyView .intro h1 {
+    font-size: 32px;
+  }
+  .resumeStudio .readyView .intro p {
+    margin: 10px 0 16px;
+  }
+  .resumeStudio .finishTools {
+    gap: 8px;
+  }
+  .resumeStudio .finishTools .outline {
+    min-height: 49px;
+    font-size: 15px;
+  }
+  .resumeStudio .finishCard,
+  .resumeStudio .finishCard.polishEntry {
+    margin: 18px 0 8px;
+    padding: 19px;
+  }
+  .resumeStudio .finishCard p {
+    font-size: 16px;
+  }
+  .resumeStudio .finishLinks {
+    gap: 0 17px;
+  }
+  .resumeStudio .finishCard .primary {
+    min-height: 48px;
+  }
+}
+@media (max-width: 360px) {
+  .resumeStudio .finishTools .outline {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .resumeStudio .finishCard,
+  .resumeStudio .finishCard.polishEntry {
+    padding: 15px;
+  }
+  .resumeStudio .finishCard h2 {
+    font-size: 20px;
+  }
+}
+
+.resumeStudio .readyView .mobileSheet {
+  display: none;
+}
+@media (max-width: 820px) {
+  .resumeStudio .readyView .mobileSheet {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    width: 100%;
+    height: clamp(110px, 17svh, 161px);
+    background: #e6eee4;
+    border: 1px solid #d2e1d3;
+    border-radius: 14px;
+    margin-bottom: 14px;
+  }
+  .resumeStudio .mobileSheet .paper {
+    position: absolute;
+    display: block;
+    top: 12px;
+    left: 5%;
+    width: 90%;
+    height: auto;
+    background: white;
+    border-radius: 3px;
+    box-shadow: 0 1px 9px #10312413;
+  }
+  .resumeStudio .mobileSheet .ic {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    background: var(--paper);
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    padding: 8px;
+    color: var(--green);
+    border: 1px solid var(--line);
+  }
+  .resumeStudio .readyView .mobileSheet:after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 30%;
+    background: linear-gradient(transparent, #e6eee4);
+  }
+  .resumeStudio .readyView .intro h1 {
+    font-size: clamp(26px, 8.1vw, 34px);
+  }
+  .resumeStudio .readyView .intro p {
+    margin: 7px 0 12px;
+  }
+  .resumeStudio .readyView .finishCard p {
+    margin: 8px 0 16px;
+  }
+}

@@ -4,6 +4,7 @@ import { projectBlocks, type Level } from './builder-path';
 import type { Signals } from './builder-guide';
 export type Block = { id: string; lines: string[] };
 export type GenerationInput = {
+  whole?: true;
   omitSummary?: true;
   stage?: Stage;
   mode: Level;
@@ -46,6 +47,7 @@ export function cleanInput(raw: unknown): GenerationInput {
     return { id: b.id, lines: b.lines };
   });
   const input = {
+    ...(v.whole === true ? { whole: true as const } : {}),
     ...(v.omitSummary === true ? { omitSummary: true as const } : {}),
     ...(v.stage ? { stage: v.stage } : {}),
     target: v.target,

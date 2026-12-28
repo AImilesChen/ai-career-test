@@ -437,10 +437,14 @@ export function followUp(f: Finding) {
 }
 
 export function joinedNote(f: Finding, notes: Notes) {
-  return [note(notes[f.id]), note(notes[f.id + '-outcome'])].filter(Boolean).join('\n');
+  return [note(notes[f.id]), note(notes[f.id + '-method']), note(notes[f.id + '-outcome'])].filter(Boolean).join('\n');
 }
 export function exampleLine(f: Finding, notes: Notes, level: Level) {
-  const a = note(notes[f.id]).replace(/\s*\n\s*/g, ' ');
+  const a = [note(notes[f.id]), note(notes[f.id + '-method'])]
+    .filter(Boolean)
+    .map(dot)
+    .join(' ')
+    .replace(/\s*\n\s*/g, ' ');
   const b = note(notes[f.id + '-outcome']).replace(/\s*\n\s*/g, ' ');
   const text = compose(f, a, level);
   const proposal = !b || match(text, b) ? text : dot(text) + ' ' + narrative(b);
@@ -824,7 +828,13 @@ export function localReview(
   version.skills =
     level === 'Conservative'
       ? filled.skills
-      : groupSkills(filled.skills, (t) => weight(t, signals) + Number(signals.applied.some((x) => match(x, t))));
+      : groupSkills(
+          filled.skills,
+          (t) =>
+            weight(t, signals) +
+            Number(signals.applied.some((x) => match(x, t))) +
+            2 * Number(plan?.evidence.some((x) => match(x, t))),
+        );
   for (const field of fields) {
     reasons[field] = {
       contact: 'Keeps your contact details and links.',

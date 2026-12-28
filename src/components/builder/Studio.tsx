@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { type Draft, type Output, plain, position, basic, type ResultData } from '@/lib/builder-model';
 import { type Generated, type ChangeKey, labels, generate, revise, valueOf } from '@/lib/builder-studio';
 import { isResumeTemplate, type ResumeTemplate } from '@/lib/resume-templates';
-import { detectStage, type Stage } from '@/lib/builder-strategy';
+import { detectStage, supportedFocus, type Stage } from '@/lib/builder-strategy';
 import { type Level } from '@/lib/builder-path';
 import { reviewChecks } from '@/lib/builder-writing';
 import { noSignals } from '@/lib/builder-guide';
@@ -13,6 +13,7 @@ import {
   Field,
   Setting,
   Preview,
+  usePaper,
   Tile,
   Premium,
   Modal,
@@ -21,6 +22,7 @@ import {
   themes,
 } from './StudioControls';
 import { Polish, type PolishTools, type Scope } from './Polish';
+import { Paper } from './Shared';
 import { Work } from './Work';
 import { Setup } from './Setup';
 const clean = (x: string) => x.replace(/^[•*-]\s*/gm, '').trim();
@@ -66,7 +68,7 @@ type Props = {
 };
 type Decisions = Record<string, string>;
 type Restore = Record<string, Record<number, boolean>>;
-export type Progress = { dec: Decisions; restore: Restore; detached: boolean; cur: number };
+export type Progress = { beforeAI?: Draft; dec: Decisions; restore: Restore; detached: boolean; cur: number };
 type Check = Extract<ResultData, { score: number }>;
 function useCheck(engine: Engine, result: Output | null, job: string) {
   const [state, set] = useState<{ result: Output; job: string; data?: Check }>();
@@ -116,7 +118,7 @@ export function Studio({
   recheck,
   preview: showFull,
 }: Props) {
-  const [tab, setTab] = useState(!tip && report?.changes.length ? 0 : 1),
+  const [tab, setTab] = useState(!tip && report ? 4 : 1),
     [mobile, setMobile] = useState(false),
     [zoom, setZoom] = useState(100),
     [modal, setModal] = useState(showFull ? 'full' : ''),
@@ -129,6 +131,7 @@ export function Studio({
     [chosenTheme, setChosenTheme] = useState(''),
     [tailoring, start] = useState(false);
 
+  const [seeEarlier, viewEarlier] = useState(true);
   const [scope, setScope] = useState<Scope>();
   const launch = (scope: Scope) => {
     setModal('');
@@ -188,7 +191,7 @@ export function Studio({
     return () => clearTimeout(id);
   }, [notice]);
   function edit(next: Draft, patch: Partial<Progress> = {}) {
-    const progress = { cur, dec, restore, detached, ...patch };
+    const progress = { beforeAI: records.get(d)?.beforeAI, cur, dec, restore, detached, ...patch };
     const enriched = report?.review.enriched;
     if (
       report &&
@@ -491,8 +494,120 @@ export function Studio({
   );
   const polishButton = (
     <Action n="spark" c="soft polishBtn" onClick={() => launch('all')}>
-      Polish with AI{polish.writer ? ' · ' + polish.writer.remaining + ' left' : ''}
+      Generate with AI{polish.writer ? ' · ' + polish.writer.remaining + ' left' : ''}
     </Action>
+  );
+  const beforeAI = records.get(d)?.beforeAI;
+  const finished = tab === 4;
+  const canWrite = !!(d.summary.trim() || d.projects.trim() || d.jobs.some((j) => j.lines.trim()));
+  const layoutName = themes.find((t) => t.key === active)?.name;
+  const restoreEarlier = () => {
+    if (!beforeAI) return;
+    commit(beforeAI);
+    close();
+    switchTo(4);
+    setNotice('Previous draft restored. Undo to return to the AI version.');
+  };
+  const readyView = (
+    <div className="readyView">
+      <div className="intro">
+        <h1>
+          {beforeAI ? 'Your AI resume is ' : 'Your resume is '}
+          <em>ready</em>
+        </h1>
+        <p>
+          {layoutName} ·{' '}
+          {result ? result.pages.length + ' page' + (result.pages.length === 1 ? '' : 's') : 'Preparing preview…'}
+        </p>
+      </div>
+      {result?.pages.length ? (
+        <Action
+          c="mobileSheet"
+          label="Open resume preview"
+          onClick={() => {
+            setMobile(true);
+            scroll();
+          }}
+        >
+          <Paper pages={[result.pages[0]]} />
+          <StudioIcon n="eye" />
+        </Action>
+      ) : null}
+      <div className="finishTools">
+        <Action n="pencil" c="outline" onClick={() => switchTo(1)}>
+          Edit resume
+        </Action>
+        <Action n="grid" c="outline" onClick={() => switchTo(2)}>
+          Templates
+        </Action>
+      </div>
+      {beforeAI ? (
+        <div className="finishCard complete">
+          <h2>
+            <StudioIcon n="check" />
+            Review your new version
+          </h2>
+          <p>Check the details before you send it.</p>
+          <Action
+            c="primary"
+            n="eye"
+            onClick={() => {
+              viewEarlier(true);
+              setModal('versions');
+            }}
+          >
+            Compare versions
+          </Action>
+          <Action c="text" onClick={restoreEarlier}>
+            Restore previous draft
+          </Action>
+        </div>
+      ) : (
+        canWrite && (
+          <div className="finishCard polishEntry">
+            <h2>
+              <StudioIcon n="spark" />
+              Professional AI resume
+            </h2>
+            <p>
+              {d.role.trim()
+                ? 'Rewrite and format your resume for your target role.'
+                : 'Highlight your strongest work with a tailored rewrite and layout.'}
+            </p>
+            <Action c="primary" n="spark" disabled={polish.loading} onClick={() => launch('all')}>
+              {polish.loading ? 'Checking access…' : 'Generate with AI'}
+            </Action>
+            <span>
+              {polish.writer
+                ? polish.writer.remaining + ' AI edit' + (polish.writer.remaining === 1 ? '' : 's') + ' left'
+                : polish.access?.pro
+                  ? 'Check membership'
+                  : polish.signedIn && !polish.access
+                    ? 'Check access'
+                    : 'Paid feature'}
+            </span>
+          </div>
+        )
+      )}
+      <div className="finishLinks">
+        {changes.length > 0 && !beforeAI && (
+          <Action c="text" onClick={() => switchTo(0)}>
+            Review changes
+          </Action>
+        )}
+        <Action c="text" onClick={() => setModal('checks')}>
+          Check my resume
+        </Action>
+        <Action c="text" onClick={() => switchTo(3)}>
+          Job match
+        </Action>
+        {beforeAI && (
+          <Action c="text" onClick={() => launch('all')}>
+            Generate again
+          </Action>
+        )}
+      </div>
+    </div>
   );
   const compare = (
     <>
@@ -705,56 +820,67 @@ export function Studio({
       </div>
       <section className={'wrap studio ' + (mobile ? 'showpreview' : '')}>
         <section className="left" ref={left}>
-          <div className="intro">
-            <h1>
-              {tab === 0 ? (
-                <>
-                  Review your <em>draft</em>
-                </>
-              ) : tab === 1 ? (
-                <>
-                  Edit your <em>resume</em>
-                </>
-              ) : tab === 2 ? (
-                <>
-                  Make it <em>yours</em>
-                </>
-              ) : (
-                <>
-                  Check the <em>fit</em>
-                </>
-              )}
-            </h1>
-            <p>
-              {tab === 0
-                ? changes.length
-                  ? changes.length + ' suggested changes · ' + done + ' reviewed'
-                  : 'Your draft is ready'
-                : tab === 1
-                  ? 'Changes appear in your preview as you type.'
-                  : tab === 2
-                    ? 'Adjust your template and page layout.'
-                    : 'Compare your draft with a job description.'}
-            </p>
-          </div>
+          {finished ? (
+            readyView
+          ) : (
+            <>
+              <Action n="left" c="text backResult" onClick={() => switchTo(4)}>
+                My resume
+              </Action>
+              <div className="intro">
+                <h1>
+                  {tab === 0 ? (
+                    <>
+                      Review your <em>draft</em>
+                    </>
+                  ) : tab === 1 ? (
+                    <>
+                      Edit your <em>resume</em>
+                    </>
+                  ) : tab === 2 ? (
+                    <>
+                      Make it <em>yours</em>
+                    </>
+                  ) : (
+                    <>
+                      Check the <em>fit</em>
+                    </>
+                  )}
+                </h1>
+                <p>
+                  {tab === 0
+                    ? changes.length
+                      ? changes.length + ' suggested changes · ' + done + ' reviewed'
+                      : 'Your draft is ready'
+                    : tab === 1
+                      ? 'Changes appear in your preview as you type.'
+                      : tab === 2
+                        ? 'Adjust your template and page layout.'
+                        : 'Compare your draft with a job description.'}
+                </p>
+              </div>
+            </>
+          )}
           {continueLetter && (
             <Action c="soft" n="doc" end="right" onClick={continueLetter}>
               Continue to cover letter
             </Action>
           )}
-          <div className="tabs">
-            {actions.map((t, i) => (
-              <Action
-                key={t}
-                n={['checklist', 'pencil', 'grid', 'target'][i]}
-                aria-pressed={tab === i}
-                c={tab === i ? 'on' : ''}
-                onClick={() => switchTo(i)}
-              >
-                {t}
-              </Action>
-            ))}
-          </div>
+          {!finished && (
+            <div className="tabs">
+              {actions.map((t, i) => (
+                <Action
+                  key={t}
+                  n={['checklist', 'pencil', 'grid', 'target'][i]}
+                  aria-pressed={tab === i}
+                  c={tab === i ? 'on' : ''}
+                  onClick={() => switchTo(i)}
+                >
+                  {t}
+                </Action>
+              ))}
+            </div>
+          )}
           {tab < 2 && (d.summary.trim() || d.projects.trim() || d.jobs.some((j) => j.lines.trim())) && (
             <div className="polishEntry">{polishButton}</div>
           )}
@@ -789,17 +915,26 @@ export function Studio({
             scroll();
           }}
         >
-          {mobile ? 'Back to edit' : 'Preview'}
+          {mobile ? (finished ? 'Back' : 'Back to edit') : 'Preview'}
         </Action>
         {dl}
       </div>
       {scope && (
         <Polish
           d={d}
+          engine={engine}
           tools={polish}
           scope={scope}
           stage={report?.stage || detectStage(d)}
-          focus={job ? (doc.skills || []).filter((x) => x.state === 'supported').map((x) => x.term) : []}
+          focus={
+            job
+              ? supportedFocus(
+                  d,
+                  job,
+                  (doc.skills || []).filter((x) => x.state === 'supported').map((x) => x.term),
+                )
+              : []
+          }
           close={stopPolish}
           apply={(next) => {
             const marks = { ...dec },
@@ -809,9 +944,14 @@ export function Studio({
                 marks[item.id] = 'Edited';
                 delete flags[item.id];
               }
-            records.set(next, { cur, dec: marks, restore: flags, detached });
+            records.set(next, { beforeAI: scope === 'all' ? d : beforeAI, cur, dec: marks, restore: flags, detached });
             commit(next);
             stopPolish();
+            if (scope === 'all') {
+              switchTo(4);
+              setNotice('');
+              return;
+            }
             switchTo(
               1,
               next.summary !== d.summary
@@ -826,11 +966,12 @@ export function Studio({
       )}
       {modal && (
         <Modal
-          big={['full', 'templates'].includes(modal)}
+          big={['full', 'versions', 'templates'].includes(modal)}
           close={close}
           title={
             (
               {
+                versions: 'Compare versions',
                 full: 'Resume preview',
                 suggest: 'Edit suggestion',
                 rename: 'Rename draft',
@@ -842,6 +983,27 @@ export function Studio({
             )[modal]
           }
         >
+          {modal === 'versions' && beforeAI && (
+            <>
+              <div className="switch">
+                <Action aria-pressed={seeEarlier} c={seeEarlier ? 'selected' : ''} onClick={() => viewEarlier(true)}>
+                  Previous draft
+                </Action>
+                <Action aria-pressed={!seeEarlier} c={!seeEarlier ? 'selected' : ''} onClick={() => viewEarlier(false)}>
+                  Current resume
+                </Action>
+              </div>
+              {seeEarlier ? <Earlier draft={beforeAI} engine={engine} /> : <Preview mini doc={doc} />}
+              <div className="row between finishLinks">
+                <Action c="text" onClick={restoreEarlier}>
+                  Restore previous draft
+                </Action>
+                <Action c="primary" onClick={close}>
+                  Keep current
+                </Action>
+              </div>
+            </>
+          )}
           {modal === 'full' && (
             <>
               {preview}
@@ -1043,4 +1205,8 @@ function Rewrite({
       )}
     </>
   );
+}
+function Earlier({ draft, engine }: { draft: Draft; engine: Engine }) {
+  const doc = usePaper(draft, engine);
+  return <Preview mini doc={doc} />;
 }

@@ -816,7 +816,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
         return false;
       waiting.current = false;
       show(destination);
-      setNotice('Access updated. Your draft is still here.');
+      if (intent) setNotice('Access updated. Your draft is still here.');
       return true;
     };
   });

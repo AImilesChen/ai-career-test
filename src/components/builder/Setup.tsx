@@ -1,8 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
 import { type Draft, plain, position, readDraft, parseResume } from '@/lib/builder-model';
 import { strategy, stages, stageAdvice, type Stage } from '@/lib/builder-strategy';
-import { findings, followUp, type Notes } from '@/lib/builder-coach';
-import type { Level } from '@/lib/builder-path';
+import { type Notes, note } from '@/lib/builder-coach';
+import { issue, interview, useful, placeholder, answered } from '@/lib/builder-interview';
+import { seed } from './example';
+import { RoleSearch } from './RoleSearch';
 import { noSignals } from '@/lib/builder-guide';
 import { generate, type Generated } from '@/lib/builder-studio';
 import catalog from '@/lib/occupation-index.json';
@@ -45,27 +47,79 @@ export function Setup({
   const [jd, setPosting] = useState(posting);
   const [stage, setStage] = useState<Stage>(chosen || strategy(initial, role, jd, noSignals, catalog).stage);
   const [override, setOccupation] = useState<string | undefined>(occupation);
-  const [notes, answer] = useState<Notes>({});
+  const [responses, answer] = useState<Notes>({});
   const [sig, signals] = useState(noSignals);
   const [index, setIndex] = useState(0),
     [mode, setMode] = useState('work'),
-    [search, find] = useState('');
-  const [style, setLevel] = useState<Level>('Balanced'),
-    [pending, setPending] = useState(false),
+    [preview, showPreview] = useState(false),
+    [more, setMore] = useState(false),
+    [manualStage, chooseStage] = useState(false);
+  const [pending, setPending] = useState(false),
     [error, setError] = useState('');
-  const origin = usePaper(base, engine);
+
   const plan = useMemo(
     () => strategy(base, role, jd, sig, catalog, stage, override),
     [base, role, jd, sig, stage, override],
   );
-  const qs = useMemo(
-    () =>
-      findings(base, { ...sig, priority: plan.priorities }, plan).sort(
-        (a, b) => Number(a.measured) - Number(b.measured),
-      ),
-    [base, sig, plan],
+  const prompts = useMemo(() => (step === 'focus' ? interview(base, sig, plan) : []), [step, base, sig, plan]);
+  // Answers follow their source line, never a different job occupying its old row.
+  const sources = useMemo(() => {
+    let project = '';
+    const projects: string[] = [];
+    for (const v of base.projects.split('\n')) {
+      if (v.trim() && !/^\s*[•*-]/.test(v)) project = v;
+      projects.push(project);
+    }
+    return Object.fromEntries(
+      prompts.map(({ entry: f, key }) => [
+        key,
+        JSON.stringify([key, f.origin, f.text, f.area === 'projects' ? projects[f.row] : base.jobs[f.index]?.dates]),
+      ]),
+    );
+  }, [prompts, base]);
+  const notes: Notes = useMemo(
+    () => Object.fromEntries(prompts.map((p) => [p.key, responses[sources[p.key]] || ''])),
+    [sources, responses, prompts],
   );
+  const active = prompts.filter((p) => !answered(p, notes));
+  const qs = more ? active : active.slice(0, 5);
   const q = qs[index] || qs[0];
+  const sample =
+    step === 'new' &&
+    !base.jobs.some((j) => j.lines.split('\n').some(useful)) &&
+    !base.projects.split('\n').slice(1).some(useful);
+  const showing = useMemo(
+    () => (sample ? { ...seed, theme: base.theme, layout: base.layout } : step === 'new' ? base : { ...base, role }),
+    [sample, base, role, step],
+  );
+  const input = useMemo(
+    () =>
+      created ? { ...base, role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) } : base,
+    [created, base, role],
+  );
+  const [draftPreview, setDraftPreview] = useState<{ input: Draft; notes: Notes; draft: Draft }>();
+  useEffect(() => {
+    if (step !== 'focus' || Object.values(notes).some((n) => note(n) && !useful(n))) return;
+    const timer = setTimeout(() => {
+      try {
+        const { d } = generate(input, role.trim(), jd, stage, notes, sig, override, 'Balanced');
+        setDraftPreview({ draft: d, notes, input });
+      } catch {
+        /* Keep the unmodified preview until the user corrects the draft. */
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [step, input, notes, role, jd, stage, sig, override]);
+  const origin = usePaper(
+    step === 'focus' && draftPreview?.input === input && draftPreview.notes === notes ? draftPreview.draft : showing,
+    engine,
+  );
+  function nextQuestion(n: number) {
+    if (n > index && q && note(notes[q.key]) && !useful(notes[q.key]))
+      return setError('Describe one specific action or result, or clear this answer to skip.');
+    setError('');
+    setIndex(n);
+  }
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -78,6 +132,8 @@ export function Setup({
     setError('');
     go(s);
     setIndex(0);
+    setMore(false);
+    showPreview(false);
     window.scrollTo(0, 0);
   }
   function previous() {
@@ -89,12 +145,25 @@ export function Setup({
   function prepare(next: Draft) {
     try {
       const parsed = readDraft(next);
-      if (plain(parsed) !== plain(base)) answer({});
+      const invalid = issue(parsed, created);
+      if (invalid) {
+        if (created && mode === 'project' && /title and company|dates|action and what|work example/.test(invalid))
+          setMode('work');
+        if (created && /Below the project|project example below/.test(invalid)) setMode('project');
+        return setError(invalid);
+      }
       setBase(parsed);
-      setRole(target || role || parsed.role);
-      setStage(
-        mode === 'project' ? 'student' : strategy(parsed, target || role || parsed.role, jd, noSignals, catalog).stage,
+      setRole(
+        role || target || parsed.role || (mode === 'transition' ? '' : parsed.jobs.find((j) => j.title)?.title || ''),
       );
+      if (!manualStage)
+        setStage(
+          mode === 'transition'
+            ? 'transition'
+            : mode === 'project'
+              ? 'student'
+              : strategy(parsed, target || role || parsed.role, jd, noSignals, catalog).stage,
+        );
       move('goal');
     } catch {
       setError('Check the document length and number of roles. Use up to 24,000 characters and 50 roles.');
@@ -127,8 +196,9 @@ export function Setup({
         .join('\n\n');
       return prepare({ ...base, jobs, projects, title: (base.name.trim() + ' · Resume').slice(0, 100) });
     }
-    if (!role.trim()) return setError('Enter a target role to continue.');
+    if (!role.trim() || placeholder(role)) return setError('Enter a target role to continue.');
     if (step === 'goal') {
+      if (placeholder(jd)) return setError('Paste a job posting or leave the description blank.');
       setPending(true);
       try {
         const out = await engine.run({ type: 'guide', text: plain(base), job: jd });
@@ -143,10 +213,14 @@ export function Setup({
       return;
     }
     try {
-      const input = created
-        ? { ...base, role: role.trim(), title: (base.name.trim() + ' · ' + role.trim()).slice(0, 100) }
-        : base;
-      finish(generate(input, role.trim(), jd, stage, notes, sig, override, style), jd, raw);
+      const invalid = active.findIndex((p) => note(notes[p.key]) && !useful(notes[p.key]));
+      if (invalid >= 0) {
+        if (invalid >= 5) setMore(true);
+        setIndex(invalid);
+        return setError('Describe one specific action or result, or clear this answer to skip.');
+      }
+
+      finish(generate(input, role.trim(), jd, stage, notes, sig, override, 'Balanced'), jd, raw);
     } catch {
       setError('Check your text length and the details you added.');
     }
@@ -182,7 +256,16 @@ export function Setup({
               ? 'Columns were detected. Verify the reading order.'
               : 'Check the reading order before continuing.'}
           </p>
-          <Field title="Resume text" rows={12} v={raw} put={setText} placeholder="Paste your resume here…" />
+          <Field
+            title="Resume text"
+            rows={12}
+            v={raw}
+            put={(v) => {
+              setText(v);
+              setError('');
+            }}
+            placeholder="Paste your resume here…"
+          />
           <div className="row between">
             {pick && (
               <Action c="text" n="upload" onClick={pick}>
@@ -207,19 +290,30 @@ export function Setup({
         <h1>
           Tell us about <em>yourself</em>
         </h1>
-        <p>Start with a role or a project. You can add more later.</p>
+        <p>Build and download your resume for free.</p>
         <div className="pair">
           {bf('name', 'Full name')}
           {bf('contact', 'Email or phone')}
         </div>
         <div className="switch">
-          {['work', 'project'].map((k) => (
-            <Action key={k} c={k === mode ? 'selected' : ''} onClick={() => setMode(k)}>
-              {k === 'work' ? 'Work experience' : 'Project or coursework'}
+          {['work', 'project', 'transition'].map((k) => (
+            <Action
+              key={k}
+              c={k === mode ? 'selected' : ''}
+              aria-pressed={k === mode}
+              onClick={() => {
+                setMode(k);
+                chooseStage(false);
+              }}
+            >
+              {k === 'work' ? 'Work experience' : k === 'project' ? 'Project or coursework' : 'Career change'}
             </Action>
           ))}
         </div>
-        {mode === 'work' ? (
+        {mode === 'transition' && (
+          <p>Start with your previous role. Include work that carries over to your next one.</p>
+        )}
+        {mode !== 'project' ? (
           <>
             {base.jobs.map((j, i) => (
               <Work key={i} j={j} i={i} initial jobs={base.jobs} change={(jobs) => setBase({ ...base, jobs })} />
@@ -250,40 +344,22 @@ export function Setup({
           What role are you <em>targeting?</em>
         </h1>
         <p>We’ll use this to choose which experience to highlight.</p>
-        <Field
-          title="Target role"
-          maxLength={100}
-          v={role}
-          put={(v) => {
-            setRole(v);
-            setOccupation(undefined);
+        <RoleSearch
+          value={role}
+          change={(title, code) => {
+            setRole(title);
+            setOccupation(code);
           }}
-          placeholder="e.g. Product Designer"
-          list="occupations"
         />
-        <datalist id="occupations">
-          {catalog.map((o) => (
-            <option key={o.code}>{o.title}</option>
-          ))}
-        </datalist>
-        <Setting title="Career stage" opts={stages} v={stage} put={(v) => setStage(v as Stage)} />
-        <details>
-          <summary>Related occupation · {plan.occupation?.title || 'Use my text only'}</summary>
-          <Field title="Find a different occupation" v={search} put={find} placeholder="Search by job title" />
-          <div className="picks">
-            {catalog
-              .filter((o) => o.title.toLowerCase().includes(search.toLowerCase()))
-              .slice(0, 8)
-              .map((o) => (
-                <Action c="text" key={o.code} onClick={() => setOccupation(o.code)}>
-                  {o.title}
-                </Action>
-              ))}
-            <Action c="text" onClick={() => setOccupation('')}>
-              Use my text only
-            </Action>
-          </div>
-        </details>
+        <Setting
+          title="Career stage"
+          opts={stages}
+          v={stage}
+          put={(v) => {
+            setStage(v as Stage);
+            chooseStage(true);
+          }}
+        />
         {jdField}
       </>
     ) : (
@@ -292,63 +368,58 @@ export function Setup({
           Bring out your <em>strengths</em>
         </h1>
         <p>{stageAdvice[stage]}</p>
-        <div className="chips">
-          {[...new Set(qs.map((f) => f.label))].slice(0, 3).map((l) => (
-            <span key={l}>{l}</span>
-          ))}
-        </div>
         {q ? (
           <>
             <div className="row between">
-              <b>Optional details</b>
-              <div className="row controls">
-                <Action
-                  label="Previous question"
-                  n="left2"
-                  disabled={index === 0}
-                  onClick={() => setIndex(index - 1)}
-                />
-                {index + 1} / {qs.length}
-                <Action
-                  label="Next question"
-                  n="right2"
-                  disabled={index >= qs.length - 1}
-                  onClick={() => setIndex(index + 1)}
-                />
-              </div>
+              <b>{q.entry.label}</b>
+              <span aria-live="polite">
+                {index + 1} of {qs.length} · Optional
+              </span>
             </div>
             <div className="quote">
-              <small>{q.origin}</small>
-              {q.text}
+              <small>{q.entry.origin}</small>
+              {q.entry.text}
             </div>
             <Field
-              title={q.question}
+              title={q.ask}
               rows={4}
               maxLength={500}
-              v={notes[q.id]}
-              put={(v) => answer({ ...notes, [q.id]: v })}
+              v={notes[q.key]}
+              put={(v) => {
+                setError('');
+                answer({ ...responses, [sources[q.key]]: v });
+              }}
               placeholder={q.hint}
             />
-            <details key={q.id}>
-              <summary>Add more context</summary>
-              <Field
-                title={followUp(q)}
-                rows={3}
-                maxLength={500}
-                v={notes[q.id + '-outcome']}
-                put={(v) => answer({ ...notes, [q.id + '-outcome']: v })}
-              />
-            </details>
+            <div className="row between followup">
+              {index > 0 && (
+                <Action c="text" label="Previous question" n="left2" onClick={() => nextQuestion(index - 1)}>
+                  Previous
+                </Action>
+              )}
+              {index + 1 < qs.length ? (
+                <Action c="text" label="Next question" end="right2" onClick={() => nextQuestion(index + 1)}>
+                  {note(notes[q.key]) ? 'Next question' : 'Skip question'}
+                </Action>
+              ) : active.length > qs.length ? (
+                <Action
+                  c="text"
+                  end="right2"
+                  onClick={() => {
+                    setMore(true);
+                    nextQuestion(index + 1);
+                  }}
+                >
+                  More examples
+                </Action>
+              ) : (
+                <span>Ready to review</span>
+              )}
+            </div>
           </>
         ) : (
-          <p>No work examples were found. You can add them in the editor.</p>
+          <p>You can add more detail in the editor.</p>
         )}
-        <Setting
-          title="Editing style"
-          v={style}
-          put={(v) => setLevel(v as Level)}
-          opts={{ Conservative: 'Light edits', Balanced: 'Balanced', Advanced: 'Prioritize the strongest evidence' }}
-        />
       </>
     );
 
@@ -363,8 +434,11 @@ export function Setup({
         ))}
       </div>
       <section className="flow wrap">
-        <div className="form box">
-          {intro}
+        <div className="form box" onChangeCapture={() => setError('')}>
+          {intro}{' '}
+          <Action c="phonePeek text" n="eye" onClick={() => showPreview(true)}>
+            {sample ? 'View example' : 'Preview resume'}
+          </Action>
           {error && (
             <p className="error" role="alert">
               {error}
@@ -375,27 +449,22 @@ export function Setup({
               Back
             </Action>
             <Action c="primary" end="right" disabled={pending} onClick={advance}>
-              {pending ? 'Checking…' : step === 'focus' ? 'Generate resume' : 'Continue'}
+              {pending ? 'Checking…' : step === 'focus' ? 'Generate my free resume' : 'Continue'}
             </Action>
           </div>
         </div>
         <aside>
-          {step === 'new' && !base.name ? (
-            <div className="blank">
-              <div className="study" />
-              <h2>Your resume starts here</h2>
-              <p>Add a few details to see your first draft.</p>
-            </div>
-          ) : (
-            <>
-              <div className="row between">
-                <b>{base.name || 'Your resume'}</b>
-                <small>Original</small>
-              </div>
-              <Preview mini doc={origin} />
-            </>
-          )}
+          <div className="row between">
+            <b>{sample ? 'Example resume' : base.name || 'Your resume'}</b>
+            <small>{sample ? 'Sample only' : 'Draft preview'}</small>
+          </div>
+          <Preview mini doc={origin} />
         </aside>
+        {preview && (
+          <Modal big title={sample ? 'Example resume' : 'Draft preview'} close={() => showPreview(false)}>
+            <Preview mini doc={origin} />
+          </Modal>
+        )}
       </section>
     </>
   );

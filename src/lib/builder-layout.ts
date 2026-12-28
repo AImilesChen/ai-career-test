@@ -227,7 +227,7 @@ export async function renderLayout(
       }
       function skills() {
         if (!d.skills) return;
-        heading('Technical skills');
+        heading('Skills');
         for (const entry of d.skills.split('\n')) {
           if (!entry.trim()) continue;
           const m = entry.match(/^(.{2,36}):\s+(.+)$/);
@@ -262,6 +262,7 @@ export async function renderLayout(
         heading('Education');
         for (const line of d.education.split('\n')) {
           const [degree, ...org] = line.split(' | ');
+          room(step * (org.length ? 1 : 0));
           write(degree, { bold: !!org.length, fill: ink });
           if (org.length) write(org.join(' | '), { fill: muted });
         }
@@ -309,8 +310,17 @@ export async function renderLayout(
         const jobs = d.jobs.filter((j) => Object.values(j).some((s) => s.trim()));
         if (jobs.length) heading('Work experience', 4);
         for (const j of jobs) {
-          room(step * 3);
-          write([j.title, j.company].filter(Boolean).join(' | '), { bold: true, size: fs + 1.4, fill: ink }, step + 3);
+          const label = [j.title, j.company].filter(Boolean).join(' | ');
+          const titleRows = wrap(label, w, { size: fs + 1.4, bold: true }).length;
+          const dateRows = wrap(j.dates, w, { size: fs - 0.6 }).length;
+          const firstRows = wrap(j.lines.trim().split('\n')[0], w - 11, { size: fs, highlight: true }).length;
+          room(
+            Math.min(
+              bottom - 48,
+              titleRows * (step + 3) + dateRows * (step + 2) + Math.max(0, Math.min(firstRows, 4) - 1) * step,
+            ),
+          );
+          write(label, { bold: true, size: fs + 1.4, fill: ink }, step + 3);
           write(j.dates, { size: fs - 0.6, fill: muted }, step + 2);
           details(j.lines);
           y += 4;

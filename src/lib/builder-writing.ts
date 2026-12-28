@@ -4,8 +4,25 @@ import type { Finding } from './builder-coach';
 
 // Only draw claims from complete statements. A tool list, career target and role catalog are not evidence.
 const caveat =
-  /\b(?:never|not|no|without|possible|planned|planning|proposed|estimated|projected|would|could|might|aspiring|intend|goal|targeted|expected|learning|hope|aim|seeking|didn't|up to|nearly|approximately)\b/i;
+  /\b(?:never|not|no|without|possible|planned|planning|proposed|estimated|projected|would|could|might|aspiring|intend|goal|targeted|expected|learning|hope|aim|aimed|aiming|seeking|didn't|up to|nearly|approximately)\b/i;
 const verbs: Record<string, string> = {
+  investigating: 'Investigated',
+  compiling: 'Compiled',
+  routing: 'Routed',
+  interviewing: 'Interviewed',
+  assessing: 'Assessed',
+  administering: 'Administered',
+  supervising: 'Supervised',
+  automating: 'Automated',
+  configuring: 'Configured',
+  migrating: 'Migrated',
+  restoring: 'Restored',
+  troubleshooting: 'Troubleshot',
+  streamlining: 'Streamlined',
+  onboarding: 'Onboarded',
+  validating: 'Validated',
+  facilitating: 'Facilitated',
+  prioritizing: 'Prioritized',
   delivering: 'Delivered',
   installing: 'Installed',
   leading: 'Led',
@@ -145,6 +162,69 @@ export function preservesFacts(original: string, after: string) {
       .join('|');
   return direction(original) === direction(after);
 }
+
+// Keep every statement within its original job or project. A time change
+// without an explicit cause stays a separate sentence, never "I reduced".
+function consolidate(source: string) {
+  const compact = source
+    .replace(
+      /\b([A-Z][a-z]+(?: [a-z]+){0,4}) went from ([\w.%]+(?: [a-z]+)?) to ([\w.%]+(?: [a-z]+)?)\./g,
+      (all, k, a, b) => {
+        const count = (v: string) =>
+          'zero one two three four five six seven eight nine ten eleven twelve'.split(' ').indexOf(v);
+        const [start, unit] = a.split(' ');
+        const [finish, lastUnit] = b.split(' ');
+        const same =
+          /^(?:seconds|minutes|hours|days|weeks|months|years)$/.test(unit) && (!lastUnit || lastUnit === unit);
+        if (!same) return all;
+        const trend =
+          count(start) >= 0 && count(finish) >= 0 && count(start) !== count(finish)
+            ? count(start) > count(finish)
+              ? 'fell'
+              : 'rose'
+            : 'changed';
+        return k + ' ' + trend + ' from ' + a + ' to ' + b + '.';
+      },
+    )
+    .replace(
+      /\b(Managed|Supervised|Trained|Coached|Mentored|Onboarded) (?:a group of |a group consisting of )(\d+ [a-z]+)\./g,
+      '$1 $2.',
+    )
+    .replace(
+      /\b(Managed|Trained|Supervised|Coached|Mentored) (agents|employees|staff|engineers|representatives)\. \1 (\d+) \2\b/g,
+      '$1 $3 $2',
+    )
+    // A later, specific count can replace the same generic duty.
+    .replace(
+      / and (trained|coached|mentored|onboarded) new (employees|hires|staff)\. ([^.!?]{1,75}\. )?(Trained|Coached|Mentored|Onboarded) (\d+ new (?:hires|staff|employees))\b/g,
+      (all, verb, _, between, action, people) =>
+        verb === action.toLowerCase() ? '. ' + (between || '') + action + ' ' + people : all,
+    )
+    .replace(
+      /^Managed (customer support|customer service|sales|warehouse operations|dispatch|logistics|technical support)\. Supervised (\d+) (agents|associates|employees|staff|representatives)\./,
+      'Supervised $2 $3 in $1.',
+    )
+    .replace(
+      /^(Managed|Maintained|Administered|Monitored) (databases|systems|services|servers|networks|accounts)\. (?:I )?\1 (\d+ )?([A-Za-z][\w -]{0,36} \2)\./,
+      '$1 $3$4.',
+    )
+    .replace(
+      /^(Trained|Coached|Supervised|Mentored|Onboarded) (employees|agents|staff|engineers|hires)\. (\d+) \2\./,
+      '$1 $3 $2.',
+    )
+    .replace(
+      /^(Created|Prepared|Built|Designed|Updated|Developed|Maintained) ([^.!?]{2,80})\. (?:The |These )?(?:reports?|dashboards?|guides?|tools?|materials?|documents?) (?:were|was) used by ([^.!?]{2,55})\.$/i,
+      (all, verb, object, users) =>
+        /\b(?:reports?|dashboards?|guides?|tools?|materials?|documents?)$/i.test(object) &&
+        all.toLowerCase().split('. ')[1]?.includes(object.split(' ').at(-1).toLowerCase())
+          ? verb + ' ' + object + ' used by ' + users + '.'
+          : all,
+    )
+    .replace(/\. (?:I )?([Uu]sing|[Bb]y|[Ww]ith|[Aa]cross) ([^.!?]{2,76})\./g, (all, prefix, v) =>
+      /\b(?:I|they|we|it|she|he|was|were|is|are)\b/i.test(v) ? all : ' ' + prefix.toLowerCase() + ' ' + v + '.',
+    );
+  return preservesFacts(source, compact) ? compact : source;
+}
 function concise(raw: string) {
   const original = strip(raw);
   if (!original || caveat.test(original) || !/[A-Za-z]/.test(original)) return original;
@@ -161,10 +241,11 @@ function concise(raw: string) {
     .replace(/^([a-z]+ing) (.+)$/i, (whole, v, rest) =>
       Object.hasOwn(verbs, v.toLowerCase()) &&
       !/\b(?:and|or) [a-z]+ing\b/i.test(rest) &&
-      !/\b(?:is|was|were|has|had|are)\b/i.test(rest)
+      !/\b(?:is|was|were|has|had|are|went|changed|rose|fell|increased|decreased|dropped|grew|took|became)\b/i.test(rest)
         ? verbs[v.toLowerCase()] + ' ' + rest
         : whole,
     )
+    .replace(/\bfor the purpose of ([a-z]+ing)\b/gi, 'for $1')
     .replace(/\bin order to\b/gi, 'to')
     .replace(/\bon a (daily|weekly|monthly|quarterly|yearly) basis\b/gi, '$1');
   for (const [phrase, verb] of Object.entries(actionNouns)) {
@@ -206,12 +287,23 @@ export function professionalLine(original: string, proposed: string) {
             impact +
             '.',
     );
-  const next = prefix + result;
+  const next = prefix + (caveat.test(result) ? result : consolidate(result));
   return preservesFacts(original, next) ? { text: next, retained: false } : { text: proposed, retained: false };
 }
 
 // Convert only explicitly reported work into a professional focus, never an occupation lookup.
 const fields: [RegExp, string][] = [
+  [
+    /\b(?:maintained|administered|managed|monitored|migrated|configured)\b.*\b(?:databases?|PostgreSQL|MySQL|SQL Server)\b/i,
+    'database administration',
+  ],
+  [/\b(?:optimized|tuned|reviewed|analyzed)\b.*\b(?:queries|query plans|indexes|slow SQL)\b/i, 'query performance'],
+  [/\b(?:tested|restored|verified|automated|scheduled)\b.*\b(?:backups?|recovery|restores?)\b/i, 'backup and recovery'],
+  [
+    /\b(?:supervised|managed|coordinated)\b.*\b(?:customer support|service desk|help desk|support tickets?)\b/i,
+    'support operations',
+  ],
+  [/\b(?:created|developed|wrote|delivered)\b.*\b(?:training|onboarding)\b/i, 'training development'],
   [
     /\b(?:built|created|deployed|developed|implemented|maintained|designed|refactored)\b.*\b(?:apis?|endpoints?|services?|software|backend|applications?)\b/i,
     'software development',
@@ -302,7 +394,7 @@ for (const [verb, v] of Object.entries({
   Maintained: 'maintaining',
 }))
   actions.set(verb, v);
-function activity(text: string) {
+export function activity(text: string) {
   const first = sent(text)[0].replace(/\.$/, '');
   const parts = first.match(/^([A-Z][a-z]+) (.{4,98})$/);
   if (
@@ -315,7 +407,7 @@ function activity(text: string) {
     return '';
   return actions.get(parts[1]) + ' ' + parts[2];
 }
-function impact(text: string) {
+export function impact(text: string) {
   const pair = text.match(
     /^([A-Z][a-z]+) ([^,!?]{4,100}), (reducing|increasing|saving|improving|shortening|lowering) (.{3,110})\.$/,
   );
@@ -385,6 +477,68 @@ export function profileOptions(d: Draft, plan: Plan, entries: Finding[]) {
       end(lead + focusText) +
         (result ? ' ' + result : project ? ' ' + end('Project experience includes ' + project) : ''),
     );
+  }
+  // Pair a verified specialty with a concrete example from the same role.
+  // Preserve the full source in work history and keep plans out of highlights.
+  const highlightsFromNotes = lines
+    .flatMap(({ text, f }) => {
+      const units = sent(text);
+      if (
+        units.length < 2 ||
+        units.some((u) => /\b(?:our|team effort|we|they|assisted|contributed|helped|aiming)\b/i.test(u))
+      )
+        return [];
+      return units
+        .map((unit, i) => ({
+          unit,
+          origin: f.id,
+          i,
+          rank:
+            (/\d|from \w+ .*to /.test(unit) ? 6 : 0) +
+            Number(!!activity(unit)) * 2 +
+            Number(f.measured) +
+            (/\b(?:fell|dropped|changed|grew|rose) from .+ to /i.test(unit) ? 4 : 0),
+        }))
+        .filter(
+          ({ unit }) =>
+            unit.length <= 148 &&
+            (/^(?:[A-Z]\w+ed |Built |Led |Ran |Made |Cut |Wrote )/.test(unit) ||
+              /\b(?:fell|dropped|changed|grew|rose) from .+ to /i.test(unit)) &&
+            !/\b(?:its|it|this|their|these|those|them|that|the same)\b/i.test(unit),
+        );
+    })
+    .sort((a, b) => b.rank - a.rank);
+  if (focus && highlightsFromNotes.length && !result) {
+    const strong = highlightsFromNotes[0].unit;
+    const complement = highlightsFromNotes.find(
+      (p) =>
+        p.origin === highlightsFromNotes[0].origin &&
+        p.unit !== strong &&
+        p.rank >= 6 &&
+        strong.length + p.unit.length <= 165,
+    );
+    const pair = complement ? [highlightsFromNotes[0], complement].sort((a, b) => a.i - b.i) : [highlightsFromNotes[0]];
+    const introText =
+      roleName &&
+      !student &&
+      !changing &&
+      primary &&
+      focus.startsWith('database administration') &&
+      /database administrator/i.test(roleName) &&
+      names[1]
+        ? roleName + ' with experience in ' + names[1]
+        : profile;
+    const sentence = end(introText) + ' ' + pair.map((p) => end(p.unit)).join(' ');
+    if (sentence.length <= 310) options.unshift(sentence);
+  }
+  if (!focus && first && !options.length && !/\b(?:my|me|our|their|team effort|we)\b/i.test(first.text)) {
+    const lead =
+      student || !primary
+        ? 'Project experience '
+        : roleName && !changing
+          ? roleName + ' with experience '
+          : 'Experience ';
+    options.push(end(lead + first.phrase));
   }
   if (!focus) return options;
   const intro = end(profile);

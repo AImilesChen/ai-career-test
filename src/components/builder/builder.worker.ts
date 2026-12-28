@@ -4,6 +4,7 @@ import { renderResume } from '@/lib/builder-pdf';
 import type { RequestData, ResultData } from '@/lib/builder-model';
 import { wordParagraphs } from '@/lib/server/docx-text';
 import { extractResumePdf } from '@/lib/server/ats-document';
+import { builderCheck } from '@/lib/builder-check';
 import { analyzeStructure } from '@/lib/server/resume-quality';
 import { matchJobEvidence } from '@/lib/server/ats-evidence';
 
@@ -87,7 +88,7 @@ async function run(data: RequestData): Promise<ResultData> {
   const { text } = await extractResumePdf(data.pdf, 30000);
   const { requirements, evidence } = matchJobEvidence(text, data.job);
   return {
-    score: analyzeStructure(text).score,
+    ...builderCheck(text),
     skills: requirements.flatMap((r, i) =>
       r.kind === 'skill' && !competency({ label: r.term, kind: r.kind }) && r.importance === 'required'
         ? [{ term: r.term, state: evidence[i].state }]

@@ -152,7 +152,8 @@ export function parseResume(raw: string): Draft {
       d.other = append(d.other, line);
       continue;
     }
-    const key = sectionName(line) || translate[line] || (/^additional information$/i.test(line) ? 'other' : undefined);
+    const key =
+      sectionName(line) || translate[line] || (/^additional information$/i.test(line) ? 'other' : undefined);
     if (key && Object.hasOwn(labels, key)) {
       section = key as Section;
       if (!line.includes(':')) continue;
@@ -213,4 +214,9 @@ export type ResultData =
   | { signals: import('./builder-guide').Signals }
   | Output
   | { text: string; reordered?: boolean }
-  | { score: number; skills: { term: string; state: string }[] };
+  | {
+      score: number;
+      breakdown?: { key: string; points: number; max: number }[];
+      suggestions?: { text: string; tip: string }[];
+      skills: { term: string; state: string }[];
+    };

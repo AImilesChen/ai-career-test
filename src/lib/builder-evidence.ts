@@ -207,6 +207,13 @@ const demonstrated: [string, RegExp, Topic][] = [
   ['API development', /^(?:built|implemented|developed)\b.*\bAPIs?\b/i, 'engineering'],
   ['Automated testing', /^(?:automated\b.*\btests?|wrote automated tests?)\b/i, 'validation'],
   ['User interviews', /^interviewed\b.*\busers?\b/i, 'research'],
+  [
+    'Sales quotations',
+    /^(?:prepared|created|drafted|issued)\b.*\b(?:sales quotes?|sales quotations?)\b/i,
+    'acquisition',
+  ],
+  ['Project scheduling', /^(?:managed|coordinated|planned|maintained)\b.*\bproject schedules?\b/i, 'operations'],
+  ['Budget monitoring', /^monitored\b.*\bbudgets?\b/i, 'finance'],
   ['Contract negotiation', /^negotiated\b.*\bcontracts?\b/i, 'acquisition'],
   ['Campaign management', /^managed\b.*\bcampaigns?\b/i, 'marketing'],
   ['Staff training', /^trained\b.*\b(?:staff|agents|employees|new hires)\b/i, 'leadership'],
@@ -237,8 +244,9 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
       if (!contains(declared, name)) tools.set(name.toLowerCase(), name);
     }
   }
-  const skills =
-    declared && !/[:()]|\s[–—-]\s/.test(declared) ? [declared, ...tools.values()].join(', ') : declared;
+  const skills = !/[:()]|\s[–—-]\s/.test(declared)
+    ? [declared, ...tools.values()].filter(Boolean).join(', ')
+    : declared;
   const extra = demonstrated
     .filter(
       ([label, re, topic]) =>
@@ -277,7 +285,13 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
             : skills
               ? 'skills'
               : 'experience'
-          : track === 'technical' || track === 'expert'
+          : ((track === 'professional' || track === 'lead') &&
+                /\b(?:marketing|sales|commercial|business development)\b/i.test(d.role) &&
+                work.length >= 2 &&
+                !d.jobs.some((j) => j.title.trim().toLowerCase() === d.role.trim().toLowerCase()) &&
+                !!(skills || extra.length)) ||
+              track === 'technical' ||
+              track === 'expert'
             ? skills
               ? 'skills'
               : 'experience'

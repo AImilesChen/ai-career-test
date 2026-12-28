@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { WorkDates } from './WorkDates';
 import { RoleSearch } from './RoleSearch';
-import { workGuide, ideas, taskCue, taskOptions } from '@/lib/builder-interview';
+import { taskCue, taskOptions } from '@/lib/builder-interview';
 import { type Position } from '@/lib/builder-model';
 import { Field, Action } from './StudioControls';
 export function Work({
@@ -21,12 +21,10 @@ export function Work({
   jobs: Position[];
   change: (items: Position[]) => void;
 }) {
-  const { topics } = workGuide(j.title);
   const id = useId();
   const cue = taskCue(j.lines);
   const { choices, matched } = taskOptions(j.title, cue);
   const [undo, remember] = useState<{ before: string; after: string }>();
-  const [tip, setTip] = useState('');
   const put = (key: keyof Position, value: string) =>
     change(jobs.map((item, n) => (i === n ? { ...item, [key]: value } : item)));
   const inp = (key: keyof Position, title: string, rows?: number, placeholder?: string) => (
@@ -57,7 +55,12 @@ export function Work({
         )}
       </div>
       <div className="pair">
-        <RoleSearch error={fieldError?.field === 'title' ? fieldError.message : undefined} label="Job title" value={j.title} change={(title) => put('title', title)} />
+        <RoleSearch
+          error={fieldError?.field === 'title' ? fieldError.message : undefined}
+          label="Job title"
+          value={j.title}
+          change={(title) => put('title', title)}
+        />
         {inp('company', 'Company')}
       </div>
       <WorkDates
@@ -76,7 +79,11 @@ export function Work({
             aria-describedby={problem || cue ? id + '-hint' : undefined}
             aria-invalid={!!problem}
             rows={3}
-            placeholder={'Enter a keyword or task.\n' + (choices.length ? 'Try “' + choices[0] + '”.' : 'Try “sales” or “Prepared quotes”.')}
+            placeholder={
+              choices.length
+                ? 'Write a task or add one below. One per line.'
+                : 'Enter a keyword or task.\nExample: Prepared weekly sales reports in Excel.'
+            }
             value={j.lines}
             onChange={(event) => {
               remember(undefined);
@@ -84,54 +91,69 @@ export function Work({
             }}
           />
           {problem ? (
-            <p id={id + '-hint'} className="error" role="alert">{problem.message}</p>
+            <p id={id + '-hint'} className="error" role="alert">
+              {problem.message}
+            </p>
           ) : cue ? (
             <p id={id + '-hint'} hidden>
-              {matched ? 'Pick a task to replace “' + cue + '”, or continue with this keyword.' : 'You can continue with this keyword.'}
+              {matched
+                ? 'Pick a task to replace “' + cue + '”, or continue with this keyword.'
+                : 'You can continue with this keyword.'}
             </p>
           ) : null}
+          {!!choices.length && !j.lines.trim() && <span className="pickIntro">Add tasks you actually did</span>}
           {!!choices.length && (
-            <TaskPicks choices={choices} value={j.lines} choose={(task) => {
-              const lines = j.lines.split('\n');
-              if (problem) lines[problem.row] = task;
-              const after = problem ? lines.join('\n') : matched || !j.lines.trim() ? task : j.lines.trimEnd() + '\n' + task;
-              remember({ before: j.lines, after });
-              put('lines', after);
-            }} />
+            <TaskPicks
+              choices={choices}
+              value={j.lines}
+              choose={(task) => {
+                const lines = j.lines.split('\n');
+                if (problem) lines[problem.row] = task;
+                const after = problem
+                  ? lines.join('\n')
+                  : matched || !j.lines.trim()
+                    ? task
+                    : j.lines.trimEnd() + '\n' + task;
+                remember({ before: j.lines, after });
+                put('lines', after);
+              }}
+            />
           )}
           {undo && undo.after === j.lines && (
-            <Action c="text undoTask" onClick={() => { put('lines', undo.before); remember(undefined); }}>
+            <Action
+              c="text undoTask"
+              onClick={() => {
+                put('lines', undo.before);
+                remember(undefined);
+              }}
+            >
               Undo last choice
             </Action>
           )}
         </div>
-      ) : inp(
-        'lines',
-        'What did you do?',
-        7,
-        'One responsibility or achievement per line',
-      )}
-      {initial && !choices.length && !j.lines.trim() && !problem && (
-        <div className="workHints">
-          <span>Need ideas?</span>
-          {topics.map((t) => (
-            <Action key={t} aria-pressed={t === tip} onClick={() => setTip(t === tip ? '' : t)}>
-              {t}
-            </Action>
-          ))}
-          {topics.includes(tip) && <p role="status">{ideas[tip]}</p>}
-        </div>
+      ) : (
+        inp('lines', 'What did you do?', 7, 'One responsibility or achievement per line')
       )}
     </div>
   );
 }
 
-export function TaskPicks({ choices, value, choose }: {
+export function TaskPicks({
+  choices,
+  value,
+  choose,
+}: {
   choices: string[];
   value: string;
   choose: (task: string) => void;
 }) {
-  const selected = value.split('\n').map((line) => line.replace(/^\s*[•*-]?\s*/, '').trim().replace(/\.$/, '').toLowerCase());
+  const selected = value.split('\n').map((line) =>
+    line
+      .replace(/^\s*[•*-]?\s*/, '')
+      .trim()
+      .replace(/\.$/, '')
+      .toLowerCase(),
+  );
   return (
     <div className="taskPicks">
       {choices.map((task) => (

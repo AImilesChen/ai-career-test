@@ -2377,6 +2377,9 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
   color: #627267;
   opacity: 1;
 }
+.resumeStudio .pickIntro{display:block;font-size:14px;margin-top:10px;color:var(--ink)}
+.resumeStudio .taskPicks button::before{content:"＋";margin-right:3px}
+.resumeStudio .taskPicks button:disabled::before{content:"✓"}
 .resumeStudio .taskPicks {
   margin-top: 8px;
   display: flex;
@@ -2701,3 +2704,15 @@ body:has(.builderProject, .builderLanding) .cc-consent button {
 @media(min-width:821px) and (max-width:1080px){
  .resumeStudio .aiReady .finishTools.withWord .pdfbtn,.resumeStudio .aiReady .finishTools.withWord .wordButton {font-size:15px; padding-inline:8px;gap:6px}
 }
+
+.resumeStudio .checkList{margin:14px 0 18px}
+.resumeStudio .checkList > div{display:flex;justify-content:space-between;gap:8px;align-items:center;line-height:1.35;font-size:15px;padding:9px 6px;border-bottom:1px solid var(--line)}
+.resumeStudio .checkList b{white-space:nowrap}
+.resumeStudio .checkList .incomplete{background:#fff1da;color:#853d08;font-weight:700;border-radius:6px}
+.resumeStudio .checkAdvice{overflow-wrap:anywhere}
+.resumeStudio .checkAdvice p{margin:4px 0 0}
+.resumeStudio .checkActions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+.resumeStudio .checkActions button{flex:1 0 auto}
+@media(max-width:480px){.resumeStudio .checkActions button{padding-inline:12px}}
+.resumeStudio .extraFacts .taskPicks button{white-space:normal;min-height:40px}
+@media(max-width:640px){.resumeStudio .extraFacts .taskPicks button{min-height:44px}}

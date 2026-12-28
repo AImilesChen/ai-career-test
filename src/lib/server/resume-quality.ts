@@ -18,7 +18,7 @@ function phoneIn(text: string) {
 const plan =
   /\b(?:goal|goals|target|targets|aim|aiming|expected|planned|projected|targeted|potential|could|would|plan|hoping|intend|seeking|aspire)\b/i;
 const purpose =
-  /\b(?:to (?:help|inform|support|improve|reduce|identify|track|monitor|enable|guide|measure|prevent)|for (?!\d)|so that|resulting in|enabled|helped|informed|saved|reduced|increased|improved|cut|grew|lowered|shortened|accelerated|eliminated|streamlined|prevented)\b/i;
+  /\b(?:to (?:help|inform|support|improve|raise|increase|lower|reduce|identify|track|monitor|enable|guide|measure|prevent)|(?:when|while) (?:preparing|creating|processing|delivering|issuing)\s+\w+|for (?!\d)|so that|resulting in|enabled|helped|informed|saved|reduced|increased|improved|cut|grew|lowered|shortened|accelerated|eliminated|streamlined|prevented)\b/i;
 const roleDate = /\b(?:19|20)\d{2}\b/;
 export function analyzeStructure(text: string) {
   const lines = text
@@ -45,7 +45,9 @@ export function analyzeStructure(text: string) {
   function record(span: number, signal: (typeof observations)[number]['signal']) {
     if (observations.length < 100) observations.push({ span, signal });
   }
+  let continuationUntil = -1;
   for (const [i, line] of lines.entries()) {
+    if (i <= continuationUntil) continue;
     const head = sectionName(line);
     if (head) {
       section = head;
@@ -54,7 +56,26 @@ export function analyzeStructure(text: string) {
     }
     if (marker.test(line)) bullets++;
     if (section !== 'experience' && section !== 'projects') continue;
-    const body = (head ? line.slice(line.indexOf(':') + 1) : line).replace(marker, '').trim();
+    let body = (head ? line.slice(line.indexOf(':') + 1) : line).replace(marker, '').trim();
+    // PDF extraction can split one bullet between the action and its purpose.
+    // Keep source line indexes intact for evidence links in the ATS report.
+    if (marker.test(line)) {
+      for (let j = i + 1; j < Math.min(i + 6, lines.length); j++) {
+        const tail = lines[j];
+        if (
+          /[.!?]$/.test(body) ||
+          !/^(?:[a-z]|[0-9.,]+%)/.test(tail) ||
+          sectionName(tail) ||
+          marker.test(tail) ||
+          /@|https?:\/\//i.test(tail) ||
+          body.length + 1 + tail.length > 700 ||
+          (/^(?:[a-z]+ed|built|led|ran|wrote|cut)\b/.test(tail) && workAction(tail))
+        )
+          break;
+        body += ' ' + tail;
+        continuationUntil = j;
+      }
+    }
     if (!body || body.length > 700 || /@|https?:\/\//i.test(body)) continue;
     const marked = marker.test(line);
     if (roleDate.test(body)) dated = true;

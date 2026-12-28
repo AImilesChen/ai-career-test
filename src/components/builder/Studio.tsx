@@ -1221,26 +1221,67 @@ export function Studio({
                 {doc.score ?? (check || renderError ? 'Unavailable' : '…')}
                 <small> / 100</small>
               </h1>
-              <p>Resume structure. Employers set their own hiring criteria.</p>
-              {issues.length ? (
-                issues.map((x) => (
+              <p>Resume structure · Based on the text in your PDF.</p>
+              {doc.breakdown && (
+                <div className="checkList">
+                  {doc.breakdown.map((row) => (
+                    <div className={row.points < row.max ? 'incomplete' : ''} key={row.key}>
+                      <span>
+                        {{
+                          contact: 'Contact information',
+                          work: 'Experience or projects',
+                          dates: 'Dates',
+                          actions: 'Specific actions',
+                          context: 'Purpose or outcome',
+                          distinct: 'Distinct contributions',
+                        }[row.key] || row.key}
+                      </span>
+                      <b>
+                        {row.points} / {row.max}
+                      </b>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {doc.suggestions?.map(({ text, tip }, i) => (
+                <div className="quote checkAdvice" key={i}>
+                  {text && <strong>{text}</strong>}
+                  <p>{tip}</p>
+                </div>
+              ))}
+              {issues
+                .filter((x) => !doc.suggestions?.some((row) => row.tip === x))
+                .map((x) => (
                   <p className="quote" key={x}>
                     {x}
                   </p>
-                ))
-              ) : (
-                <p className="quote">No missing details flagged by the draft checks.</p>
+                ))}
+              {doc.score === 100 && !issues.length && (
+                <p>All six structure checks passed. Check your fit for the job separately.</p>
               )}
-              <Action
-                c="primary"
-                end="right"
-                onClick={() => {
-                  close();
-                  switchTo(3);
-                }}
-              >
-                Compare with a job
-              </Action>
+              <div className="checkActions">
+                {doc.score !== undefined && doc.score < 100 && (
+                  <Action
+                    c="outline"
+                    onClick={() => {
+                      close();
+                      switchTo(1);
+                    }}
+                  >
+                    Edit resume
+                  </Action>
+                )}
+                <Action
+                  c="primary"
+                  end="right"
+                  onClick={() => {
+                    close();
+                    switchTo(3);
+                  }}
+                >
+                  {job.trim() ? 'View job match' : 'Compare with a job'}
+                </Action>
+              </div>
             </>
           )}
 

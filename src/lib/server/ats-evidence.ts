@@ -573,7 +573,14 @@ export function skillSignals(text: string) {
   };
 }
 export function workAction(text: string) {
+  // Preparing a deliverable can qualify a completed action. Preparing for an exam or future role cannot.
+  const context = text.replace(
+    /\b(?:when|while) preparing (?:the |a |an )?(?:sales |customer |client |weekly |monthly |project )?(?:quotes?|quotations?|orders?|invoices?|reports?|proposals?|estimates?|presentations?)\b/gi,
+    '',
+  );
   return (
-    (action.test(text) || /^forecast\b/i.test(text)) && !disputed.test(text) && !others.test(text) && !training(text)
+    (action.test(text) ||
+      /^(?:I\s+)?(?:forecast|checked|verified|standardized|standardised|corrected|monitored|compared|removed|fixed)\b/i.test(text)) &&
+    !disputed.test(text) && !others.test(text) && !training(context)
   );
 }

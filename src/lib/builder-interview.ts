@@ -46,13 +46,25 @@ export function workProblem(d: Draft) {
 }
 
 export function invalidJobDate(dates: string, manual: boolean) {
-  return placeholder(dates) || (manual && !!dates.trim() && !/\d{2}|\b(present|current|ongoing|now)\b/i.test(dates));
+  return (
+    placeholder(dates) || (manual && !!dates.trim() && !/\d{2}|\b(present|current|ongoing|now)\b/i.test(dates))
+  );
 }
 const containsPlaceholder = (s: string) =>
-    s.split('\n').some((line) => placeholder(line) && /[\p{L}\p{N}]/u.test(line));
+  s.split('\n').some((line) => placeholder(line) && /[\p{L}\p{N}]/u.test(line));
 
 export type InputProblem = {
-  field: 'name' | 'contact' | 'title' | 'company' | 'dates' | 'skills' | 'education' | 'projects' | 'lines' | 'other';
+  field:
+    | 'name'
+    | 'contact'
+    | 'title'
+    | 'company'
+    | 'dates'
+    | 'skills'
+    | 'education'
+    | 'projects'
+    | 'lines'
+    | 'other';
   role?: number;
   message: string;
 };
@@ -66,11 +78,14 @@ export function validationProblem(d: Draft, manual: boolean): InputProblem | und
   )
     return { field: 'contact', message: 'Enter a valid email or phone number, or leave it blank.' };
   for (const [index, job] of d.jobs.entries()) {
-    if (placeholder(job.title)) return { field: 'title', role: index, message: 'Choose a job title or leave it blank.' };
-    if (placeholder(job.company)) return { field: 'company', role: index, message: 'Enter a company name or leave it blank.' };
+    if (placeholder(job.title))
+      return { field: 'title', role: index, message: 'Choose a job title or leave it blank.' };
+    if (placeholder(job.company))
+      return { field: 'company', role: index, message: 'Enter a company name or leave it blank.' };
   }
   const role = d.jobs.findIndex((job) => invalidJobDate(job.dates, manual));
-  if (role >= 0) return { field: 'dates', role, message: 'Check the dates for role ' + (role + 1) + ' or leave them blank.' };
+  if (role >= 0)
+    return { field: 'dates', role, message: 'Check the dates for role ' + (role + 1) + ' or leave them blank.' };
   if (containsPlaceholder(d.skills))
     return { field: 'skills', message: 'Choose a skill, enter your own or leave Skills blank.' };
   if (containsPlaceholder(d.education))
@@ -81,7 +96,8 @@ export function validationProblem(d: Draft, manual: boolean): InputProblem | und
     .filter(Boolean);
   if (d.jobs.some((j) => containsPlaceholder(j.lines)))
     return { field: 'lines', message: 'Replace the placeholder in your work example with a task you handled.' };
-  if (containsPlaceholder(d.projects)) return { field: 'projects', message: 'Add a real project example below the title.' };
+  if (containsPlaceholder(d.projects))
+    return { field: 'projects', message: 'Add a real project example below the title.' };
   if ([d.contact, d.summary, d.certifications, d.other].some(containsPlaceholder))
     return { field: 'other', message: 'Replace the placeholder text with your own details or remove it.' };
   if (
@@ -94,12 +110,19 @@ export function validationProblem(d: Draft, manual: boolean): InputProblem | und
           .some((l) => useful(l) && !/^.{0,16}\d{4}$/.test(l.trim())),
     )
   )
-    return { field: 'projects', message: 'Below the project title, describe one thing you built, tested or delivered.' };
+    return {
+      field: 'projects',
+      message: 'Below the project title, describe one thing you built, tested or delivered.',
+    };
   const work = d.jobs.flatMap((j) => j.lines.split('\n')).filter((s) => s.trim());
-  if (manual && workProblem(d)) return { field: 'lines', message: 'Enter a task or a keyword for each work example.' };
+  if (manual && workProblem(d))
+    return { field: 'lines', message: 'Enter a task or a keyword for each work example.' };
   if (manual && work.some(taskCue)) return;
   if (![...work, ...d.projects.split('\n')].some(useful))
-    return { field: 'lines', message: 'Add one work or project example. Include what you did and what you worked on.' };
+    return {
+      field: 'lines',
+      message: 'Add one work or project example. Include what you did and what you worked on.',
+    };
 }
 
 export function issue(d: Draft, manual: boolean) {
@@ -118,6 +141,31 @@ export function searchRoles(catalog: Occupation[], query: string) {
   return exact ? [exact, ...relevant.filter((o) => o.code !== exact.code)].slice(0, 5) : relevant;
 }
 const examples: [RegExp, string, string[]][] = [
+  [
+    /\b(?:project|programme?|program)\s+(?:management|managers?|coordinators?|leads?|directors?|specialists?)\b|\bpmo\b/i,
+    'I tracked project milestones and flagged delays for the delivery team.',
+    ['Milestones', 'Dependencies', 'Project risks'],
+  ],
+  [
+    /\b(?:accountants?|bookkeepers?|accounting|finance clerks?)\b/i,
+    'I checked vendor invoices against purchase orders.',
+    ['Reconciliation', 'Invoices', 'Accounts'],
+  ],
+  [
+    /\b(?:operations|logistics|warehouse|inventory)\b/i,
+    'I tracked shipments and investigated late deliveries.',
+    ['Operations', 'Inventory', 'Scheduling'],
+  ],
+  [
+    /\b(?:recruiters?|human resources|HR|talent acquisition)\b/i,
+    'I coordinated interviews with hiring teams.',
+    ['Recruitment', 'Onboarding', 'Hiring teams'],
+  ],
+  [
+    /\b(?:teachers?|tutors?|instructors?|trainers?)\b/i,
+    'I prepared lessons and reviewed student work.',
+    ['Lessons', 'Feedback', 'Learning'],
+  ],
   [
     /\b(database|dba|sql)\b/i,
     'I reviewed slow queries and adjusted indexes for the reporting database.',
@@ -195,12 +243,23 @@ export const ideas: Record<string, string> = {
   'Who benefited': 'Who used your work, and what did it help them do?',
 };
 const tasks: Record<string, string[]> = {
+  Milestones: [
+    'Managed project schedules',
+    'Coordinated cross-functional teams',
+    'Monitored project budgets',
+    'Prepared project reports',
+    'Managed project risks',
+  ],
+  Reconciliation: ['Reconciled accounts', 'Reviewed vendor invoices', 'Prepared financial reports'],
+  Operations: ['Tracked shipments', 'Coordinated staff schedules', 'Checked inventory records'],
+  Recruitment: ['Reviewed job applications', 'Coordinated interviews', 'Organized onboarding sessions'],
+  Lessons: ['Prepared lesson materials', 'Assessed student progress', 'Delivered individual feedback'],
   Leads: ['Followed up with leads', 'Prepared sales quotes', 'Tracked customer orders'],
   'Query performance': ['Optimized SQL queries', 'Verified database backups', 'Reviewed access permissions'],
   Escalations: ['Answered customer questions', 'Resolved billing issues', 'Trained new agents'],
   Delivery: ['Built an API', 'Fixed application bugs', 'Wrote automated tests'],
   'User research': ['Interviewed users', 'Designed prototypes', 'Tested page accessibility'],
-  Audience: ['Planned marketing campaigns', 'Wrote email content', 'Analyzed campaign results'],
+  Audience: ['Developed marketing campaign plans', 'Wrote email content', 'Analyzed campaign results'],
   'Data sources': ['Cleaned datasets', 'Built dashboards', 'Prepared reports'],
   'Patient care': ['Monitored patients', 'Coordinated handoffs', 'Updated patient records'],
 };
@@ -214,7 +273,13 @@ export function taskOptions(title: string, cue: string) {
   return { choices, matched, ask, example: source.example };
 }
 
-export type Prompt = { entry: Finding; key: string; ask: string; hint: string; kind: 'detail' | 'method' | 'outcome' | 'task' };
+export type Prompt = {
+  entry: Finding;
+  key: string;
+  ask: string;
+  hint: string;
+  kind: 'detail' | 'method' | 'outcome' | 'task';
+};
 const result =
   /\b(?:reduced|cut|improved|increased|saved|grew|fell|dropped|rose|decreased|shortened|went from|resulted in|enabled|helped|allowed|led to)\b/i;
 const method = /\b(?:by \w+ing|using|through|automated|implemented|with (?:a|an|the))\b/i;
@@ -239,7 +304,14 @@ function questions(f: Finding, plan: Plan): Prompt[] {
   const hasMethod = method.test(line);
   let first = detail(f.question, f.hint);
   if (/^(What has actually|What .*completed)/.test(f.question)) return [first];
-  if (/\b(?:query|queries|sql|indexes|databases?|backup|backups)\b/i.test(line)) {
+  if (/\b(?:sales quotes?|quotations?|price quotes?)\b/i.test(line)) {
+    first = detail(
+      'What did you prepare quotes for?',
+      'Describe the product or service and who needed the quote. Leave out client names.',
+    );
+    technique.ask = 'How did you check pricing or customer requirements?';
+    impact.ask = 'How did the customer or sales team use the quote?';
+  } else if (/\b(?:query|queries|sql|indexes|databases?|backup|backups)\b/i.test(line)) {
     first = detail(
       'Which database or workload did you support?',
       'Name its purpose, size or users. Leave out private details.',
@@ -249,7 +321,10 @@ function questions(f: Finding, plan: Plan): Prompt[] {
       : 'What did you change in the database or queries?';
     impact.ask = 'What changed for users, reliability or response time?';
   } else if (/\b(?:support|trained|training|onboarding|agents|coached)\b/i.test(line)) {
-    first = detail('Who did you support or train?', 'Describe your role and the team or customers you worked with.');
+    first = detail(
+      'Who did you support or train?',
+      'Describe your role and the team or customers you worked with.',
+    );
     technique.ask = 'What did you put in place to help them?';
     impact.ask = 'What changed for the team or its customers?';
   } else if (f.area === 'projects') {
@@ -263,7 +338,12 @@ function questions(f: Finding, plan: Plan): Prompt[] {
   }
   if (!cautious.test(line)) {
     const topics = topicsFor(line);
-    if (plan.stage === 'lead' && /\b(?:coached|mentored|supervised|trained|managed|led|directed)\b[^.!?]*\b(?:team|employees|people|engineers|agents|staff|hires|analysts|developers|reps)\b/i.test(line)) {
+    if (
+      plan.stage === 'lead' &&
+      /\b(?:coached|mentored|supervised|trained|managed|led|directed)\b[^.!?]*\b(?:team|employees|people|engineers|agents|staff|hires|analysts|developers|reps)\b/i.test(
+        line,
+      )
+    ) {
       technique.ask = 'Which decision did you make, and what did the team deliver?';
       impact.ask = 'How did you check the team’s results?';
     } else if (plan.stage === 'graduate' && f.area === 'work') {
@@ -299,17 +379,23 @@ function questions(f: Finding, plan: Plan): Prompt[] {
 }
 export function interview(d: Draft, s: Signals, plan: Plan, manual = false) {
   const entries = findings(d, { ...s, priority: plan.priorities }, plan);
-  const weight = (f: Finding) => Math.max(0, ...topicsFor(f.text).map(topic => {
-    const need = plan.needs?.get(topic);
-    return need === 'required' ? 3 : need === 'responsibility' ? 2 : need === 'preferred' ? 1 : 0;
-  }));
-  entries.sort((a,b)=>weight(b)-weight(a));
-  const cues: Prompt[][] = manual ? entries
-    .filter((f) => f.area === 'work' && taskCue(f.text))
-    .map((entry) => {
-      const { ask, example } = taskOptions(d.jobs[entry.index].title, entry.text);
-      return [{ entry, kind: 'task', key: entry.id + '-task', ask, hint: 'Example — ' + example }];
-    }) : [];
+  const weight = (f: Finding) =>
+    Math.max(
+      0,
+      ...topicsFor(f.text).map((topic) => {
+        const need = plan.needs?.get(topic);
+        return need === 'required' ? 3 : need === 'responsibility' ? 2 : need === 'preferred' ? 1 : 0;
+      }),
+    );
+  entries.sort((a, b) => weight(b) - weight(a));
+  const cues: Prompt[][] = manual
+    ? entries
+        .filter((f) => f.area === 'work' && taskCue(f.text))
+        .map((entry) => {
+          const { ask, example } = taskOptions(d.jobs[entry.index].title, entry.text);
+          return [{ entry, kind: 'task', key: entry.id + '-task', ask, hint: 'Example — ' + example }];
+        })
+    : [];
   const groups = [...cues, ...entries.filter((f) => useful(f.text)).map((f) => questions(f, plan))];
   const asked = new Set<string>();
   const covered = new Set<string>();

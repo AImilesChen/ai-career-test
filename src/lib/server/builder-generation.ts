@@ -1,3 +1,4 @@
+import { applicationFocus, type RetryReason } from '../builder-paid';
 import { editorialBrief } from '../builder-editorial';
 import { plausibleClaim, coversEvidence } from './builder-claims';
 import { resolveReportProviderConfig, type ReportProviderEnvironment } from './report-provider';
@@ -10,9 +11,20 @@ const instructions = {
   Advanced:
     'Plan the document across roles before writing. Combine complementary lines within a block when their relationship is explicit. Prioritize strongest relevant evidence, remove repetition and use a distinctive evidence-led summary.',
 };
-export function generationRequest(input: GenerationInput, model: string) {
+const feedback: Record<RetryReason, string> = {
+  facts:
+    'Recheck source references, distinct responsibilities, exact figures, units and attribution. Keep unambiguous results as actual outcomes, not intentions.',
+  profile:
+    'Write a fresh profile grounded in the strongest work. Synthesize the skills, setting and contribution instead of copying an introduction or a bullet.',
+  relevance:
+    'Lead with the direct or transferable evidence in guidance.application. Cite the specific line that demonstrates it. Do not invent a job title.',
+  rewrite:
+    'Rebuild the substance of the experience bullets and profile. Clarify the method, business context or actual result, not only wording or order.',
+};
+export function generationRequest(input: GenerationInput, model: string, retry?: RetryReason) {
   const brief = input.whole ? editorialBrief(input) : undefined;
   const guidance = brief && {
+    application: applicationFocus(input),
     priority: brief.focusRefs,
     track: brief.track,
     targetEvidence: brief.groups.flatMap((group) => group.ranked.filter((r) => r.roleEvidence).map((r) => r.ref)),
@@ -34,6 +46,9 @@ export function generationRequest(input: GenerationInput, model: string) {
           ...(brief
             ? [
                 brief.instruction,
+                'Read guidance.application first. Use direct evidence if available. For a capabilityLed profile, connect transferable work to the target through the method, deliverable and audience. Never copy the target title as a credential. For example, customer records and sales quotes can demonstrate data quality and sales support, not campaign ownership, strategy or revenue growth.',
+                'When profileExpected, write a new profile and revise the work itself. Give the reader a coherent reason to consider this applicant. Prefer specific professional language to generic traits. Keep distinct outcomes easy to scan. A verified improvement from A to B must remain an achieved result, not a purpose such as "to raise". Preserve numbers and their meaning. Do not infer relationships from proximity.',
+                ...(retry ? ['One editorial revision: ' + feedback[retry]] : []),
                 'Treat this as a new application written from evidence. Choose a professional theme from the strongest demonstrated work for the target. Ranking and topics are optional hints. Use your judgment when the job and target conflict. If targetEvidence is present, build the opening around that work. Explain transferable strengths separately. Give relevant work priority over bigger unrelated numbers.',
                 'PROFILE: Write a distinctive introduction in natural industry language. Lead with demonstrated capabilities, then show the context, scope or result that sets this applicant apart. Let the evidence determine the length. Each line is one supported sentence. Avoid a catalogue of numbers or a repeat of experience bullets. Preserve unique qualifications. Omit a generic profile.',
                 'WORK: Rebuild each role around the contribution a hiring manager would care about. Describe the problem, action, technical or business method, and verified effect where available. Vary phrasing. Put a result first when that tells the story best. Each followUps group starts with the original action followed by the applicant’s own details about it. Write a coherent account in place of the shorthand. Do not repeat the generic action or assume neighboring activities caused that outcome. Keep shared credit explicit.',
@@ -326,18 +341,20 @@ export async function generateSections(
   input: GenerationInput,
   environment: ReportProviderEnvironment,
   fetcher: typeof fetch = fetch,
+  review?: { retry?: RetryReason; received?: boolean; timeout?: number },
 ): Promise<Revision[]> {
   try {
     const { apiBase, model, apiKey } = resolveReportProviderConfig(environment);
     const response = await fetcher(apiBase + '/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify(generationRequest(input, model)),
-      signal: AbortSignal.timeout(55000),
+      body: JSON.stringify(generationRequest(input, model, review?.retry)),
+      signal: AbortSignal.timeout(review?.timeout ?? 55000),
     });
     if (!response.ok) return [];
     const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const content = data.choices?.[0]?.message?.content;
+    if (review && typeof content === 'string' && content.trim()) review.received = true;
     return typeof content === 'string' ? parseGeneration(input, content) : [];
   } catch {
     return [];

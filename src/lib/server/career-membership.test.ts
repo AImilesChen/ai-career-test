@@ -707,11 +707,19 @@ it.each(['subscription','report'])('requires a meaningful rewrite before chargin
    expect(stub.mock.calls[0][0]).not.toHaveProperty('baseline');
    expect(await edits()).toBe(start);
    expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0);
-   stub.mockResolvedValue([{id:'job0',reason:'clarity',lines:['Screened vendor invoices for duplicate charges through spreadsheet checks in Excel.']}]);
+   expect(stub).toHaveBeenCalledTimes(2);
+   expect(stub.mock.calls[1][3]).toMatchObject({retry:'rewrite'});
+   // Weak first draft and successful retry must share one active reservation.
+   stub.mockResolvedValueOnce([{...before[0],reason:'clarity'}])
+    .mockImplementationOnce(async()=>{
+     expect(sql.prepare('SELECT count(*) AS n FROM builder_edits WHERE complete=0').get()?.n).toBe(1);
+     return [{id:'job0',reason:'clarity',lines:['Screened vendor invoices for duplicate charges through spreadsheet checks in Excel.']}];
+    });
    expect((await postBuilder(req)).status).toBe(200);
    expect((await postBuilder(req)).status).toBe(409);
    expect(await edits()).toBe(start-1);
-   expect(stub).toHaveBeenCalledTimes(2);
+   expect(stub).toHaveBeenCalledTimes(4);
+   expect(sql.prepare('SELECT count(*) AS n FROM builder_edits WHERE complete=1').get()?.n).toBe(1);
  }finally{stub.mockRestore()}
 })
 it('protects a full resume rewrite with the existing reservation, consent and replay checks',async()=>{

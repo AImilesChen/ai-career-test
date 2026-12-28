@@ -16,6 +16,7 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
         const topics = topicsFor(line);
         const ref = b.id + ':' + i;
         const programming = /\b(?:bugs?|defects?|debug\w*)\b/i.test(line);
+        const quote = /\b(?:quotes?|quotations?)\b/i.test(line);
         const specific =
           programming && /\b(?:software|developer|programmer|frontend|backend|devops)\b/i.test(d.role);
         const relevant = specific || topics.some((t) => target.includes(t));
@@ -28,6 +29,10 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
                 const detail = b.lines[Number(key.split(':')[1])];
                 if (!detail) return false;
                 // An answer about an unrelated task should not hide a missing technical example.
+                if (quote)
+                  return /\b(quot\w*|pric\w*|discounts?|estimates?|terms|proposals?|customer requirements)\b/i.test(
+                    detail,
+                  );
                 const related = topicsFor(detail);
                 return (
                   !programming ||
@@ -54,7 +59,9 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
           line,
           id: b.id,
           programming,
+          quote,
           score:
+            Number(quote && /\b(?:marketing|sales|commercial|business development)\b/i.test(d.role)) * 6 +
             Number(relevant) * 8 +
             Number(jobMatch) * 4 +
             Number(line.length < 42) * 2 +
@@ -71,23 +78,28 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
   const context = project
     ? projects[index].header[0]
     : [d.jobs[index].title, d.jobs[index].company].filter(Boolean).join(' · ');
-  const [question, hint] = programming
-    ? ['What did you fix, and how did you check it?', 'Name the feature, the problem and how you tested the fix.']
-    : /\b(?:cleaned|validated|standardized|deduplicated|datasets?)\b/i.test(line)
+  const [question, hint] = candidate.quote
+    ? ['What went into your sales quotes?', 'For example, which customer needs or price terms did you check?']
+    : programming
       ? [
-          'What data did you work on, and what improved?',
-          'Mention a tool, an error you fixed or who used the data.',
+          'What did you fix, and how did you check it?',
+          'Name the feature, the problem and how you tested the fix.',
         ]
-      : /\b(?:reports?|dashboards?|forecast\w*)\b/i.test(line)
+      : /\b(?:cleaned|validated|standardized|deduplicated|datasets?)\b/i.test(line)
         ? [
-            'Who used your work, and what decision did it help them make?',
-            'Describe one report and how someone used it.',
+            'What data did you work on, and what improved?',
+            'Mention a tool, an error you fixed or who used the data.',
           ]
-        : /\b(?:clients?|customers?|tickets?|sales)\b/i.test(line)
-          ? ['What did you help a customer do?', 'Describe one need, your action and the outcome.']
-          : project
-            ? ['What did you build or test yourself?', 'Describe your part and what you learned from testing.']
-            : ['How did you do this work, and what changed?', 'One example is enough. Numbers are optional.'];
+        : /\b(?:reports?|dashboards?|forecast\w*)\b/i.test(line)
+          ? [
+              'Who used your work, and what decision did it help them make?',
+              'Describe one report and how someone used it.',
+            ]
+          : /\b(?:clients?|customers?|tickets?|sales)\b/i.test(line)
+            ? ['What did you help a customer do?', 'Describe one need, your action and the outcome.']
+            : project
+              ? ['What did you build or test yourself?', 'Describe your part and what you learned from testing.']
+              : ['How did you do this work, and what changed?', 'One example is enough. Numbers are optional.'];
   return {
     project,
     index,
@@ -96,6 +108,9 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
     line,
     question,
     hint,
+    choices: candidate.quote
+      ? ['Checked customer requirements', 'Verified prices', 'Compared discount options', 'Reviewed payment terms']
+      : [],
     context: context || (project ? 'Project ' : 'Role ') + (index + 1),
   };
 }

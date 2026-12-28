@@ -11,7 +11,8 @@ import {
 } from '@/lib/server/journey';
 import { assertResumeCsrf } from '@/lib/server/journey-resume';
 import { generateSections } from '@/lib/server/builder-generation';
-import { readComparison, meaningfulRewrite, type Comparison } from '@/lib/builder-improvement';
+import { reviewPaidDraft } from '@/lib/builder-paid';
+import { readComparison, type Comparison } from '@/lib/builder-improvement';
 import { cleanInput, type GenerationInput } from '@/lib/builder-generation';
 import { generateResumePolish } from '@/lib/server/resume-polish';
 import { basic, plain, readDraft, type Saved } from '@/lib/builder-model';
@@ -210,10 +211,23 @@ async function handle(req: Request) {
     try {
       let output;
       if (input) {
-        const revisions = await generateSections(input, env());
+        const started = Date.now();
+        const attempt = { received: false };
+        let revisions = await generateSections(input, env(), fetch, attempt);
+        if (baseline) {
+          let reason = reviewPaidDraft(input, revisions, baseline);
+          const remaining = 85000 - (Date.now() - started);
+          // One editorial retry, same reservation. Never retry transport errors or a cancelled request.
+          if (reason && (revisions.length || attempt.received) && remaining >= 10000 && !req.signal.aborted) {
+            revisions = await generateSections(input, env(), fetch, {
+              retry: reason,
+              timeout: Math.min(remaining, 55000),
+            });
+            reason = reviewPaidDraft(input, revisions, baseline);
+          }
+          if (reason) return error(reason === 'facts' ? 'NO_CHANGE' : 'TOO_SIMILAR', 422);
+        }
         if (!revisions.length) return error('NO_CHANGE', 422);
-        // Reject low-value changes before the reservation becomes a spent edit.
-        if (baseline && !meaningfulRewrite(input, revisions, baseline)) return error('TOO_SIMILAR', 422);
         output = { revisions };
       } else {
         const [result] = await generateResumePolish(evidence, env());

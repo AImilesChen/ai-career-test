@@ -43,7 +43,9 @@ export async function renderResume(
     const step = roomy
       ? size * 1.6
       : Math.max(size * 1.32, t.lineHeight + 2 + Math.max(0, tweak) * 2 - tight * 4.5);
-    const sectionGap = t.headingGap + (roomy ? 16 : 9) - tight * 17;
+    const sectionGap = styled
+      ? Math.max(8, Math.min(t.headingGap + (roomy ? 9 : 4), roomy ? 26 : 20) - tight * 12)
+      : t.headingGap + 9 - tight * 17;
     const headingLead = (roomy ? 23 : 19) - tight * 6;
     let page: PDFPage,
       y = t.top;
@@ -176,13 +178,13 @@ export async function renderResume(
       fits(d.name, 30, true) <= w &&
       fits(d.role, 14, true) <= w;
     if (band) {
-      y = 741;
+      y = 750;
       const tech = d.theme === 'tech';
-      rect(0, d.role ? 696 : 719, 612, d.role ? 96 : 73, tech ? [0.055, 0.16, 0.26] : t.accent);
-      if (tech) rect(0, d.role ? 696 : 719, 612, 3, [0.1, 0.63, 0.61]);
+      rect(0, d.role ? 708 : 731, 612, d.role ? 84 : 61, tech ? [0.055, 0.16, 0.26] : t.accent);
+      if (tech) rect(0, d.role ? 708 : 731, 612, 3, [0.1, 0.63, 0.61]);
       line(d.name, true, 30, [1, 1, 1], 26);
       line(d.role, true, 14, tech ? [0.62, 0.91, 0.89] : [1, 1, 1], 17);
-      y = d.role ? 674 : 697;
+      y = d.role ? 686 : 709;
     } else {
       line(d.name, true, styled ? 29 : 27, styled ? t.accent : t.body, styled ? 31 : 30, center);
       line(d.role, true, 14, t.accent, 21, center);
@@ -240,11 +242,19 @@ export async function renderResume(
           line(rows.join('\n'));
         }
       } else if (styled && k === 'skills') {
-        for (const skill of d.skills.split('\n')) {
-          const row = skill.match(/^([^:]{2,36}:)\s+(.+)$/);
-          if (row && fits(row[1], size, true) < 145 && fits(row[2], size) <= w - 151) {
+        const skills = d.skills
+          .split('\n')
+          .map((skill) => ({ skill, row: skill.match(/^([^:]{2,36}:)\s+(.+)$/) }));
+        const indent = Math.min(
+          151,
+          Math.max(90, ...skills.map(({ row }) => (row ? fits(row[1], size, true) + 16 : 0))),
+        );
+        for (const { skill, row } of skills) {
+          if (row && fits(row[1], size, true) <= indent - 6) {
+            const count = wrap(row[2], size, false, indent).length;
+            if (y < m + step * (count <= 5 ? count - 1 : 1)) next();
             line(row[1], true, size, t.body, 0);
-            line(row[2], false, size, t.body, step, false, 151);
+            line(row[2], false, size, t.body, step, false, indent);
           } else line(skill);
           if (skill.trim()) y -= 2 * (1 - tight);
         }

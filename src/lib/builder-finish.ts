@@ -59,7 +59,10 @@ export function finishOptions(d: Draft, stage: Stage, focus: string[], premium: 
     : grouped;
   const base: Draft = {
     ...d,
-    skills,
+    skills:
+      categories.size > 1 && [...categories.values()].every((items) => items.length === 1)
+        ? [...categories.values()].flat().join(', ')
+        : skills,
     spacing: 'standard',
     scale: 0,
     inset: 45,

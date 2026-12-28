@@ -425,7 +425,7 @@ export function Polish({
                     </div>
                     <Field
                       title={prompt.question + ' (optional)'}
-                      placeholder={prompt.hint}
+                      placeholder={prompt.hint || undefined}
                       rows={3}
                       maxLength={600}
                       v={detail}
@@ -434,6 +434,27 @@ export function Polish({
                         setError('');
                       }}
                     />
+                    {prompt.choices.length > 0 && (
+                      <div className="taskPicks">
+                        {prompt.choices.map((choice) => (
+                          <Action
+                            key={choice}
+                            disabled={
+                              detail.toLowerCase().includes(choice.toLowerCase()) ||
+                              detail.length + choice.length + 2 > 600
+                            }
+                            onClick={() => {
+                              setDetail(
+                                [detail.trim().replace(/[.]$/, ''), choice].filter(Boolean).join('. ') + '.',
+                              );
+                              setError('');
+                            }}
+                          >
+                            {choice}
+                          </Action>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="rewriteGoal">

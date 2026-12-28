@@ -10,9 +10,9 @@ import {
   type JourneyDb,
 } from '@/lib/server/journey';
 import { assertResumeCsrf } from '@/lib/server/journey-resume';
-import { generateSections } from '@/lib/server/builder-generation';
+import { generateSections, type WritingAttempt } from '@/lib/server/builder-generation';
 import { reviewPaidDraft } from '@/lib/builder-paid';
-import { readComparison, type Comparison } from '@/lib/builder-improvement';
+import { meaningfulRewrite, readComparison, type Comparison } from '@/lib/builder-improvement';
 import { cleanInput, type GenerationInput } from '@/lib/builder-generation';
 import { generateResumePolish } from '@/lib/server/resume-polish';
 import { basic, plain, readDraft, type Saved } from '@/lib/builder-model';
@@ -212,20 +212,34 @@ async function handle(req: Request) {
       let output;
       if (input) {
         const started = Date.now();
-        const attempt = { received: false };
+        const attempt: WritingAttempt = { received: false };
         let revisions = await generateSections(input, env(), fetch, attempt);
         if (baseline) {
-          let reason = reviewPaidDraft(input, revisions, baseline);
+          let reason = attempt.incomplete ? 'facts' as const : reviewPaidDraft(input, revisions, baseline);
           const remaining = 85000 - (Date.now() - started);
-          // One editorial retry, same reservation. Never retry transport errors or a cancelled request.
+          const approvedWork = revisions.filter(item =>
+            item.id !== 'summary' && meaningfulRewrite(input!, [item], baseline!));
+          // Keep the original evidence for citation checks, but don't ask the writer
+          // to rewrite accepted work just because the opening needs another pass.
+          const profileOnly = approvedWork.length > 0 && (reason === 'profile' || reason === 'relevance');
+          let last = attempt;
           if (reason && (revisions.length || attempt.received) && remaining >= 10000 && !req.signal.aborted) {
-            revisions = await generateSections(input, env(), fetch, {
-              retry: reason,
-              timeout: Math.min(remaining, 55000),
-            });
-            reason = reviewPaidDraft(input, revisions, baseline);
+            last = { retry: reason, profileOnly, timeout: Math.min(remaining, 55000) };
+            const retry = await generateSections(input, env(), fetch, last);
+            const fixed = new Set(approvedWork.map(item => item.id));
+            revisions = [...approvedWork, ...retry.filter(item => !fixed.has(item.id))];
+            reason = last.incomplete || (attempt.incomplete && !retry.length) ? 'facts' : reviewPaidDraft(input, revisions, baseline);
           }
-          if (reason) return error(reason === 'facts' ? 'NO_CHANGE' : 'TOO_SIMILAR', 422);
+          if (revisions.reduce((n, row) => n + row.lines.join('\n').length, 0) > 22000) reason = 'facts';
+          if (req.signal.aborted) return error('WRITER_UNAVAILABLE', 503);
+          if (reason) {
+            const code = last.unavailable || last.invalidResponse ? 'WRITER_UNAVAILABLE' :
+              reason === 'facts' ? 'NO_CHANGE' : reason === 'profile' ? 'PROFILE_INCOMPLETE' :
+              reason === 'relevance' ? 'ROLE_EVIDENCE' : 'TOO_SIMILAR';
+            const preview = revisions.filter(item =>
+              item.id !== 'summary' && meaningfulRewrite(input!, [item], baseline!));
+            return journeyResponse({error: {code}, preview}, code === 'WRITER_UNAVAILABLE' ? 503 : 422);
+          }
         }
         if (!revisions.length) return error('NO_CHANGE', 422);
         output = { revisions };

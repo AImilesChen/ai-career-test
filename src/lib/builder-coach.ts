@@ -849,7 +849,7 @@ export function localReview(
     .split('\n')
     .map((v) => (level !== 'Conservative' && /^[•*-] /.test(v) ? '• ' + bullet(v) : v))
     .join('\n');
-  version.education = credentials(filled.education);
+  version.education = filled.educationEntries ? filled.education : credentials(filled.education);
   version.skills =
     level === 'Conservative'
       ? filled.skills

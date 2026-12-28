@@ -13,13 +13,8 @@ const skills: [RegExp, string[]][] = [
   [/\b(product|project|manager\w*|lead)\b/i, ['Project management', 'Team leadership', 'Agile', 'Scrum', 'Jira', 'Product management', 'Coaching', 'Mentoring']],
   [/./, ['Excel', 'Communication', 'Scheduling', 'Google Sheets', 'Training', 'Teamwork', 'Public speaking', 'Microsoft Word', 'PowerPoint']],
 ];
-const degrees = [
-  'High school diploma', 'Associate degree', 'Bachelor of Arts', 'Bachelor of Science',
-  'Bachelor of Engineering', 'Master of Arts', 'Master of Science', 'MBA', 'PhD',
-];
-
 type Props = {
-  field: 'education' | 'skills';
+  field: 'skills';
   value: string;
   role: string;
   change: (value: string) => void;
@@ -31,10 +26,9 @@ export function ResumeChoices({ field, value, role, change, editing, error }: Pr
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const id = useId();
-  const education = field === 'education';
-  const label = education ? 'Education' : 'Skills';
-  const selected = value.toLowerCase().split(/[,;|•:\n]/).map((v) => v.trim());
+  const label = 'Skills';
   const related = skills.find(([pattern]) => pattern.test(role)) || skills[skills.length - 1];
+  const selected = value.toLowerCase().split(/[,;|•\n]/).map(s => s.trim());
   const choices = Array.from(new Set([...related[1], ...skills.flatMap(([, terms]) => terms)]))
     .filter((skill) => !selected.includes(skill.toLowerCase()) && skill.toLowerCase().includes(search.trim().toLowerCase()));
   function add(skill: string) {
@@ -47,23 +41,10 @@ export function ResumeChoices({ field, value, role, change, editing, error }: Pr
     <div className="resumeChoices">
       <div className="choiceHeading">
         {!editing && <label htmlFor={id}>{label}</label>}
-        {education ? (
-          <select
-            aria-label="Add degree"
-            value=""
-            onChange={(e) => {
-              if (e.target.value) change([value.trimEnd(), e.target.value].filter(Boolean).join('\n'));
-            }}
-          >
-            <option value="">Add degree</option>
-            {degrees.map((degree) => <option key={degree}>{degree}</option>)}
-          </select>
-        ) : (
           <button type="button" className="text" aria-expanded={open} aria-controls={id + '-list'}
             onClick={() => { setOpen(!open); setSearch(''); }}>
             {open ? 'Done' : 'Browse skills'}
           </button>
-        )}
       </div>
       <textarea
         id={id}
@@ -73,14 +54,10 @@ export function ResumeChoices({ field, value, role, change, editing, error }: Pr
         aria-label={label}
         rows={editing ? 5 : 2}
         value={value}
-        placeholder={education ? 'Degree, school and year' : 'Choose below or enter your own skills'}
+        placeholder="Choose below or enter your own skills"
         onChange={(e) => change(e.target.value)}
       />
       {error && <span id={id + '-error'} role="alert" className="error">{error}</span>}
-      {education && !error && /^\S+$/.test(value.trim()) && (
-        <small>For a complete entry, add the school name, degree and field of study if applicable.</small>
-      )}
-      {!education && (
         <div id={id + '-list'}>
           {open && (
             <input type="search" aria-label="Search skills" placeholder="Search skills" value={search}
@@ -93,7 +70,6 @@ export function ResumeChoices({ field, value, role, change, editing, error }: Pr
             {open && !choices.length && <p>Enter your own skill in the Skills field.</p>}
           </div>
         </div>
-      )}
     </div>
   );
 }

@@ -5,7 +5,17 @@ import { projectBlocks } from './builder-path';
 
 // The user can supply one missing detail, or generate straight away. Inspect
 // individual contributions, including short ones inside otherwise rich roles.
-export function detailPrompt(d: Draft, posting = '', followUps: string[][] = []) {
+const stockTask = /\b(inventory|stock|shipments?|warehous\w*|skus?|cycle counts?)\b/i;
+export function relatedAnswers(d: Draft, groups: string[][]) {
+  const { blocks } = writingBlocks(d);
+  const lines = new Map(blocks.flatMap(b => b.lines.map((text, i) => [b.id + ':' + i, text] as const)));
+  return groups.map(([first, ...others]) => {
+    if (!stockTask.test(lines.get(first) || '')) return [first, ...others];
+    return [first, ...others.filter(ref => /\b(inventory|stock|shipments?|warehous\w*|skus?|counts?|discrepanc\w*|quantities|shortages?|physical|reconcil\w*)\b/i.test(lines.get(ref) || ''))];
+  }).filter(group => group.length > 1);
+}
+export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [], selectedRef?: string) {
+  followUps = relatedAnswers(d, followUps);
   const { blocks, projects } = writingBlocks(d);
   const needs = analyzePosting(posting).needs;
   const target = topicsFor(d.role);
@@ -43,7 +53,7 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
                 );
               })),
         );
-        if (
+        if (selectedRef ? ref !== selectedRef : (
           answered ||
           !demonstratedAction(line) ||
           line.length > 125 ||
@@ -51,9 +61,8 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
             line,
           ) ||
           (line.length > 63 && /\b(?:using|through|with|for|by|across)\b/i.test(line))
-        )
-          return;
-        if (b.lines.length > 1 && !relevant && !jobMatch && line.length > 54) return;
+        )) return;
+        if (!selectedRef && b.lines.length > 1 && !relevant && !jobMatch && line.length > 54) return;
         return {
           ref,
           line,
@@ -78,7 +87,9 @@ export function detailPrompt(d: Draft, posting = '', followUps: string[][] = [])
   const context = project
     ? projects[index].header[0]
     : [d.jobs[index].title, d.jobs[index].company].filter(Boolean).join(' · ');
-  const [question, hint] = candidate.quote
+  const [question, hint] = stockTask.test(line)
+    ? ['How did you check inventory and handle discrepancies?', 'What did you compare the records with? What did you do if the counts differed?']
+    : candidate.quote
     ? ['What went into your sales quotes?', 'For example, which customer needs or price terms did you check?']
     : programming
       ? [

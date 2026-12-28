@@ -21,6 +21,7 @@ import catalog from '@/lib/occupation-index.json';
 import { type Engine } from './local';
 import { Action, Setting, Field, Preview, usePaper, Modal } from './StudioControls';
 import { StartPanel } from './StartPanel';
+import { EducationFields } from './EducationFields';
 import { ResumeChoices } from './ResumeChoices';
 import { Work, TaskPicks } from './Work';
 type Props = {
@@ -427,19 +428,11 @@ export function Setup({
           )
         )}
         <div className="qualifications">
-          {(['skills', 'education'] as const).map((field) => (
-            <ResumeChoices
-              key={field}
-              field={field}
-              error={inline(field)}
-              value={base[field]}
-              role={base.jobs.find((job) => job.title.trim())?.title || role}
-              change={(value) => {
-                setError('');
-                setBase({ ...base, [field]: value });
-              }}
-            />
-          ))}
+          <ResumeChoices field="skills" error={inline('skills')} value={base.skills}
+            role={base.jobs.find((job) => job.title.trim())?.title || role}
+            change={skills => { setError(''); setBase({ ...base, skills }); }} />
+          <EducationFields error={inline('education')} draft={base}
+            change={values => { setError(''); setBase({ ...base, ...values }); }} />
         </div>
       </>
     ) : step === 'goal' ? (

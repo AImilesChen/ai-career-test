@@ -801,3 +801,24 @@ it('only exposes a live saved role to its owner through the new builder',async()
  sql.exec("UPDATE journey_targets SET delete_at='2020-01-01'");
  expect((await get()).status).toBe(404);
 });
+
+it('retains a verified work rewrite on a profile retry, bills only a completed result',async()=>{
+ setupBuilder();
+ pending(); await settlePeriod(sub,invoice(),'pi_1');
+ const blocks=[{id:'job0',lines:['Checked inventory records.','Compared warehouse counts with records in Excel.']}];
+ const input={mode:'Advanced',whole:true,target:'Operations Manager',focus:[],blocks};
+ const req={...editRequest('subscription'),action:'generate',account:'u',input,baseline:comparison([...blocks,{id:'summary',lines:['Operations manager.']}])};
+ const work={id:'job0',reason:'clarity',lines:['Reconciled warehouse inventory records against physical counts in Excel.']};
+ const profile={id:'summary',reason:'profile',lines:['Inventory reconciliation experience includes reviewing warehouse counts in Excel.'],refs:['job0:0','job0:1']};
+ const stub=vi.spyOn(writer,'generateSections').mockResolvedValueOnce([work]).mockResolvedValueOnce([]);
+ try {
+   const first=await postBuilder(req);
+   expect(await first.json()).toMatchObject({error:{code:'PROFILE_INCOMPLETE'},preview:[work]});
+   expect(stub.mock.calls[1][3]).toMatchObject({profileOnly:true});
+   expect((await (await builderInfo()).json()).edits).toBe(20);
+   stub.mockResolvedValueOnce([work]).mockResolvedValueOnce([profile]);
+   const next=await postBuilder({...req,id:crypto.randomUUID()});
+   expect(await next.json()).toMatchObject({revisions:[work,profile]});
+   expect((await (await builderInfo()).json()).edits).toBe(19);
+ } finally {stub.mockRestore()}
+});

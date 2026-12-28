@@ -140,6 +140,16 @@ export function plausibleClaim(source: string, after: string, target = '') {
   const a = amounts(source),
     b = amounts(after);
   if (!containsAll(a, b)) return false;
+  // An inventory task and unrelated sales figures can share a role and refs.
+  // Check the metric against the actual inventory sentence, not the whole role.
+  const inventory = /\b(?:inventory|stock|warehouse|skus?)\b/i;
+  const statements = (text: string) => text.split(/(?<=[.!?;])\s+/);
+  if (b.length && inventory.test(after) && /\b(?:sales|customer|reporting)\b/i.test(source)) {
+    const supported = statements(source).filter(line => inventory.test(line)).flatMap(amounts);
+    for (const line of statements(after)) {
+      if (inventory.test(line) && !containsAll(supported, amounts(line))) return false;
+    }
+  }
   for (const range of source.matchAll(/\bfrom\s+(\d[\d,.]*%?)\s+to\s+(\d[\d,.]*%?)/gi)) {
     if (
       b.some((x) => x.startsWith(range[1] + '|') || x.startsWith(range[2] + '|')) &&

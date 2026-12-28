@@ -21,7 +21,7 @@ const feedback: Record<RetryReason, string> = {
   rewrite:
     'Rebuild the substance of the experience bullets and profile. Clarify the method, business context or actual result, not only wording or order.',
 };
-export function generationRequest(input: GenerationInput, model: string, retry?: RetryReason) {
+export function generationRequest(input: GenerationInput, model: string, retry?: RetryReason, profileOnly = false) {
   const brief = input.whole ? editorialBrief(input) : undefined;
   const guidance = brief && {
     application: applicationFocus(input),
@@ -70,7 +70,7 @@ export function generationRequest(input: GenerationInput, model: string, retry?:
           }[input.stage || 'professional'],
           'Before drafting, choose a coherent professional focus. Use the supplied facts to distinguish strengths from aspirations. Tie each result to its own action. Do not promote assistance to leadership, estimates to actuals or a tool list to demonstrated experience. Avoid generic adjectives, repeated intros and unverified superlatives.',
           'Return JSON only: {"sections":[{"id":"job0","reason":"impact","lines":[{"text":"...","refs":["job0:0"]}]}]}. Index source lines from zero. Reasons are impact, relevance, clarity, project, profile.',
-          brief
+          profileOnly ? 'Only return the corrected summary section. The work sections have already passed review. Use their source references as evidence, without emitting those sections.' : brief
             ? 'Return each supplied job or project block once. Keep its own references and preserve important distinct claims. Do not mix roles.'
             : 'Return each job and project block exactly once, keeping every source line represented exactly once within its own block. Never combine employers or projects. Preserve all metrics and units in their original relationships. Preserve qualifiers, negation, scope, tense and contribution level. Keep unchanged text when already strong.',
           'Make each bullet a concrete account of action, tools, audience and outcome where supplied. On projects connect the artifact, observations, design decisions and later test results while distinguishing them. Do not imply causality, improvement or leadership that was not reported.',
@@ -211,7 +211,10 @@ function canonical(text: string) {
     .join(' ');
 }
 export function parseGeneration(input: GenerationInput, content: string): Revision[] {
-  const sections = JSON.parse(content).sections;
+  return validateSections(input, JSON.parse(content).sections);
+}
+
+function validateSections(input: GenerationInput, sections: unknown, single = false): Revision[] {
   if (!Array.isArray(sections) || sections.length > input.blocks.length + 1) return [];
   const sources = new Map(input.blocks.flatMap((b) => b.lines.map((x, i) => [b.id + ':' + i, x] as const)));
 
@@ -317,7 +320,7 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
       result.push({ id, lines: out, reason: reasons.get(reason)!, refs: [...citations] });
   }
   if (result.reduce((n, r) => n + r.lines.join('\n').length, 0) > 22000) return [];
-  if (input.blocks.some((b) => b.id !== 'summary' && !seen.has(b.id))) return [];
+  if (!single && input.blocks.some((b) => b.id !== 'summary' && !seen.has(b.id))) return [];
   if (input.whole) {
     // Reordering, punctuation and casing alone do not justify a paid edit.
     const key = (s: string) =>
@@ -337,26 +340,106 @@ export function parseGeneration(input: GenerationInput, content: string): Revisi
   }
   return result;
 }
+export type WritingAttempt = {
+  retry?: RetryReason; received?: boolean; timeout?: number; profileOnly?: boolean;
+  unavailable?: boolean; invalidResponse?: boolean; incomplete?: boolean;
+};
+
+// If the batch failed, isolate mistakes. A split or merged achievement is one
+// unit: reverting just one of its lines could duplicate a number or lose a fact.
+function recoverWork(input: GenerationInput, section: {id: string; lines: unknown[]; reason: string}) {
+  const block = input.blocks.find(b => b.id === section.id);
+  if (!block || !reasons.has(section.reason) || section.lines.length > 180) return [];
+  const refs = block.lines.map((_, i) => block.id + ':' + i);
+  const known = new Set(refs);
+  const rows = section.lines as {text: string; refs: string[]}[];
+  if (rows.some(row => !row || !Array.isArray(row.refs) || !row.refs.length ||
+    row.refs.length > refs.length || row.refs.some(ref => !known.has(ref)))) return [];
+  const rejected = new Set<string>();
+  const held = input.targetRoles?.includes(block.id);
+  for (const row of rows) {
+    const evidence = row.refs.map(ref => block.lines[refs.indexOf(ref)]).join(' ');
+    if (typeof row.text !== 'string' || row.text.length > 3200 || /[\r\n@<>•[\]{}]|https?:|www\.|^\s*[-*]/i.test(row.text)
+        || !plausibleClaim(evidence, row.text, held ? '' : input.target)) {
+      row.refs.forEach(ref => rejected.add(ref));
+    }
+  }
+  let count;
+  do {
+    count = rejected.size;
+    for (const row of rows) if (row.refs.some(ref => rejected.has(ref))) row.refs.forEach(ref => rejected.add(ref));
+  } while (count !== rejected.size);
+  const kept = rows.filter(row => !row.refs.some(ref => rejected.has(ref)));
+  const used = new Set(kept.flatMap(row => row.refs));
+  if (!used.size) return [];
+  for (const [index, ref] of refs.entries()) {
+    if (!used.has(ref)) kept.push({text: block.lines[index], refs: [ref]});
+  }
+  // Re-run every original fact, citation, coverage and formatting check.
+  return validateSections(input, [{...section, lines: kept}], true);
+}
+
+export function readWritingResult(input: GenerationInput, content: string, attempt: WritingAttempt) {
+  const sections = JSON.parse(content)?.sections;
+  if (!Array.isArray(sections) || sections.length > input.blocks.length + 1) {
+    attempt.invalidResponse = true;
+    return [];
+  }
+  if (attempt.profileOnly)
+    return validateSections(input, sections.filter(s => s?.id === 'summary'), true);
+  const valid = validateSections(input, sections);
+  if (!input.whole || valid.length || !sections.length) return valid;
+  const recovered: Revision[] = [];
+  const covered = new Set<string>();
+  for (const section of sections) {
+    if (!section || !Array.isArray(section.lines) || sections.filter(s => s?.id === section.id).length !== 1) continue;
+    const part = validateSections(input, [section], true);
+    if (part.length) {
+      recovered.push(...part);
+      covered.add(section.id);
+    } else if (section.id !== 'summary') {
+      const repaired = recoverWork(input, section);
+      recovered.push(...repaired);
+      if (repaired.length) covered.add(section.id);
+    }
+  }
+  // Missing roles can be previewed alongside valid work but never billed as a full rewrite.
+  attempt.incomplete = input.blocks.some(block => block.id !== 'summary' && !covered.has(block.id));
+  if (recovered.reduce((sum, item) => sum + item.lines.join('\n').length, 0) > 22000) return [];
+  return recovered;
+}
+
 export async function generateSections(
   input: GenerationInput,
   environment: ReportProviderEnvironment,
   fetcher: typeof fetch = fetch,
-  review?: { retry?: RetryReason; received?: boolean; timeout?: number },
+  review?: WritingAttempt,
 ): Promise<Revision[]> {
   try {
     const { apiBase, model, apiKey } = resolveReportProviderConfig(environment);
     const response = await fetcher(apiBase + '/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify(generationRequest(input, model, review?.retry)),
+      body: JSON.stringify(generationRequest(input, model, review?.retry, review?.profileOnly)),
       signal: AbortSignal.timeout(review?.timeout ?? 55000),
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      if (review) review.unavailable = true;
+      return [];
+    }
     const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const content = data.choices?.[0]?.message?.content;
     if (review && typeof content === 'string' && content.trim()) review.received = true;
-    return typeof content === 'string' ? parseGeneration(input, content) : [];
+    if (typeof content !== 'string' || !content.trim()) {
+      if (review) review.invalidResponse = true;
+      return [];
+    }
+    return review && input.whole ? readWritingResult(input, content, review) : parseGeneration(input, content);
   } catch {
+    if (review) {
+      if (review.received) review.invalidResponse = true;
+      else review.unavailable = true;
+    }
     return [];
   }
 }

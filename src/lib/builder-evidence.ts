@@ -297,7 +297,7 @@ export function organizeSections(d: Draft, stage: Stage, anchors: Anchor[], bloc
               : 'experience'
             : 'experience';
   // Use the existing degree/school layout only for unambiguous, supplied pairs.
-  const education = d.education
+  const education = d.educationEntries ? d.education : d.education
     .split('\n')
     .map((line) =>
       /^(?:BSc|BA|BS|BBA|MSc|MA|MS|MBA|PhD|Bachelor\b|Master\b|Associate\b|Doctor\b)[^|]*?\s[–—]\s[^|]*\b(?:university|college|institute|school)\b/i.test(

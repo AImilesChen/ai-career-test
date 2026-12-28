@@ -1,13 +1,13 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { answerRefs } from '@/lib/builder-material';
 import type { Generated } from '@/lib/builder-studio';
 import { declaredSkills } from '@/lib/builder-content';
 import { organizeSections, writingEvidence } from '@/lib/builder-evidence';
-import { cleanInput, outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
+import { WritingFeedback, cleanInput, outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
 import { noSignals } from '@/lib/builder-guide';
 import { plain, readDraft, type Access, type Draft } from '@/lib/builder-model';
 import { comparison } from '@/lib/builder-improvement';
-import { detailPrompt, linkDetail, withDetails } from '@/lib/builder-versions';
+import { relatedAnswers, detailPrompt, linkDetail, withDetails } from '@/lib/builder-versions';
 import { fitResume } from '@/lib/builder-finish';
 import type { Engine } from './local';
 import type { Stage } from '@/lib/builder-strategy';
@@ -52,13 +52,28 @@ export function Polish({
   const { access, writer, signedIn, loading } = tools;
   const whole = scope === 'all';
   const [original] = useState(d);
+  const currentDraft = useRef<Draft | null>(d);
+  useLayoutEffect(() => {
+    currentDraft.current = d;
+    return () => { currentDraft.current = null; };
+  }, [d]);
   const [sourceDraft] = useState(whole && material ? material : d);
-  const [prompt] = useState(() =>
-    whole
-      ? detailPrompt(sourceDraft, posting, answerRefs(writingBlocks(sourceDraft).blocks, originalAnswers))
-      : undefined,
-  );
-  const [detail, setDetail] = useState('');
+  const [sourceBlocks] = useState(() => writingBlocks(sourceDraft).blocks);
+  const [initialPrompt] = useState(() => whole
+    ? detailPrompt(sourceDraft, posting, answerRefs(sourceBlocks, originalAnswers))
+    : undefined);
+  const [feedback, setFeedback] = useState<WritingFeedback>();
+  const [selectedRef, setSelectedRef] = useState('');
+  const retryOptions = feedback && feedback.code !== 'WRITER_UNAVAILABLE'
+    ? sourceBlocks.filter(b => b.id !== 'summary').flatMap(b => b.lines.map((line, i) => ({ line, ref:b.id + ':' + i })))
+    : [];
+  const ref = selectedRef || initialPrompt?.ref || retryOptions[0]?.ref;
+  const prompt = ref && ref !== initialPrompt?.ref ? detailPrompt(sourceDraft, posting, [], ref) : initialPrompt;
+  const [details, setDetails] = useState<Record<string,string>>({});
+  const detail = ref ? details[ref] || '' : '';
+  const setDetail = (value: string) => {
+    if (ref) setDetails(previous => ({...previous, [ref]: value}));
+  };
   const prepared = withDetails(sourceDraft, prompt, [detail]);
   const { blocks, projects } = writingBlocks(prepared);
   const listedSkills = whole ? declaredSkills(prepared.skills) : [];
@@ -149,7 +164,7 @@ export function Polish({
               whole: true,
               listedSkills,
               targetRoles,
-              followUps: linkDetail(answerRefs(task.input.blocks, originalAnswers), prompt, sourceDraft, prepared),
+              followUps: linkDetail(relatedAnswers(sourceDraft, answerRefs(sourceBlocks, originalAnswers)), prompt, sourceDraft, prepared),
               ...(evidence.anchors.length ? { anchors: evidence.anchors } : {}),
             })
           : task.input,
@@ -185,6 +200,10 @@ export function Polish({
               return output.pages;
             },
           );
+          if (currentDraft.current !== original) {
+            setError('Your draft changed. Your latest edits were kept. Close this window to continue.');
+            return;
+          }
           apply(readDraft(ready));
           return;
         } catch {
@@ -196,7 +215,10 @@ export function Polish({
       keep(new Set(result.map((r) => r.id)));
       setTexts(Object.fromEntries(result.map((r) => [r.id, r.lines.join('\n')])));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Check your balance before retrying.');
+      if (whole && e instanceof WritingFeedback) {
+        setFeedback(e);
+        if (ref) setSelectedRef(ref);
+      } else setError(e instanceof Error ? e.message : 'Check your balance before retrying.');
     } finally {
       lock.current = false;
       setPhase('');
@@ -417,12 +439,28 @@ export function Polish({
             </div>
             {whole ? (
               <>
+                {feedback && <div className="writingFeedback" role="status">
+                  <strong>{feedback.message}</strong>
+                  {feedback.preview.length > 0 && <details>
+                    <summary>Preview suggested edits</summary>
+                    {feedback.preview.map(item => <section key={item.id}>
+                      <b>{label(item.id)}</b>
+                      <ul>{item.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
+                    </section>)}
+                  </details>}
+                </div>}
                 {prompt ? (
                   <div className="extraFacts">
-                    <div className="factSource">
+                    {retryOptions.length > 1 ? <label>{prompt.context}
+                      <select aria-label="Choose an example" value={ref} onChange={e => setSelectedRef(e.target.value)}>
+                        {retryOptions.map(option => <option key={option.ref} value={option.ref}>
+                          {option.line.slice(0, 72)}
+                        </option>)}
+                      </select>
+                    </label> : <div className="factSource">
                       <span>{prompt.context}</span>
                       <strong>{prompt.line}</strong>
-                    </div>
+                    </div>}
                     <Field
                       title={prompt.question + ' (optional)'}
                       placeholder={prompt.hint || undefined}
@@ -503,7 +541,7 @@ export function Polish({
             ) : (
               <p>Select at least one section with text.</p>
             )}
-            {(!whole || !error) && (
+            {(!whole || (!error && !feedback)) && (
               <p>
                 {whole
                   ? 'Similar drafts use no edit. Undoing a rewrite won’t refund the edit.'
@@ -516,7 +554,7 @@ export function Polish({
               </p>
             )}
             <Action n="spark" c="primary wide" onClick={send} disabled={!source.length || original !== d}>
-              {whole ? 'Generate resume · 1 edit' : 'Generate suggestions · 1 edit'}
+              {whole ? feedback ? 'Try again · 1 edit' : 'Generate resume · 1 edit' : 'Generate suggestions · 1 edit'}
             </Action>
             {whole && (
               <Action c="text" onClick={close}>

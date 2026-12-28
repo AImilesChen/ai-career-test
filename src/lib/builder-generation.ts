@@ -19,6 +19,11 @@ export type GenerationInput = {
   blocks: Block[];
 };
 export type Revision = { refs?: string[]; id: string; lines: string[]; reason: string };
+export class WritingFeedback extends Error {
+  constructor(message: string, readonly code: string, readonly preview: Revision[] = []) {
+    super(message);
+  }
+}
 export type Writer = {
   remaining: number;
   generate: (input: GenerationInput, baseline?: import('./builder-improvement').Comparison) => Promise<Revision[]>;

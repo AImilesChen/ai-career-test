@@ -28,6 +28,7 @@ import { revisionHighlight, newPhrases } from '@/lib/builder-highlights';
 import { versionChanges } from '@/lib/builder-versions';
 import { Polish, type PolishTools, type Scope } from './Polish';
 import { PostingField } from './PostingField';
+import { EducationFields } from './EducationFields';
 import { ResumeChoices } from './ResumeChoices';
 import { Work } from './Work';
 import { Setup } from './Setup';
@@ -243,8 +244,8 @@ export function Studio({
   function put(id: ChangeKey, v: string) {
     return revise(d, id, v);
   }
-  function update<K extends keyof Draft>(k: K, v: Draft[K]) {
-    const next = { ...d, [k]: v };
+  function update<K extends keyof Draft>(k: K, v: Draft[K], fields?: Partial<Draft>) {
+    const next = { ...d, ...fields, [k]: v };
     const marks = { ...dec },
       flags = { ...restore };
     let removed = detached;
@@ -402,7 +403,9 @@ export function Studio({
                     Add another role
                   </Action>
                 </>
-              ) : k === 'skills' || k === 'education' ? (
+              ) : k === 'education' ? (
+                <EducationFields editing draft={d} change={values => update('education', values.education, values)} />
+              ) : k === 'skills' ? (
                 <ResumeChoices
                   editing
                   field={k}

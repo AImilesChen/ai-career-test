@@ -320,7 +320,7 @@ export function propose(base: Draft, filled: Draft, s: Signals, created = false,
   patch(
     'education',
     'Education',
-    filled.education
+    filled.educationEntries ? filled.education : filled.education
       .replace(/^B\.?Sc\.? in /gm, 'Bachelor of Science in ')
       .replace(/^M\.?Sc\.? in /gm, 'Master of Science in '),
   );

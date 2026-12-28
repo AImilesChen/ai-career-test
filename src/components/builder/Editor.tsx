@@ -1,4 +1,5 @@
 'use client';
+import { WritingFeedback } from '@/lib/builder-generation';
 import { skillLabel } from '@/lib/skill-label';
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { api } from '@/lib/api';
@@ -83,7 +84,10 @@ type Props = {
 };
 const textErrors: Record<string, string> = {
   REMOVE_CONTACT: 'Remove contact information or long number strings first.',
-  TOO_SIMILAR: 'Too similar to your draft. No edit used. Add a specific example or keep your resume.',
+  TOO_SIMILAR: 'The rewrite was too close to your draft. No edit used.',
+  PROFILE_INCOMPLETE: 'The summary still needs a clearer example. No edit used.',
+  ROLE_EVIDENCE: 'We couldn’t connect your experience to this role yet. No edit used.',
+  WRITER_UNAVAILABLE: 'Writing was interrupted. No edit used. Try again in a moment.',
   NO_CHANGE: 'No safe improvement was available. No edit was used.',
   BUSY: 'Another edit is in progress or this request was already processed.',
   CONFLICT: 'Your saved copy changed or your storage is full. Check My resumes before saving again.',
@@ -119,9 +123,11 @@ async function request(body?: object, id?: string, history?: number | '') {
   );
   if (!res.ok) {
     const payload = await res.json().catch(() => null);
-    throw Error(
-      textErrors[payload?.error?.code] || 'Online tools are unavailable. Your local draft is still here.',
-    );
+    const code = payload?.error?.code;
+    const message = textErrors[code] || 'Online tools are unavailable. Your local draft is still here.';
+    if (['TOO_SIMILAR','NO_CHANGE','PROFILE_INCOMPLETE','ROLE_EVIDENCE','WRITER_UNAVAILABLE'].includes(code))
+      throw new WritingFeedback(message, code, payload.preview);
+    throw Error(message);
   }
   return res;
 }

@@ -1,3 +1,4 @@
+import { readSchools, type Education } from './builder-education';
 import { isResumeTemplate, type ResumeTemplate } from './resume-templates';
 import { sectionName } from './resume-headings';
 
@@ -34,7 +35,7 @@ export function empty(theme: ResumeTemplate = 'classic') {
     other: '',
   };
 }
-export type Draft = ReturnType<typeof empty> & {
+export type Draft = ReturnType<typeof empty> & Education & {
   tone?: 'forest' | 'navy' | 'clay' | 'ink';
   typeface?: 'Serif' | 'Sans';
   scale?: -0.5 | 0 | 0.5;
@@ -93,6 +94,7 @@ export function readDraft(input: unknown): Draft {
     if (!(options[key] as unknown[]).includes(value)) throw Error('design');
     Object.assign(out, { [key]: value });
   }
+  Object.assign(out, readSchools(d));
   out.jobs = d.jobs.map((job) => {
     const p = position();
     for (const k of Object.keys(p) as (keyof Position)[]) {

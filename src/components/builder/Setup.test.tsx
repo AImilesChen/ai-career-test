@@ -91,15 +91,18 @@ it('lets users pick a title, skills and degree without overwriting typed details
   fireEvent.click(screen.getByText('+ SQL'));
   expect(screen.getByLabelText('Skills')).toHaveValue('Custom skill, SQL');
   expect(screen.queryByText('+ SQL')).toBeNull();
-  const education = screen.getByLabelText('Education');
-  fireEvent.change(education, { target: { value: 'Shandong' } });
-  const hint = screen.getByText(/add the school name/i);
-  fireEvent.blur(education);
-  expect(screen.getByText(/add the school name/i)).toBe(hint);
-  fireEvent.change(education, { target: { value: 'West College' } });
-  expect(screen.queryByText(/add the school name/i)).toBeNull();
-  fireEvent.change(screen.getByLabelText('Add degree'), { target: { value: 'MBA' } });
-  expect(screen.getByLabelText('Education')).toHaveValue('West College\nMBA');
+  const school = screen.getByLabelText('School or university');
+  fireEvent.change(school, { target: { value: 'West College' } });
+  const degree = screen.getByLabelText('Degree');
+  fireEvent.change(degree, { target: { value: 'Bachelor of Arts' } });
+  fireEvent.change(degree, { target: { value: 'MBA' } });
+  expect(degree).toHaveValue('MBA');
+  expect(school).toHaveValue('West College');
+  fireEvent.click(screen.getByText('Add education'));
+  expect(screen.getAllByLabelText('Degree')[1]).toHaveValue('');
+  fireEvent.change(screen.getAllByLabelText('School or university')[1], {target:{value:'New College'}});
+  fireEvent.click(screen.getByLabelText('Remove school 1'));
+  expect(screen.getByLabelText('School or university')).toHaveValue('New College');
 });
 
 it('points to the specific role with a bad legacy date even when another role has a valid date', async () => {

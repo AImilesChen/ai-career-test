@@ -57,6 +57,7 @@ type Props = {
   pro: boolean;
   premium: (k: ResumeTemplate) => void;
   status: string;
+  onPending: (pending: boolean) => void;
   regenerate: (data: Generated, jd: string) => void;
   polish: PolishTools;
   ai: (section: string) => void;
@@ -110,6 +111,7 @@ export function Studio({
   premium,
   status,
   regenerate,
+  onPending,
   ai,
   polish,
   tip,
@@ -297,6 +299,7 @@ export function Studio({
   if (tailoring)
     return (
       <Setup
+        onPending={onPending}
         initial={d}
         target={report?.role}
         occupation={report?.occupation}

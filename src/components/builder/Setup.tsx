@@ -21,6 +21,7 @@ type Props = {
   stage?: Stage;
   occupation?: string;
   created: boolean;
+  onPending?: (pending: boolean) => void;
   back: () => void;
   pick?: () => void;
   finish: (data: Generated, jd: string, raw?: string) => void;
@@ -35,6 +36,7 @@ export function Setup({
   stage: chosen,
   occupation,
   created,
+  onPending,
   back,
   pick,
   finish,
@@ -111,14 +113,16 @@ export function Setup({
     setError('');
     setIndex(n);
   }
+  const pendingAnswers =
+    (created && !!plain(base).trim()) ||
+    (raw.trim() !== (text || '').trim() && !!raw.trim()) ||
+    jd.trim() !== posting.trim() ||
+    (step !== 'new' && role.trim() !== (target || initial.role).trim()) ||
+    Object.values(responses).some((answer) => !!answer.trim());
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, []);
+    onPending?.(pendingAnswers);
+    return () => onPending?.(false);
+  }, [onPending, pendingAnswers]);
   function move(s: string) {
     setError('');
     go(s);

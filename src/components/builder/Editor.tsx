@@ -18,6 +18,7 @@ import { Icon, Paper, Sample, templateName, type SymbolName } from './Shared';
 import { sampleJob } from './sample';
 import { seed } from './example';
 import { Setup } from './Setup';
+import { DraftExit } from './DraftExit';
 import { Studio, type Progress } from './Studio';
 import { StartPanel } from './StartPanel';
 import { generate, type Generated, localCopies, saveCopy, type Copy } from '@/lib/builder-studio';
@@ -375,7 +376,9 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
   const [state, setState] = useState<{ draft: Draft; result: Output } | null>(null);
   const [cloud, setCloud] = useState<Cloud | null>(null);
   const [saved, setSaved] = useState<{ id: string; version: number; expires?: string } | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [cleanDraft, setCleanDraft] = useState<Draft | undefined>(draft);
+  const [pendingAnswers, setPendingAnswers] = useState(false);
+  const dirty = draft !== cleanDraft && (!cleanDraft || JSON.stringify(draft) !== JSON.stringify(cleanDraft));
   const [busy, setBusy] = useState(false);
 
   const [renderError, setRenderError] = useState('');
@@ -410,7 +413,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
     setCheck(null);
     setBaseline(undefined);
 
-    setDirty(true);
+    setCleanDraft(undefined);
     setRenderError('');
     setSuggestion('');
     setRecheck('');
@@ -504,44 +507,6 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
   }, [user, status, theme, refresh, start]);
   useEffect(() => () => engine.stop(), [engine]);
   useEffect(() => {
-    if (!dirty && !versions.length) return;
-    const leave = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = true;
-    };
-    window.addEventListener('beforeunload', leave);
-    const guard = (event: MouseEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        event.altKey ||
-        event.button !== 0
-      )
-        return;
-      const link = event.target instanceof Element ? event.target.closest('a') : null;
-      if (
-        !link ||
-        link.target === '_blank' ||
-        link.hasAttribute('download') ||
-        link.origin !== location.origin ||
-        link.closest('.rb')
-      )
-        return;
-      if (link.pathname === location.pathname && link.search === location.search) return;
-      if (!window.confirm('Leave without saving your latest changes?')) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    document.addEventListener('click', guard, true);
-    return () => {
-      window.removeEventListener('beforeunload', leave);
-      document.removeEventListener('click', guard, true);
-    };
-  }, [dirty, versions.length]);
-  useEffect(() => {
     if (!has) return;
     let active = true;
     const timeout = setTimeout(async () => {
@@ -569,10 +534,6 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
     return () => clearTimeout(id);
   }, [notice]);
 
-  function leaveDraft(e: { preventDefault: () => void }) {
-    if ((dirty || versions.length) && has && !window.confirm('Leave without saving your latest changes?'))
-      e.preventDefault();
-  }
   function change(patch: Partial<Draft>, whole = false) {
     setBack([...back.slice(-49), draft]);
     setForward([]);
@@ -585,7 +546,6 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       }
     }
     setDraft(updated);
-    setDirty(true);
     setRenderError('');
   }
   function undo(reverse = false) {
@@ -594,7 +554,6 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       setForward(reverse ? forward.slice(0, -1) : [...forward, draft]);
       setBack(reverse ? [...back, draft] : back.slice(0, -1));
       setDraft(v);
-      setDirty(true);
       setRenderError('');
     }
     close();
@@ -617,7 +576,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       setVersions([]);
       setIncoming('');
 
-      setDirty(!info && !copy);
+      setCleanDraft(info || copy ? nextDraft : undefined);
       setSaved(info);
 
       setBack(
@@ -859,6 +818,12 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
     loginIntent.current = intent;
     show('login');
   }
+  function saveLocal() {
+    const id = local || crypto.randomUUID();
+    saveCopy(storageKey, { id, draft, job: versionJob });
+    setLocal(id);
+    setCleanDraft(draft);
+  }
   function save() {
     loginIntent.current = 'confirm';
     if (!has) return setNotice('Add your details first.');
@@ -870,7 +835,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       const r = await request({ id, account: user, action: 'save', version: saved?.version || 0, draft });
       setSaved(await r.json());
       setLocal(undefined);
-      setDirty(false);
+      setCleanDraft(draft);
       close();
       setNotice('Resume saved to My resumes.');
       void refresh().catch(() => setCloud(null));
@@ -989,10 +954,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               title={local ? 'Update local copy' : 'Save on this device'}
               onClick={() => {
                 try {
-                  const id = local || crypto.randomUUID();
-                  saveCopy(storageKey, { id, draft, job: versionJob });
-                  setLocal(id);
-                  setDirty(false);
+                  saveLocal();
                   close();
                   setNotice('Saved on this device.');
                 } catch {
@@ -1044,7 +1006,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                     saveCopy(storageKey, forget, true);
                     if (local === forget.id) {
                       setLocal(undefined);
-                      setDirty(true);
+                      setCleanDraft(undefined);
                     }
                     setForget(undefined);
                     library();
@@ -1293,7 +1255,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                   return setError('Your saved resume changed. Open the latest version before restoring.');
                 switchDraft(d, history);
                 const mark = () => {
-                  setDirty(true);
+                  setCleanDraft(undefined);
                   setNotice('Previous version loaded. Save to keep this revision.');
                 };
                 if (dirty && has) {
@@ -1371,7 +1333,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
             <Choice title="Compare with a job" icon="case" onClick={() => show('job')} />
             {forward.length > 0 && <Choice title="Redo" icon="undo" onClick={() => undo(true)} />}
             {original && <Choice title="Review imported text" icon="doc" onClick={() => show('original')} />}
-            <Link onNavigate={leaveDraft} className="choice" href="/workspace/resumes?view=projects">
+            <Link className="choice" href="/workspace/resumes?view=projects">
               Previous projects and saved versions <Icon name="up" />
             </Link>
           </>
@@ -1747,7 +1709,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
             <button className="btn" onClick={() => show('create')}>
               Start a new resume
             </button>
-            <Link onNavigate={leaveDraft} className="choice" href="/workspace/resumes?view=projects">
+            <Link className="choice" href="/workspace/resumes?view=projects">
               View previous projects <Icon name="up" />
             </Link>
           </>
@@ -1764,7 +1726,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
                     await request({ ...deletion, account: user, action: 'delete' });
                     if (saved?.id === deletion.id) {
                       setSaved(null);
-                      setDirty(true);
+                      setCleanDraft(undefined);
                     }
                     await refresh();
                     show('drafts');
@@ -1967,9 +1929,17 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
   const initial = savedInput || { ...empty(draft.theme), layout: draft.layout };
   return (
     <main id="main" data-clarity-mask="true" className="builderProject">
+      <DraftExit
+        answers={pendingAnswers}
+        changes={dirty && has}
+        versions={versions.length > 0}
+        saveLocal={status !== 'loading' && !busy ? saveLocal : undefined}
+        updating={!!local}
+      />
       {setup ? (
         <div className="resumeStudio">
           <Setup
+            onPending={setPendingAnswers}
             key={panel}
             engine={engine}
             initial={initial}
@@ -2017,6 +1987,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
       ) : (
         <div className="resumeStudio">
           <Studio
+            onPending={setPendingAnswers}
             key={epoch}
             records={records}
             d={draft}
@@ -2042,7 +2013,7 @@ export function Editor({ theme, start, role, layout = 'application', forLetter, 
               dirty
                 ? saved || local
                   ? 'Unsaved changes'
-                  : 'Local draft'
+                  : 'Not saved'
                 : local
                   ? 'Saved locally'
                   : saved

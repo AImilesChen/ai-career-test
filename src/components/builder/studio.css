@@ -1209,13 +1209,34 @@ body:has(.resumeStudio dialog[open]) {
     height: 28px;
   }
   .resumeStudio .workspace,
-  .resumeStudio .topbar .primary,
-  .resumeStudio .status {
+  .resumeStudio .topbar .primary {
     display: none;
   }
   .resumeStudio .topbar .wrap {
-    height: 54px;
-    gap: 5px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1fr;
+    height: 60px;
+    column-gap: 5px;
+    row-gap: 0;
+  }
+  .resumeStudio .topbar .wrap > .icon,
+  .resumeStudio .topbar .righttools {
+    grid-row: 1 / 3;
+  }
+  .resumeStudio .topbar .righttools {
+    grid-column: 3;
+  }
+  .resumeStudio .topbar .filename {
+    align-self: end;
+  }
+  .resumeStudio .topbar .status {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .resumeStudio .righttools {
     gap: 4px;

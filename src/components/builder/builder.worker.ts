@@ -21,6 +21,51 @@ async function font(key: string) {
   return bytes;
 }
 async function run(data: RequestData): Promise<ResultData> {
+  if (data.type === 'guide') {
+    const {
+      quality: { appliedSkills, listedOnly },
+      score,
+    } = analyzeStructure(data.text);
+    const criteria: NonNullable<import('@/lib/builder-guide').Signals['criteria']> = [];
+    const lines = data.text
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const priority: string[] = [],
+      unverified: string[] = [];
+    let supported = 0;
+    if (data.job.trim()) {
+      const { requirements, evidence } = matchJobEvidence(data.text, data.job);
+      requirements.forEach((r, i) => {
+        const counted = r.kind === 'skill' && !competency({ label: r.term, kind: r.kind });
+        const detail = evidence[i];
+        criteria.push({
+          term: r.term,
+          kind: counted ? 'skill' : r.kind === 'skill' ? 'competency' : r.kind || 'other',
+          importance: r.importance || 'unspecified',
+          supported: detail.state === 'supported',
+          reason: detail.rationale,
+          lines: detail.spanIds.map((id) => lines[Number(id.slice(5)) - 1]).filter(Boolean),
+        });
+        if (!counted || r.importance !== 'required') return;
+        priority.push(r.term);
+        if (evidence[i]?.state === 'supported') supported++;
+        else unverified.push(r.term);
+      });
+    }
+    return {
+      signals: {
+        score,
+        criteria,
+        applied: appliedSkills,
+        listed: listedOnly,
+        priority,
+        unverified,
+        required: priority.length,
+        supported,
+      },
+    };
+  }
   if (data.type === 'render') return renderResume(data.draft, font);
   if (data.type === 'import') {
     const f = data.file;

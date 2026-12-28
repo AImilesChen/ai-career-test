@@ -1,0 +1,50 @@
+import { type Position } from '@/lib/builder-model';
+import { Field, Action } from './StudioControls';
+export function Work({
+  j,
+  i,
+  initial = false,
+  jobs,
+  change,
+}: {
+  j: Position;
+  i: number;
+  initial?: boolean;
+  jobs: Position[];
+  change: (items: Position[]) => void;
+}) {
+  const inp = (key: keyof Position, title: string, rows?: number, placeholder?: string) => (
+    <Field
+      data-key={key === 'lines' ? 'position-' + i : undefined}
+      title={title}
+      rows={rows}
+      placeholder={placeholder}
+      v={j[key]}
+      put={(v) => change(jobs.map((item, n) => (i === n ? { ...item, [key]: v } : item)))}
+    />
+  );
+  return (
+    <div key={i} className="job">
+      <div className="row between">
+        <b>Role {i + 1}</b>
+        {jobs.length > 1 && (
+          <Action
+            c="text"
+            onClick={() => {
+              if (!Object.values(j).some(Boolean) || window.confirm('Remove this role?'))
+                change(jobs.filter((_, n) => i !== n));
+            }}
+          >
+            Remove
+          </Action>
+        )}
+      </div>
+      <div className="pair">
+        {inp('title', 'Job title')}
+        {inp('company', 'Company')}
+      </div>
+      {inp('dates', 'Dates', 0, '2023 – Present')}
+      {inp('lines', 'What did you do?', initial ? 4 : 7, 'One responsibility or achievement per line')}
+    </div>
+  );
+}

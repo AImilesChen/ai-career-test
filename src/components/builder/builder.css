@@ -373,7 +373,8 @@
 .rb .guide p + p {
   margin-top: 13px;
 }
-.rb .guide p + button {
+.rb .guide p + button,
+.rb .guide p + a.btn {
   margin-top: 24px;
 }
 .rb .three,
@@ -497,7 +498,7 @@
   background: #f7f5eb;
 }
 .rb .two {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7%;
   align-items: center;
 }
@@ -521,7 +522,7 @@
 }
 .rb .beforeafter small,
 .rb .examples small,
-.rb .score small {
+.rb .builderScore small {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -577,22 +578,22 @@
   padding-left: 14px;
   font-weight: 700;
 }
-.rb .score {
+.rb .builderScore {
   padding: 34px;
   border: 1px solid var(--line);
   border-radius: 22px;
   background: #f4f8f0;
   box-shadow: var(--shadow);
 }
-.rb .score .row:first-child {
+.rb .builderScore .row:first-child {
   gap: 22px;
   margin-bottom: 28px;
 }
-.rb .score h3 {
+.rb .builderScore h3 {
   margin: 6px 0;
   font-size: 21px;
 }
-.rb .score span {
+.rb .builderScore span {
   color: var(--green);
 }
 .rb .circle {
@@ -614,7 +615,7 @@
   border-radius: 5px;
   margin: 17px 0;
 }
-.rb .score .split {
+.rb .builderScore .split {
   padding: 8px 0;
 }
 .rb .pricing .row div {
@@ -1259,7 +1260,7 @@ body:has(.rb dialog[open]) {
   }
   .rb .two,
   .rb .three {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
   .rb .guide .wrap {
@@ -1454,10 +1455,10 @@ body:has(.rb dialog[open]) {
     margin: 4px 0;
   }
   .rb .examples,
-  .rb .score {
+  .rb .builderScore {
     padding: 18px;
   }
-  .rb .score .row:first-child {
+  .rb .builderScore .row:first-child {
     gap: 12px;
   }
   .rb .circle {
@@ -1466,10 +1467,10 @@ body:has(.rb dialog[open]) {
     flex-shrink: 0;
     font-size: 28px;
   }
-  .rb .score small {
+  .rb .builderScore small {
     font-size: 11px;
   }
-  .rb .score h3 {
+  .rb .builderScore h3 {
     font-size: 18px;
   }
   .rb .end .btn {
@@ -1627,7 +1628,7 @@ body:has(.rb dialog[open]) {
   .rb .picks {
     gap: 8px;
   }
-  .rb .score .row {
+  .rb .builderScore .row {
     font-size: 14px;
   }
 }
@@ -1891,4 +1892,42 @@ body:has(.rb.studio) .feedback-trigger {
 .rb .advice {
   background: #fbf2e4;
   border-left: 3px solid #f27b2c;
+}
+
+.rb .excerpt:is(.application,.portfolio) strong {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  font-size: clamp(23px,2.6vw,34px);
+  color:#083b39;
+}
+.rb .excerpt.application {border-top:4px solid #083b39;padding-top:4%}
+.rb .excerpt:is(.portfolio,.application) h4,.rb .excerpt.application > b{color:#006454}
+.rb .excerpt.portfolio {background:linear-gradient(90deg,#fff 72%,#edf4ef 72%);padding-top:4%;isolation:isolate}
+.rb .excerpt.portfolio::before {content:"";position:absolute;inset:0 0 auto;height:35%;background:radial-gradient(circle at 86% 43%,#f8ac66 0 6%,transparent 6.4%),#083b39;z-index:-1}
+.rb .excerpt.portfolio strong,.rb .excerpt.portfolio > b {color:white}
+.rb .excerpt.portfolio span {margin-top:7%}
+.rb .excerpt.portfolio h4 {margin-top:6%}
+.rb .excerpt.portfolio span+h4 {margin-top:10px}
+.rb .excerpt.portfolio div {max-width:76%}
+.rb .layoutChoices {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 22px}
+.rb .layoutChoices button {
+  display:flex;align-items:center;gap:16px;padding:14px;border:1px solid var(--line);
+  background:white;border-radius:16px;text-align:left;
+}
+.rb .layoutChoices button[aria-pressed=true] {background:var(--mint);border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.rb .layoutChoices button:hover {border-color:var(--green)}
+.rb .layoutChoices small {display:block;font-weight:450;color:#42625b;line-height:1.45;font-size:14px}
+.rb .layoutThumb {flex:none;width:60px;height:78px;border-top:3px solid #083b39;background:white;padding:6px;box-shadow:0 1px 5px #12382f29}
+.rb .layoutThumb.portfolio {background:radial-gradient(circle at 84% 11%,#f8ac66 0 5%,transparent 6%),linear-gradient(#083b39 23%,transparent 23%),linear-gradient(90deg,#fff 68%,#dcebe4 68%);padding-right:24px}
+.rb .layoutThumb i {display:block;border-top:2px solid #006454;margin-bottom:6px}
+.rb .layoutThumb i:first-child {width:45%;height:6px;margin-bottom:10px;border-width:4px}
+.rb .layoutThumb.portfolio i:first-child {border-color:#fff}
+.rb .layoutThumb i:not(:first-child) {height:11px;background:repeating-linear-gradient(0deg,#c6d9cf 0 1px,transparent 1px 3px)}
+.rb .draftTools {margin:0 0 12px;gap:10px;flex-wrap:wrap}
+.rb .draftTools .link {min-height:40px;font-size:15px}
+@media (max-width:660px){
+  .rb .layoutChoices {grid-template-columns:1fr}
+  .rb .excerpt.portfolio::before{height:40%}
+  .rb .excerpt.portfolio span+h4 {margin-top:6%}
+  .rb .draftTools .link {font-size:14px}
 }

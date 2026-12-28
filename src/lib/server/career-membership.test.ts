@@ -19,6 +19,7 @@ vi.mock('./env',()=>({env:vi.fn()}));
 import {getCoverLetterProject} from './journey-cover-letter';
 import {cleanupResumeBuilderData} from '../../../worker-jobs';
 import * as polish from './resume-polish';
+import * as writer from './builder-generation';
 import { GET as builderRead, POST as builderWrite } from '@/app/api/v1/resume-builder/route';
 import { empty } from '../builder-model';
 vi.mock('./session',async(importOriginal)=>{const sessionReader=vi.fn();return {...await importOriginal<typeof import('./session')>(),getSession:sessionReader,requireSession:sessionReader}});
@@ -657,3 +658,108 @@ it('creates one private cover letter with confirmed facts only and rejects free 
  expect(sql.prepare('SELECT count(*) AS n FROM resume_evidence_items').get()?.n).toBe(2)
  expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0)
 })
+
+it('preserves layout on save and applies the same confirmed, single-line quota to summaries and projects', async () => {
+  setupBuilder();
+  const item=builderDraft();
+  const draft={...item.draft,layout:'portfolio',projects:'Designed a poster.',summary:'Analyst.'};
+  expect((await postBuilder({...item,draft})).status).toBe(200);
+  expect((await (await builderInfo(item.id)).json()).draft).toMatchObject(draft);
+  const stub=vi.spyOn(polish,'generateResumePolish').mockImplementation(async ([source])=>[{evidenceId:source.id,suggestionText:'Created a poster.'}]);
+  try{
+    expect((await postBuilder({...editRequest('subscription'),section:'projects'})).status).toBe(403);
+    pending();await settlePeriod(sub,invoice(),'pi_1');
+    const req={...editRequest('subscription'),section:'projects',text:'Designed a poster.'};
+    expect((await postBuilder({...req,confirm:false})).status).toBe(403);
+    expect((await postBuilder({...req,section:'contact'})).status).toBe(422);
+    expect((await postBuilder({...req,text:'one@example.com'})).status).toBe(422);
+    expect(stub).not.toHaveBeenCalled();
+    expect((await postBuilder(req)).status).toBe(200);
+    expect(stub.mock.calls[0][0]).toEqual([{id:'projects',evidenceType:'projects',factText:'Designed a poster.'}]);
+    expect((await postBuilder(req)).status).not.toBe(200);
+    expect((await postBuilder({...editRequest('subscription'),section:'summary',text:'Designed a poster.'})).status).toBe(200);
+    expect(stub.mock.calls[1][0][0].evidenceType).toBe('summary');
+    expect((await (await builderInfo()).json()).edits).toBe(18);
+    expect((await (await builderInfo(item.id)).json()).draft).toMatchObject(draft);
+  } finally {stub.mockRestore()}
+});
+
+it('protects a full resume rewrite with the existing reservation, consent and replay checks',async()=>{
+ setupBuilder();
+ const input={mode:'Balanced',target:'Analyst',focus:['SQL'],blocks:[{id:'job0',lines:['Created reports using SQL.']}]};
+ const req={...editRequest('subscription'),action:'generate',input};
+ const stub=vi.spyOn(writer,'generateSections').mockResolvedValue([]);
+ try{
+ expect((await postBuilder(req)).status).toBe(403);
+ pending();await settlePeriod(sub,invoice(),'pi_1');
+ expect((await postBuilder({...req,confirm:false})).status).toBe(403);
+ expect((await postBuilder({...req,pool:'report'})).status).toBe(403);
+ expect((await postBuilder({...req,input:{...input,target:'foo@example.com'}})).status).toBe(422);
+ expect(stub).not.toHaveBeenCalled();
+ expect((await postBuilder(req)).status).toBe(422);
+ expect((await (await builderInfo()).json()).edits).toBe(20);
+ stub.mockResolvedValue([{id:'job0',lines:['Built reports using SQL.'],reason:'clarity'}]);
+ expect((await postBuilder(req)).status).toBe(200);
+ expect((await postBuilder(req)).status).toBe(409);
+ expect((await (await builderInfo()).json()).edits).toBe(19);
+ expect(stub).toHaveBeenCalledTimes(2);
+ }finally{stub.mockRestore()}
+})
+
+it('binds generation to the displayed account and pool, including a report after monthly edits run out', async()=>{
+ setupBuilder()
+ sql.exec("INSERT INTO orders(id,checkout_session_id,plan,user_id,assessment_id,amount,currency,status,entitlement,created_at,updated_at,fulfilled_at) VALUES('paid_report','cs_test_report','report','u','a',999,'usd','fulfilled','active',datetime('now'),datetime('now'),datetime('now'))")
+ pending();await settlePeriod(sub,invoice(),'pi_1');
+ const request={...editRequest('subscription'),account:'u',action:'generate',input:{omitSummary:true,mode:'Balanced',target:'Analyst',focus:[],blocks:[{id:'job1',lines:['Created reports using SQL.']}]}}
+ const output=[{id:'job1',lines:['Used SQL to create reports.'],reason:'clarity'}]
+ const stub=vi.spyOn(writer,'generateSections').mockResolvedValue(output)
+ try{
+ expect(await (await builderInfo()).json()).toMatchObject({account:'u',reports:true,pro:true,editPool:'subscription',edits:20})
+ expect((await postBuilder({...request,account:'different'})).status).toBe(403)
+ expect(stub).not.toHaveBeenCalled()
+ for(let i=0;i<19;i++)sql.exec("UPDATE resume_usage_ledger SET tailoring_used=tailoring_used+1 WHERE subject_key='pro:in_first'")
+ stub.mockImplementationOnce(async()=>{
+ sql.exec("UPDATE resume_usage_ledger SET tailoring_used=tailor_cap WHERE subject_key='pro:in_first'")
+ return output
+ })
+ expect((await postBuilder(request)).status).toBe(403)
+ expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0)
+ expect(await (await builderInfo()).json()).toMatchObject({editPool:'report',edits:3})
+ expect((await postBuilder(request)).status).toBe(403)
+ expect(stub).toHaveBeenCalledTimes(1)
+ const confirmed={...request,pool:'report'}
+ expect((await postBuilder(confirmed)).status).toBe(200)
+ expect((await postBuilder(confirmed)).status).toBe(409)
+ expect((await (await builderInfo()).json()).edits).toBe(2)
+ expect(stub.mock.calls[1][0]).toMatchObject({omitSummary:true})
+ }finally{stub.mockRestore()}
+})
+it('does not consume an edit when a report is revoked while suggestions are generated',async()=>{
+ setupBuilder()
+ sql.exec("INSERT INTO orders(id,checkout_session_id,plan,user_id,assessment_id,amount,currency,status,entitlement,created_at,updated_at,fulfilled_at) VALUES('paid_report','cs_test_report','report','u','a',999,'usd','fulfilled','active',datetime('now'),datetime('now'),datetime('now'))")
+ const stub=vi.spyOn(writer,'generateSections').mockImplementationOnce(async()=>{
+ sql.exec("UPDATE orders SET entitlement='revoked' WHERE id='paid_report'")
+ return [{id:'job1',lines:['Built reports.'],reason:'clarity'}]
+ })
+ try{
+ const result=await postBuilder({...editRequest(),account:'u',action:'generate',input:{mode:'Balanced',target:'',focus:[],blocks:[{id:'job1',lines:['Created reports.']}]}})
+ expect(result.status).toBe(403)
+ expect(sql.prepare('SELECT count(*) AS n FROM builder_edits').get()?.n).toBe(0)
+ }finally{stub.mockRestore()}
+})
+
+it('only exposes a live saved role to its owner through the new builder',async()=>{
+ setupBuilder();
+ sql.exec("INSERT INTO journey_targets(target_id,user_id,target_type,role_title,jd_text,created_at,updated_at,delete_at) VALUES('example','u','job','Analyst','SQL and Excel','2026','2026','9999-01-01')");
+ const get=()=>builderRead(new Request('http://localhost/api/v1/resume-builder?target=example'));
+ const res=await get();
+ expect(res.status).toBe(200);
+ expect(await res.json()).toMatchObject({account:'u',role:'Analyst',posting:'SQL and Excel',truncated:false});
+ session('other');
+ expect((await get()).status).toBe(404);
+ session(null);
+ expect((await get()).status).toBe(401);
+ session();
+ sql.exec("UPDATE journey_targets SET delete_at='2020-01-01'");
+ expect((await get()).status).toBe(404);
+});

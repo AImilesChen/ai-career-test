@@ -1,6 +1,6 @@
 export const plans=[
- {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','Unlimited ATS resume checks','Job description comparisons','3 resume templates & free PDF']},
- {key:'report',name:'Full Career Report',goal:'Choose a career direction',price:'$9.99',term:'one time',button:'Get My Full Report',line:'Choose between your best matches.',fine:'One assessment · No renewal',features:['5 career profiles in one PDF','Skills to build and trade-offs','30-day career growth plan','5 career coaching sessions','12 templates, Word export & 3 AI edits']},
+ {key:'free',name:'Free',goal:'Explore my options',price:'$0',term:'always free',button:'Start for Free',line:'Explore careers and check a resume.',fine:'No payment details needed',features:['40 questions, 5 career matches','Unlimited ATS resume checks','Job description comparisons','5 free layouts & free PDF']},
+ {key:'report',name:'Full Career Report',goal:'Choose a career direction',price:'$9.99',term:'one time',button:'Get My Full Report',line:'Choose between your best matches.',fine:'One assessment · No renewal',features:['5 career profiles in one PDF','Skills to build and trade-offs','30-day career growth plan','5 career coaching sessions','14 layouts, Word export & 3 AI edits']},
  {key:'pro',name:'Career Pro',goal:'Apply for jobs',price:'$19.99',term:'/ month',button:'Subscribe to Career Pro',line:'Tailor your resume for each job.',fine:'Renews monthly until canceled',features:['20 AI resume edits per month','Resume & cover letter builders','5 coaching sessions per month','1 full report per account']}];
 
 export const roles=[
@@ -20,7 +20,7 @@ export const rows=[
  ['Career coaching','—','5 sessions','5 / month'],
  ['ATS resume checks','Unlimited','Unlimited','Unlimited'],
  ['Job comparisons & rechecks','Unlimited','Unlimited','Unlimited'],
- ['Resume templates','3','12','12'],
+ ['Resume layouts','5','14','14'],
  ['PDF downloads','Included','Included','Included'],
  ['Saved resumes (30 days)','1 with sign-in','3','Unlimited'],
  ['Word downloads','—','Included','Included'],

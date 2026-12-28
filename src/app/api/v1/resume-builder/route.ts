@@ -10,6 +10,8 @@ import {
   type JourneyDb,
 } from '@/lib/server/journey';
 import { assertResumeCsrf } from '@/lib/server/journey-resume';
+import { generateSections } from '@/lib/server/builder-generation';
+import { cleanInput, type GenerationInput } from '@/lib/builder-generation';
 import { generateResumePolish } from '@/lib/server/resume-polish';
 import { basic, plain, readDraft, type Saved } from '@/lib/builder-model';
 import { letterFromBuilder } from '@/lib/server/journey-cover-letter';
@@ -75,7 +77,26 @@ async function handle(req: Request) {
     user = s.userId;
   const now = new Date().toISOString();
   if (req.method === 'GET') {
-    const id = new URL(req.url).searchParams.get('id');
+    const params = new URL(req.url).searchParams;
+    const target = params.get('target');
+    if (target !== null) {
+      if (!target || target.length > 200) return error('NOT_FOUND', 404);
+      const row = await db
+        .prepare(
+          'SELECT role_title, jd_text FROM journey_targets WHERE target_id=? AND user_id=? AND delete_at>? LIMIT 1',
+        )
+        .bind(target, user, now)
+        .first<{ role_title: string; jd_text: string | null }>();
+      if (!row) return error('NOT_FOUND', 404);
+      const posting = (row.jd_text || '').trim();
+      return journeyResponse({
+        account: user,
+        role: row.role_title.slice(0, 100),
+        posting: posting.slice(0, 12000),
+        truncated: posting.length > 12000,
+      });
+    }
+    const id = params.get('id');
     if (id && new URL(req.url).searchParams.has('history')) {
       const version = new URL(req.url).searchParams.get('history');
       const join = ` FROM builder_history h JOIN builder_drafts d ON h.draft_id=d.id WHERE d.user_id=? AND d.id=? AND d.delete_at>? AND h.delete_at>?`;
@@ -107,11 +128,25 @@ async function handle(req: Request) {
       )
       .bind(user, now)
       .all<Saved>();
-    return journeyResponse({ cloud: true, premium, legacy, reports, pro, limit, edits, editPool, list: list.results });
+    return journeyResponse({
+      account: user,
+      cloud: true,
+      premium,
+      legacy,
+      reports,
+      pro,
+      limit,
+      edits,
+      editPool,
+      list: list.results,
+    });
   }
   assertResumeCsrf(req, s.csrfToken);
   const data = await journeyJson(req, 110000);
   const { action, id, version } = data;
+  // New clients bind the confirmation to the account shown in the editor.
+  // Keep older clients compatible. Authority always comes from the session.
+  if (data.account !== undefined && data.account !== user) return error('CHECK_ACCESS');
   if (action === 'delete') {
     if (!validId(id) || !Number.isSafeInteger(version)) return error('INVALID_INPUT', 422);
     const result = await db
@@ -127,15 +162,29 @@ async function handle(req: Request) {
     if (!validId(id) || data.confirm !== true) return error('INVALID_INPUT', 422);
     return journeyResponse(await letterFromBuilder(user, id, data));
   }
-  if (action === 'edit') {
+  if (action === 'edit' || action === 'generate') {
     const { source } = access;
     if (!validId(id) || !source || data.pool !== access.editPool || data.confirm !== true) return error('CHECK_ACCESS');
-    const text = data.text;
-    if (typeof text !== 'string' || !text.trim() || text.length > 1800 || /@|https?:|(?:\d[\s()+.-]*){7}/i.test(text))
-      return error('REMOVE_CONTACT', 422);
-    const role = typeof data.role === 'string' ? data.role.trim() : '';
-    if (role && (!/^[\p{L}\p{N} .,&()+/#-]{1,100}$/u.test(role) || /https?|(?:\d[\s()+.-]*){7}/i.test(role)))
-      return error('REMOVE_CONTACT', 422);
+    let input: GenerationInput | undefined;
+    let evidence: Parameters<typeof generateResumePolish>[0] = [];
+    if (action === 'generate') {
+      try {
+        input = cleanInput(data.input);
+      } catch {
+        return error('INVALID_INPUT', 422);
+      }
+    } else {
+      const text = data.text;
+      const section = data.section ?? 'experience';
+      if (section !== 'experience' && section !== 'summary' && section !== 'projects')
+        return error('INVALID_INPUT', 422);
+      if (typeof text !== 'string' || !text.trim() || text.length > 1800 || /@|https?:|(?:\d[\s()+.-]*){7}/i.test(text))
+        return error('REMOVE_CONTACT', 422);
+      const role = typeof data.role === 'string' ? data.role.trim() : '';
+      if (role && (!/^[\p{L}\p{N} .,&()+/#-]{1,100}$/u.test(role) || /https?|(?:\d[\s()+.-]*){7}/i.test(role)))
+        return error('REMOVE_CONTACT', 422);
+      evidence = [{ id: section, evidenceType: section, factText: text, ...(role ? { targetRole: role } : {}) }];
+    }
     // Serialize reservations per account. Replays, double-clicks and failures must not cost a second edit.
     const claim = await db
       .prepare(
@@ -148,12 +197,21 @@ async function handle(req: Request) {
       .run();
     if (!claim.meta?.changes) return error('BUSY', 409);
     try {
-      const [result] = await generateResumePolish(
-        [{ id: 'experience', evidenceType: 'experience', factText: text, ...(role ? { targetRole: role } : {}) }],
-        env(),
-      );
-      if (!result || /[\n\r]/.test(result.suggestionText) || result.suggestionText.trim() === text.trim())
-        return error('NO_CHANGE', 422);
+      let output;
+      if (input) {
+        const revisions = await generateSections(input, env());
+        if (!revisions.length) return error('NO_CHANGE', 422);
+        output = { revisions };
+      } else {
+        const [result] = await generateResumePolish(evidence, env());
+        if (
+          !result ||
+          /[\n\r]/.test(result.suggestionText) ||
+          result.suggestionText.trim() === evidence[0].factText.trim()
+        )
+          return error('NO_CHANGE', 422);
+        output = { suggestion: result.suggestionText };
+      }
       const charged = await db
         .prepare(
           `UPDATE builder_edits SET complete=1 WHERE id=? AND user_id=? AND complete=0
@@ -162,7 +220,10 @@ async function handle(req: Request) {
         .bind(id, user, user)
         .run();
       if (!charged.meta?.changes) return error('CHECK_ACCESS');
-      return journeyResponse({ suggestion: result.suggestionText });
+      return journeyResponse(output);
+    } catch (cause) {
+      if (/builder_allowance_unavailable|career_period_closed/.test(String(cause))) return error('CHECK_ACCESS');
+      throw cause;
     } finally {
       await db.prepare('DELETE FROM builder_edits WHERE id=? AND user_id=? AND complete=0').bind(id, user).run();
     }

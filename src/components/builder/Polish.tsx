@@ -1,0 +1,351 @@
+import { useRef, useState, type MouseEvent } from 'react';
+import { outline, writingBlocks, type Writer, type Revision } from '@/lib/builder-generation';
+import { noSignals } from '@/lib/builder-guide';
+import { readDraft, type Access, type Draft } from '@/lib/builder-model';
+import type { Level } from '@/lib/builder-path';
+import type { Stage } from '@/lib/builder-strategy';
+import { Action, Modal, StudioIcon, Field } from './StudioControls';
+
+export type PolishTools = {
+  access: (Access & { editPool: 'subscription' | 'report' }) | null;
+  writer?: Writer;
+  signedIn: boolean;
+  loading: boolean;
+  open: (e: MouseEvent<HTMLAnchorElement>, action: 'login' | 'plans' | 'membership') => void;
+  refresh: () => Promise<boolean>;
+  cancel: () => void;
+};
+export type Scope = 'all' | 'summary' | 'jobs' | 'projects';
+type Props = {
+  d: Draft;
+  stage: Stage;
+  focus: string[];
+  scope: Scope;
+  tools: PolishTools;
+  apply: (d: Draft) => void;
+  close: () => void;
+};
+const modes: Record<Level, string> = {
+  Conservative: 'Keep the order and polish each line.',
+  Balanced: 'Lead with the strongest relevant evidence in each role.',
+  Advanced: 'Combine related points within each role or project.',
+};
+export function Polish({ d, stage, focus, scope, tools, apply, close }: Props) {
+  const { access, writer, signedIn, loading } = tools;
+  const { blocks, projects } = writingBlocks(d);
+  const names = new Map(
+    blocks.map(({ id }) => {
+      if (id.startsWith('job')) {
+        const i = Number(id.slice(3)),
+          j = d.jobs[i];
+        return [id, [j.title || 'Role ' + (i + 1), j.company].filter(Boolean).join(' · ')] as const;
+      }
+      const i = Number(id.slice(7));
+      return [id, 'Project ' + (i + 1) + (projects[i]?.header[0] ? ' · ' + projects[i].header[0] : '')] as const;
+    }),
+  );
+  names.set('summary', d.summary.trim() ? 'Professional summary' : 'Write a summary from selected evidence');
+  const [selected, setSelected] = useState(
+    () =>
+      new Set(
+        [...names.keys()].filter(
+          (id) =>
+            scope === 'all' ||
+            scope === id ||
+            (scope === 'summary' && !d.summary.trim()) ||
+            (scope === 'jobs' && id.startsWith('job')) ||
+            (scope === 'projects' && id.startsWith('project')),
+        ),
+      ),
+  );
+  const [mode, setMode] = useState<Level>('Balanced');
+  const [target, setTarget] = useState(d.role.slice(0, 100));
+  const [busy, setBusy] = useState(false),
+    lock = useRef(false);
+  const [error, setError] = useState('');
+  const [changes, setChanges] = useState<Revision[]>([]);
+  const [kept, keep] = useState<Set<string>>(new Set());
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [original] = useState(d);
+  const [safeFocus] = useState(() => [...new Set(focus)].slice(0, 32));
+  const [discard, confirmDiscard] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const reviewing = !!changes.length;
+  const title = reviewing ? 'Review AI suggestions' : 'Polish with AI';
+  const available = !!writer && access && access.edits > 0;
+  const toggle = (source: Set<string>, id: string) => {
+    const next = new Set(source);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  };
+
+  const source = blocks.filter((b) => selected.has(b.id));
+  const label = (id: string) => names.get(id) || id;
+  const plan = () => outline(original, mode, target.trim(), { ...noSignals, priority: safeFocus }, stage, selected);
+  const send = async () => {
+    if (lock.current || !writer || !source.length) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await writer.generate(plan().input);
+      if (!result.length) throw Error('No changes available.');
+      setChanges(result);
+      keep(new Set(result.map((r) => r.id)));
+      setTexts(Object.fromEntries(result.map((r) => [r.id, r.lines.join('\n')])));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Check your balance before retrying.');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  const done = () => {
+    if (original !== d) {
+      setError('This draft changed. Close the review and check your latest version.');
+      return;
+    }
+    try {
+      const picked = changes
+        .filter((r) => kept.has(r.id))
+        .map((r) => ({
+          ...r,
+          lines: texts[r.id]
+            .split('\n')
+            .map((l) => l.trim().replace(/^[•*-]\s+/, ''))
+            .filter(Boolean),
+        }));
+      if (!picked.length || picked.some((r) => !r.lines.length))
+        return setError('Enter text or deselect the empty suggestion.');
+      const next = plan().merge(original, picked).version;
+      readDraft(next);
+      apply(next);
+    } catch {
+      setError('Shorten the selected suggestions to fit the resume.');
+    }
+  };
+  const leave = () => {
+    if (lock.current) return;
+    if (reviewing && !discard) {
+      confirmDiscard(true);
+      return;
+    }
+    close();
+  };
+  const link = (action: 'login' | 'plans' | 'membership') => (e: MouseEvent<HTMLAnchorElement>) => {
+    setError('');
+    setWaiting(true);
+    tools.open(e, action);
+  };
+  return (
+    <Modal
+      key={discard ? 'discard' : reviewing ? 'review' : busy ? 'busy' : 'setup'}
+      title={title}
+      close={leave}
+      big={reviewing}
+    >
+      <div className="polish" aria-busy={busy}>
+        {reviewing ? (
+          discard ? (
+            <>
+              <h3>Discard these suggestions?</h3>
+              <p>Your resume will stay unchanged. The edit has already been used.</p>
+              <Action c="primary wide" onClick={() => confirmDiscard(false)}>
+                Continue reviewing
+              </Action>
+              <Action c="text" onClick={close}>
+                Discard suggestions
+              </Action>
+            </>
+          ) : (
+            <>
+              <p>1 edit used. Check the facts, edit the wording and uncheck anything you don’t want.</p>
+              {changes.map((r) => {
+                const before = blocks.find((b) => b.id === r.id)?.lines.join('\n');
+                return (
+                  <section className="polishChange" key={r.id}>
+                    <label className="selectLine">
+                      <input type="checkbox" checked={kept.has(r.id)} onChange={() => keep(toggle(kept, r.id))} />
+                      {label(r.id)}
+                    </label>
+                    <p>{r.reason}</p>
+                    <div className="polishCompare">
+                      <div>
+                        <b>Current</b>
+                        <p>{before || 'No summary yet'}</p>
+                      </div>
+                      <Field
+                        title="Suggested wording"
+                        rows={Math.max(4, Math.min(12, Math.ceil(texts[r.id].length / 42) + r.lines.length))}
+                        v={texts[r.id]}
+                        put={(v) => setTexts({ ...texts, [r.id]: v })}
+                      />
+                    </div>
+                    {r.id === 'summary' && r.refs?.length ? (
+                      <details>
+                        <summary>Supporting lines</summary>
+                        {r.refs.map((ref) => {
+                          const [id, i] = ref.split(':');
+                          return <p key={ref}>{source.find((b) => b.id === id)?.lines[Number(i)]}</p>;
+                        })}
+                      </details>
+                    ) : null}
+                  </section>
+                );
+              })}
+              <Action c="primary wide" disabled={!kept.size} onClick={done}>
+                Apply selected ({kept.size})
+              </Action>
+              <Action c="text" onClick={leave}>
+                Keep current draft
+              </Action>
+            </>
+          )
+        ) : busy ? (
+          <p role="status">Preparing suggestions… Keep this window open.</p>
+        ) : loading ? (
+          <p role="status">Checking access…</p>
+        ) : !blocks.length ? (
+          <p>Add a summary, work experience or a project first.</p>
+        ) : !available ? (
+          <>
+            {signedIn && !access ? (
+              <p>We couldn’t verify your plan. Refresh access before making a purchase.</p>
+            ) : access?.pro ? (
+              <>
+                <p>
+                  All shared AI edits have been used this period. You can still edit, compare jobs and download your
+                  resume.
+                </p>
+                <a
+                  className="primary wide"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href="/workspace?tab=membership"
+                  onClick={link('membership')}
+                >
+                  View membership
+                </a>
+              </>
+            ) : (
+              <>
+                <p>
+                  {access?.reports
+                    ? 'Your report edits are used. Keep your templates and Word downloads.'
+                    : 'Get suggested wording for your summary, work and projects. Compare each change before you apply it.'}
+                </p>
+                {!access?.reports && (
+                  <div className="offer">
+                    <b>Full Career Report · $9.99 once</b>
+                    <p>3 AI edits, premium templates and Word export. Requires a completed career test.</p>
+                  </div>
+                )}
+                <div className="offer">
+                  <b>Career Pro · $19.99/month</b>
+                  <p>20 shared AI edits per month, Word export and cover letters. Renews until canceled.</p>
+                </div>
+                {access?.legacy && <p>Your existing pack access stays separate.</p>}
+                <a
+                  className="primary wide"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href="/pricing?from=resume"
+                  onClick={link('plans')}
+                >
+                  {access?.reports ? 'View Career Pro' : 'Compare plans'} <StudioIcon n="up" />
+                </a>
+                {!signedIn && (
+                  <a
+                    className="text"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href="/workspace"
+                    onClick={link('login')}
+                  >
+                    Already paid? Sign in
+                  </a>
+                )}
+              </>
+            )}
+            {(waiting || signedIn) && (
+              <Action
+                c="text"
+                disabled={checking}
+                onClick={async () => {
+                  setChecking(true);
+                  setError('');
+                  if (!(await tools.refresh()))
+                    setError('Access not confirmed. Check the signed-in account before paying again.');
+                  setChecking(false);
+                }}
+              >
+                {checking ? 'Checking…' : 'Refresh access'}
+              </Action>
+            )}
+            <Action c="text" onClick={close}>
+              Keep editing for free
+            </Action>
+          </>
+        ) : (
+          <>
+            <div className="balance">
+              <StudioIcon n="spark" />
+              {access.editPool === 'subscription'
+                ? 'Career Pro · ' + access.edits + ' shared edits left this period'
+                : 'Full Career Report · ' + access.edits + ' one-time edits left'}
+            </div>
+            <h3>Choose sections</h3>
+            {['summary', ...blocks.map((b) => b.id).filter((id) => id !== 'summary')].map((id) => (
+              <label key={id} className="selectLine">
+                <input
+                  type="checkbox"
+                  checked={selected.has(id)}
+                  onChange={() => {
+                    setSelected(toggle(selected, id));
+                    setError('');
+                  }}
+                />
+                {label(id)}
+              </label>
+            ))}
+            <div className="polishOptions">
+              <Field title="Target role (optional)" v={target} maxLength={100} put={setTarget} />
+              <label>
+                Editing style
+                <select value={mode} onChange={(e) => setMode(e.target.value as Level)}>
+                  {Object.keys(modes).map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p>{modes[mode]}</p>
+            {source.length ? (
+              <details>
+                <summary>Preview what goes to DeepSeek</summary>
+                <p>{[target.trim(), stage, mode, ...safeFocus].filter(Boolean).join(' · ')}</p>
+                {source.map((b) => (
+                  <p key={b.id}>{b.lines.join('\n')}</p>
+                ))}
+              </details>
+            ) : (
+              <p>Select at least one section with text.</p>
+            )}
+            <p>
+              Check for private details before sending to DeepSeek. Suggestions cost 1 edit, even if you decline them.
+            </p>
+            <Action n="spark" c="primary wide" onClick={send} disabled={!source.length || original !== d}>
+              Generate suggestions · 1 edit
+            </Action>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

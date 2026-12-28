@@ -18,6 +18,8 @@ export type Position = ReturnType<typeof position>;
 export function empty(theme: ResumeTemplate = 'classic') {
   return {
     title: 'Untitled resume',
+    emphasis: 'experience' as 'experience' | 'projects' | 'education',
+    layout: 'standard' as 'standard' | 'application' | 'portfolio',
     spacing: 'standard' as 'standard' | 'compact' | 'roomy',
     theme,
     jobs: [position()],
@@ -32,7 +34,12 @@ export function empty(theme: ResumeTemplate = 'classic') {
     other: '',
   };
 }
-export type Draft = ReturnType<typeof empty>;
+export type Draft = ReturnType<typeof empty> & {
+  tone?: 'forest' | 'navy' | 'clay' | 'ink';
+  typeface?: 'Serif' | 'Sans';
+  scale?: -0.5 | 0 | 0.5;
+  inset?: 34 | 45 | 56;
+};
 export type Saved = { id: string; version: number; title: string; expires: string };
 export type Access = {
   cloud: boolean;
@@ -49,9 +56,21 @@ export function readDraft(input: unknown): Draft {
   const d = input as Draft;
   if (!isResumeTemplate(d.theme) || !Array.isArray(d.jobs) || !d.jobs.length || d.jobs.length > 50)
     throw Error('format');
-  const out = empty(d.theme);
-  for (const k of Object.keys(out) as (keyof Draft)[]) {
+  const out: Draft = empty(d.theme);
+  for (const k of Object.keys(out) as (keyof ReturnType<typeof empty>)[]) {
     if (k === 'theme' || k === 'jobs') continue;
+    if (k === 'emphasis') {
+      if (d.emphasis === undefined) continue;
+      if (!['experience', 'projects', 'education'].includes(d.emphasis)) throw Error('emphasis');
+      out.emphasis = d.emphasis;
+      continue;
+    }
+    if (k === 'layout') {
+      if (d.layout === undefined) continue;
+      if (!['standard', 'application', 'portfolio'].includes(d.layout)) throw Error('layout');
+      out.layout = d.layout;
+      continue;
+    }
     if (k === 'spacing') {
       if (d.spacing === undefined) continue;
       if (!['compact', 'standard', 'roomy'].includes(d.spacing)) throw Error('spacing');
@@ -60,6 +79,19 @@ export function readDraft(input: unknown): Draft {
     }
     if (typeof d[k] !== 'string') throw Error('field');
     out[k] = d[k];
+  }
+  // Older records omit all four preferences. Never spread untrusted backup fields.
+  const options = {
+    tone: ['forest', 'navy', 'clay', 'ink'],
+    typeface: ['Serif', 'Sans'],
+    scale: [-0.5, 0, 0.5],
+    inset: [34, 45, 56],
+  };
+  for (const key of Object.keys(options) as (keyof typeof options)[]) {
+    const value = d[key];
+    if (value === undefined) continue;
+    if (!(options[key] as unknown[]).includes(value)) throw Error('design');
+    Object.assign(out, { [key]: value });
   }
   out.jobs = d.jobs.map((job) => {
     const p = position();
@@ -78,9 +110,15 @@ export function experience(d: Draft) {
     .filter(Boolean)
     .join('\n');
 }
+export function sectionOrder(d: Draft): Section[] {
+  const sections = Object.keys(labels) as Section[];
+  return d.emphasis === 'experience' || !d.emphasis
+    ? sections
+    : ['summary', d.emphasis, ...sections.filter((k) => k !== 'summary' && k !== d.emphasis)];
+}
 export function plain(d: Draft) {
   const out = [d.name, d.role, d.contact];
-  for (const k of Object.keys(labels) as Section[]) {
+  for (const k of sectionOrder(d)) {
     const text = k === 'experience' ? experience(d) : d[k];
     if (text.trim()) out.push(labels[k].toUpperCase(), text);
   }
@@ -158,15 +196,21 @@ export type Draw = {
   text?: string;
   size?: number;
   bold?: boolean;
+  serif?: boolean;
+  length?: number;
+  path?: string;
+  stroke?: boolean;
   width?: number;
   height?: number;
 };
 export type Output = { pdf: Uint8Array; pages: Draw[][] };
 export type RequestData =
+  | { type: 'guide'; text: string; job: string }
   | { type: 'render'; draft: Draft }
   | { type: 'import'; file: File }
   | { type: 'check'; pdf: Uint8Array; job: string };
 export type ResultData =
+  | { signals: import('./builder-guide').Signals }
   | Output
   | { text: string; reordered?: boolean }
   | { score: number; skills: { term: string; state: string }[] };

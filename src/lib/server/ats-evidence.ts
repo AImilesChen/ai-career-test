@@ -108,10 +108,8 @@ for (const term of [
   terms.set(term, term);
 for (const [key, words] of Object.entries(aliases)) for (const name of [key, ...words]) terms.set(name, key);
 // Vendor names alone and ambiguous prose tokens are not software requirements.
-for (const brand of ['microsoft', 'google', 'adobe', 'amazon', 'oracle', 'ibm', 'software'])
-  terms.delete(brand);
-const short =
-  /^(c|r|go|ts|js|ai|ml|word|access|project|excel|outlook|react|rust|chef|teams|spark|zoom|swift)$/;
+for (const brand of ['microsoft', 'google', 'adobe', 'amazon', 'oracle', 'ibm', 'software']) terms.delete(brand);
+const short = /^(c|r|go|ts|js|ai|ml|word|access|project|excel|outlook|react|rust|chef|teams|spark|zoom|swift)$/;
 const names = [...terms.keys()].sort((a, b) => b.length - a.length);
 const bounded = (names: string[]) =>
   new RegExp('(?<![a-z0-9_+#])(?:' + names.map(escape).join('|') + ')(?![a-z0-9_+#])', 'gi');
@@ -135,8 +133,7 @@ function mentions(text: string, extra?: RegExp) {
   }
   if (extra)
     for (const m of text.matchAll(extra)) {
-      if (!occupied.some(([a, b]) => m.index! < b && m.index! + m[0].length > a))
-        found.add(m[0].toLowerCase());
+      if (!occupied.some(([a, b]) => m.index! < b && m.index! + m[0].length > a)) found.add(m[0].toLowerCase());
     }
   return found;
 }
@@ -157,8 +154,7 @@ const numbers: Record<string, number> = {
   nine: 9,
   ten: 10,
 };
-const duration =
-  /\b(\d{1,2}(?:\.\d)?|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i;
+const duration = /\b(\d{1,2}(?:\.\d)?|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i;
 const years = (s: string) => {
   const m = s.match(duration)?.[1]?.toLowerCase();
   return m ? (numbers[m] ?? Number(m)) : undefined;
@@ -182,18 +178,23 @@ const creds = new Set([
 ]);
 const disputed =
   /\b(?:no|not|never|without|lack(?:s|ing)?|haven't|didn't|don't|unable|zero|neither|cannot|not yet|none)\b/i;
-const training =
-  /\b(?:learning|studying|student|training|planning|pursuing|course(?:work)?|preparing|seeking|hoping|interested|aspiring|beginner|in progress|expected|candidate|expired|pending|scheduled|aiming|introductory|enrolled|working toward|want to learn|familiar with)\b/i;
+const trainingTerms =
+  /\b(?:learning|studying|student|training|planning|pursuing|course(?:work)?|preparing|seeking|hoping|interested|aspiring|beginner|in progress|expected|candidate|expired|pending|scheduled(?!\s+(?:\d+\s+)?(?:shifts?|appointments?|deliveries|meetings?|interviews?|workshops?|crews?|staff)\b)|aiming|introductory|enrolled|working toward|want to learn|familiar with)\b/i;
+// In a completed task, "inventory planning" names the business process, not future intent.
+function training(text: string) {
+  return trainingTerms.test(
+    text.replace(
+      /\b(?:inventory|capacity|demand|resource|workforce|financial|supply chain|production|strategic|budget|project|shift|lesson) planning\b(?!\s+(?:to|on)\b)/gi,
+      '',
+    ),
+  );
+}
 const others =
   /\b(?:(?:team|colleagues?|coworkers?|client|customers?|partners?|vendor|others?|they|manager|staff|department|analysts?) (?:who |that |members? )?(?:uses?|using|used|manag\w*|built|develop\w*|works?|has|had|knows?|maintain\w*|owns?|wrote|writ\w*)|by (?:another|other|the|our|my) (?:team|colleague|vendor)|(?:team|colleague|vendor)'s)\b/i;
 const action =
-  /\b(?:briefed|presented|communicated|explained|reported|forecasted|compiled|advised|assessed|consulted|triaged|facilitated|supervised|assisted|negotiated|audited|coached|counseled|cleaned|cleansed|validated|deduplicated|transformed|queried|reconciled|trained|resolved|scheduled|coordinated|reviewed|handled|served|repaired|inspected|organized|taught|built|used?|using|implemented|developed|deployed|designed|delivered|managed|led|analy[sz]ed|automated|processed|prepared|produced|created|administered|maintained|released|improved|integrated|launched|reduced|lowered|raised|generated|configured|migrated|wrote|cut|supported|programmed|ran|optimized|operated|shared|tested|debugged|installed|fabricated|performed|documented|earned|obtained|certified)\b/i;
+  /\b(?:briefed|presented|communicated|explained|reported|forecasted|compiled|advised|assessed|consulted|triaged|facilitated|supervised|assisted|negotiated|audited|coached|counseled|cleaned|cleansed|validated|deduplicated|transformed|queried|reconciled|trained|resolved|tracked|scheduled|coordinated|reviewed|handled|served|repaired|inspected|organized|taught|built|used?|using|implemented|developed|deployed|designed|delivered|managed|led|analy[sz]ed|automated|processed|prepared|produced|created|administered|maintained|released|improved|integrated|launched|reduced|lowered|raised|generated|configured|migrated|wrote|cut|supported|programmed|ran|optimized|operated|shared|tested|debugged|installed|fabricated|performed|documented|earned|obtained|certified)\b/i;
 
-function extractNeeds(
-  job: string,
-  extra: RegExp | undefined,
-  reqs: ReturnType<typeof readJob>['requirements'],
-) {
+function extractNeeds(job: string, extra: RegExp | undefined, reqs: ReturnType<typeof readJob>['requirements']) {
   const needs = new Map<string, Need>();
   let mode: Importance = 'unspecified',
     skip = false;
@@ -240,10 +241,7 @@ function extractNeeds(
         importance,
         review: review || /\b(?:in|of)\s+[a-z]/i.test(s),
       });
-    if (
-      minimum !== undefined &&
-      (!skills.size || (skills.size > 1 && ![...skills].some((t) => linkedYears(s, t))))
-    )
+    if (minimum !== undefined && (!skills.size || (skills.size > 1 && ![...skills].some((t) => linkedYears(s, t)))))
       add({
         kind: 'tenure',
         term: minimum + ' years of experience',
@@ -252,8 +250,7 @@ function extractNeeds(
         review: true,
       });
     for (const skill of skills) {
-      const cert =
-        creds.has(skill) || /\b(certification|certified|certificate|credential|licensed)\b/i.test(s);
+      const cert = creds.has(skill) || /\b(certification|certified|certificate|credential|licensed)\b/i.test(s);
       if (cert)
         add({
           kind: 'credential',
@@ -352,8 +349,7 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
       denial = true;
       continue;
     }
-    if (training.test(s))
-      why = 'Learning, planned work or an unverified qualification is not evidence of completion.';
+    if (training(s)) why = 'Learning, planned work or an unverified qualification is not evidence of completion.';
     else if (
       others.test(s) ||
       /\b(?:another team|other teams?|my colleagues?|partner teams?|their team|vendor)\b/i.test(s)
@@ -375,11 +371,7 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
         )
       )
         why = 'The minimum time using this skill is not established by this line.';
-    } else if (
-      n.kind === 'degree' &&
-      l.section !== 'education' &&
-      !/\b(earned|graduated|awarded|completed)\b/i.test(s)
-    )
+    } else if (n.kind === 'degree' && l.section !== 'education' && !/\b(earned|graduated|awarded|completed)\b/i.test(s))
       why = 'Verify the completed degree in Education.';
     else if (
       n.kind === 'credential' &&
@@ -440,7 +432,7 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
           l.text,
         ) &&
         !disputed.test(l.text) &&
-        !training.test(l.text),
+        !training(l.text),
     );
     if (dates.length)
       return result(
@@ -458,13 +450,13 @@ function decide(n: Need, id: string, lines: Line[]): Evidence {
   );
 }
 
-export function matchJobEvidence(
-  resume: string,
-  job: string,
-): { requirements: Requirement[]; evidence: Evidence[] } {
+export function matchJobEvidence(resume: string, job: string): { requirements: Requirement[]; evidence: Evidence[] } {
   if (!job.trim()) return { requirements: [], evidence: [] };
   // Preserve section and bullet boundaries, but keep wrapped degree names together.
-  job = job.replace(/\b(computer|data|information|political|environmental|social|health|applied)[ \t]*\r?\n[ \t]*(sciences?)\b/gi, '$1 $2');
+  job = job.replace(
+    /\b(computer|data|information|political|environmental|social|health|applied)[ \t]*\r?\n[ \t]*(sciences?)\b/gi,
+    '$1 $2',
+  );
   const { candidates, requirements: extracted } = readJob(resume.slice(0, 50_000), job.slice(0, 20_000));
   // The vendor engine can stem optional product terms into ordinary words.
   // Only allow literal, bounded candidates from the original JD, never generated text.
@@ -500,7 +492,17 @@ export function matchJobEvidence(
     const datedRole = section === 'experience' && /^(?:19|20)\d{2}\s*-\s*(?:19|20)\d{2}$/.test(text);
     if ((!datedRole && contact.test(text)) || text.length > 700) continue;
     for (const part of evidenceUnits(text)) {
-      lines.push({ id: 'span-' + (i + 1), text: part, section, skills: mentions(part, extra) });
+      const skills = mentions(part, extra);
+      // Keep the source span. Only link explicit completed actions, never a scheduled future task.
+      if (
+        /^(?:[•*-]\s*)?(?:I )?scheduled (?:\d+ )?(?:shifts?|appointments?|deliveries|meetings?|interviews?|workshops?|crews?|staff)\b/i.test(
+          part,
+        )
+      )
+        skills.add('scheduling');
+      if (/^(?:[•*-]\s*)?(?:I )?tracked (?:\d+ )?(?:shipments?|orders?|inventory|deliveries)\b/i.test(part))
+        skills.add('tracking');
+      lines.push({ id: 'span-' + (i + 1), text: part, section, skills });
     }
   }
   const requirements = needs.map(({ term, kind, importance }, i) => ({
@@ -553,22 +555,12 @@ export function skillSignals(text: string) {
   for (const raw of text.split(/\r?\n/)) {
     const head = sectionName(raw);
     if (head) section = head;
-    if (
-      !['experience', 'projects', 'skills'].includes(section || '') ||
-      raw.length > 700 ||
-      contact.test(raw)
-    )
+    if (!['experience', 'projects', 'skills'].includes(section || '') || raw.length > 700 || contact.test(raw))
       continue;
     for (const s of evidenceUnits(normalize(raw))) {
       for (const key of mentions(s)) {
         if (section === 'skills') listed.add(key);
-        if (
-          section !== 'skills' &&
-          action.test(s) &&
-          !disputed.test(s) &&
-          !training.test(s) &&
-          !others.test(s)
-        )
+        if (section !== 'skills' && action.test(s) && !disputed.test(s) && !training(s) && !others.test(s))
           applied.add(key);
       }
     }
@@ -580,9 +572,6 @@ export function skillSignals(text: string) {
 }
 export function workAction(text: string) {
   return (
-    (action.test(text) || /^forecast\b/i.test(text)) &&
-    !disputed.test(text) &&
-    !others.test(text) &&
-    !training.test(text)
+    (action.test(text) || /^forecast\b/i.test(text)) && !disputed.test(text) && !others.test(text) && !training(text)
   );
 }

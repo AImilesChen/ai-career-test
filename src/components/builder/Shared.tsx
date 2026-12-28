@@ -38,17 +38,17 @@ export function Icon({ name }: { name: SymbolName }) {
 }
 export const templateName = (k: ResumeTemplate) =>
   basic.includes(k) ? k[0].toUpperCase() + k.slice(1) : RESUME_TEMPLATE_OPTIONS.find((t) => t.key === k)?.name;
-export function Sample({ theme }: { theme: ResumeTemplate }) {
+export function Sample({ theme }: { theme: ResumeTemplate | 'application' | 'portfolio' }) {
   return (
     <div className={'excerpt ' + theme}>
-      <strong>Maya Chen</strong>
-      <b>Data Analyst</b>
-      <span>maya@example.org</span>
+      <strong>Nora Bennett</strong>
+      <b>Product Designer</b>
+      <span>nora@example.org</span>
       <h4>Work experience</h4>
       <div>
-        <b>Data Analyst</b> · Alder Market
+        <b>Product Designer</b> · Harbor Studio
       </div>
-      <div>• Reduced reporting time by 25% using SQL.</div>
+      <div>• Designed a checkout flow in Figma.</div>
       <div>• Created Excel forecasts for seasonal demand.</div>
     </div>
   );
@@ -65,11 +65,23 @@ export function Paper({ pages }: { pages: Draw[][] }) {
           aria-label={'Resume page ' + (i + 1)}
           fontFamily="Arial, sans-serif"
         >
-          {page.map(({ x, y, width, height, size, fill, bold, text }, j) =>
-            width ? (
+          {page.map(({ x, y, width, height, size, fill, bold, text, serif, path, stroke, length }, j) =>
+            path ? (
+              <path key={j} d={path} fill={stroke ? 'none' : fill} stroke={stroke ? fill : 'none'} strokeWidth={0.65} />
+            ) : width ? (
               <rect key={j} x={x} y={792 - y - (height || 0)} width={width} height={height} fill={fill} />
             ) : (
-              <text key={j} x={x} y={792 - y} fill={fill} fontSize={size} fontWeight={bold ? 700 : 400}>
+              <text
+                key={j}
+                fontFamily={serif ? '"Times New Roman",serif' : undefined}
+                textLength={length}
+                lengthAdjust={length ? 'spacingAndGlyphs' : undefined}
+                x={x}
+                y={792 - y}
+                fill={fill}
+                fontSize={size}
+                fontWeight={bold ? 700 : 400}
+              >
                 {text}
               </text>
             ),
